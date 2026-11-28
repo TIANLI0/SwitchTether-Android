@@ -43,8 +43,9 @@ update the Kotlin models in the same commit. CI warns when the copy drifts.
    draft release `v<versionName>` there. Without the `SWITCHTETHER_RELEASE_TOKEN` secret, run
    `gh workflow run release.yml --repo TIANLI0/SwitchTether -f release_tag=v<version> -f dry_run=false`.
 
-For a release of desktop and app together, push the tag here first, then the same tag in the
-desktop repository.
+For a release of desktop and app together, bump the desktop version too and push the tag here:
+the dispatched run builds both (the desktop when its `package.json` carries the version). Without
+the token, push the tag here first, then the same tag in the desktop repository.
 
 ## License
 
