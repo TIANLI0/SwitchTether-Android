@@ -9,3 +9,7 @@ captures/
 .cxx/
 # The committed Baseline Profile (the root .gitignore excludes every release/ directory).
 !app/src/release/
+# Signing material never enters the repository.
+*.jks
+*.keystore
+!**/debug.keystore.README

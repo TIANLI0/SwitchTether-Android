@@ -1,0 +1,49 @@
+name: Release
+
+# The APK is published on the desktop repository's GitHub releases (TIANLI0/SwitchTether): that
+# is where users download it and where the in-app updater looks (`/releases/latest`). The
+# release signing key is a secret of that repository only, so the signed APK is built there:
+# its release workflow checks out this repository at the tag `v<versionName>`.
+#
+# This workflow runs on a version tag here, checks that the tag matches versionName, and asks
+# the desktop repository to build the release. That needs the optional secret
+#   SWITCHTETHER_RELEASE_TOKEN  fine-grained token, repository TIANLI0/SwitchTether,
+#                               permission "Actions: read and write"
+# Without it, the job prints the command to run by hand.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  trigger:
+    name: Build the release in TIANLI0/SwitchTether
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Check the tag against versionName
+        run: |
+          ver="$(sed -nE 's/^ *versionName = "([^"]+)".*/\1/p' app/build.gradle.kts)"
+          echo "tag ${GITHUB_REF_NAME}, versionName $ver"
+          if [ "v$ver" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match versionName $ver in app/build.gradle.kts."
+            exit 1
+          fi
+
+      - name: Dispatch the desktop repository's release workflow
+        env:
+          GH_TOKEN: ${{ secrets.SWITCHTETHER_RELEASE_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cmd="gh workflow run release.yml --repo TIANLI0/SwitchTether --ref main -f release_tag=$TAG -f dry_run=false"
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::notice::SWITCHTETHER_RELEASE_TOKEN is not set. Start the release by hand: $cmd (or push the tag $TAG to TIANLI0/SwitchTether)."
+            exit 0
+          fi
+          $cmd
+          echo "Dispatched: $cmd" >> "$GITHUB_STEP_SUMMARY"

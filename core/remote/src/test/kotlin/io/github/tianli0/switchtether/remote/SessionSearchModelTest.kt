@@ -12,7 +12,7 @@ import org.junit.Test
 /** Session search (PROTOCOL §7.13) model against the shared fixture. */
 class SessionSearchModelTest {
     private fun fixture(name: String): String {
-        val dir = System.getProperty("switchtether.fixtures") ?: "../../../protocol/fixtures"
+        val dir = System.getProperty("switchtether.fixtures") ?: "../../protocol/fixtures"
         return File(dir, name).readText()
     }
 

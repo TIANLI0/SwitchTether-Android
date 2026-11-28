@@ -108,7 +108,7 @@ class SlashCommandsApiTest {
     /** The shared fixture (also asserted by the Rust test): `aliases` is optional and kept. */
     @Test
     fun theFixtureParsesWithItsAliases() {
-        val dir = System.getProperty("switchtether.fixtures") ?: "../../../protocol/fixtures"
+        val dir = System.getProperty("switchtether.fixtures") ?: "../../protocol/fixtures"
         val body = java.io.File(dir, "claude_commands.json").readText()
         assertEquals(
             listOf(

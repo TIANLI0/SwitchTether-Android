@@ -296,7 +296,7 @@
     <string name="settings_version">版本</string>
     <string name="settings_protocol">协议</string>
     <string name="settings_licenses">开源许可</string>
-    <string name="licenses_intro">SwitchTether 使用了以下开源项目。完整文本见源码仓库中的 android/THIRD_PARTY_LICENSES.md。</string>
+    <string name="licenses_intro">SwitchTether 使用了以下开源项目。完整文本见源码仓库中的 THIRD_PARTY_LICENSES.md。</string>
     <string name="desktop_info_note">请与电脑上（设置 → 远程）显示的指纹核对。只有这张证书受信任。</string>
 
     <string name="workspace_coming">终端、文件与 Git</string>

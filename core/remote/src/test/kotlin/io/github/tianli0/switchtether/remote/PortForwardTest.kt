@@ -32,7 +32,7 @@ import org.junit.Test
 
 class PortForwardTest {
     private fun fixture(name: String): String {
-        val dir = System.getProperty("switchtether.fixtures") ?: "../../../protocol/fixtures"
+        val dir = System.getProperty("switchtether.fixtures") ?: "../../protocol/fixtures"
         return File(dir, name).readText()
     }
 

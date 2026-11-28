@@ -28,7 +28,7 @@ detekt {
     parallel = true
 }
 
-// Compose compiler stability reports / metrics, off by default (android/DEV_NOTES.md "Performance"):
+// Compose compiler stability reports / metrics, off by default (DEV_NOTES.md "Performance"):
 // `./gradlew :app:assembleRelease -PcomposeCompilerReports=true` writes them to
 // <module>/build/compose_compiler/ for every module that applies the Compose compiler plugin.
 if (providers.gradleProperty("composeCompilerReports").orNull == "true") {

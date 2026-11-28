@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Antigravity mark (its silhouette, the mask path of LobeHub Icons `antigravity.svg` via the desktop's
      src/icons/extracted/antigravity.svg, MIT), filled with one of its colours; see
-     android/third_party/brand-icons/NOTICE.md. -->
+     third_party/brand-icons/NOTICE.md. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"

@@ -122,7 +122,7 @@ composeCompiler {
     stabilityConfigurationFiles.add(layout.projectDirectory.file("compose-stability.conf"))
 }
 
-// Baseline Profile (android/DEV_NOTES.md "Performance"): generated on a device by
+// Baseline Profile (DEV_NOTES.md "Performance"): generated on a device by
 // `./gradlew :app:generateBaselineProfile` from :baselineprofile and committed under
 // src/release/generated/baselineProfiles/. Never generated during a normal build, so release
 // builds (CI) need no device.

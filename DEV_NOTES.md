@@ -79,7 +79,7 @@ Living log so work survives context limits. Newest entries at the bottom of each
 - Drive only via adb: `uiautomator dump`, `input tap/text`, `exec-out screencap -p`
   (scratch helpers tools/ui.py, tools/capture.sh). Pairing links also open via
   `adb shell am start -a android.intent.action.VIEW -d '<switchtether://pair?...>'`.
-- Screenshots: android/docs/screenshots/{light,dark}/01..10.
+- Screenshots: docs/screenshots/{light,dark}/01..10.
 
 ## Phase C (2026-11-14)
 - Icons: library glyphs only (COUIIcons / COUIIcons.Basic). A hand-drawn NavIcons.kt was written,
@@ -94,7 +94,7 @@ Living log so work survives context limits. Newest entries at the bottom of each
   - SessionRow: avatar with status dot.
 - Continue on phone: CreateSessionBody gained resumeFrom/mode (cwd now optional),
   SessionCapabilities gained continueSession, and the VM has continueOnPhone(fork).
-  E2E setup: ran `claude -p` in android/build/e2e-cwd, then copied the transcript into the sandbox
+  E2E setup: ran `claude -p` in build/e2e-cwd, then copied the transcript into the sandbox
   home's .claude/projects so the sandbox desktop lists it in History. Continue and fork both verified.
 - zh-CN: every string translated; added NotifyText, UiText and relativeTime; coui patch 0002
   (LocalSheetCloseLabel).
@@ -137,7 +137,7 @@ Living log so work survives context limits. Newest entries at the bottom of each
   does not scroll the list).
 - Sandbox desktop for real data (nothing of the user's is read):
   1. Start N idle processes (e.g. `sleep 86400 &` in Git Bash, Windows pid from `/proc/<pid>/winpid`).
-  2. `python -I android/baselineprofile/sandbox/gen_sessions.py <scratch>\claude-sb <winpids…>`
+  2. `python -I baselineprofile/sandbox/gen_sessions.py <scratch>\claude-sb <winpids…>`
      (24 live sessions; the first has 120 turns).
   3. `CLAUDE_CONFIG_DIR=<scratch>\claude-sb CODEX_HOME=<scratch>\codex-sb dev_server.exe --port 47691
      --data-dir <scratch>\ds-data` (`claude agents --json` reads the sandbox dir too).

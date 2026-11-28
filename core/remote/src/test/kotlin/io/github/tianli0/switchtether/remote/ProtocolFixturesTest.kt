@@ -19,10 +19,10 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Parses the shared JSON fixtures in <repo>/protocol/fixtures (also parsed by the Rust tests). */
+/** Parses the shared JSON fixtures in protocol/fixtures (copied from the desktop repo, where the Rust tests parse them). */
 class ProtocolFixturesTest {
     private fun fixture(name: String): String {
-        val dir = System.getProperty("switchtether.fixtures") ?: "../../../protocol/fixtures"
+        val dir = System.getProperty("switchtether.fixtures") ?: "../../protocol/fixtures"
         val f = File(dir, name)
         assertTrue("fixture missing: ${f.absolutePath}", f.isFile)
         return f.readText()

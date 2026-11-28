@@ -20,7 +20,7 @@ private val AntigravityBrand = Color(0xFF3186FF)
 /**
  * Agent avatar with the real brand mark: Claude (orange) for Claude Code, the OpenAI mark
  * (monochrome, follows light/dark) for Codex, a generic robot for anything else. Marks come from
- * LobeHub Icons (MIT), see android/third_party/brand-icons/NOTICE.md.
+ * LobeHub Icons (MIT), see third_party/brand-icons/NOTICE.md.
  */
 @Composable
 fun AgentBadge(agent: String, modifier: Modifier = Modifier, size: Dp = 28.dp, statusColor: Color? = null, running: Boolean = false) {

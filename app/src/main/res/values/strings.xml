@@ -310,7 +310,7 @@
     <string name="settings_version">Version</string>
     <string name="settings_protocol">Protocol</string>
     <string name="settings_licenses">Open source licenses</string>
-    <string name="licenses_intro">SwitchTether is built with these open source projects. Full texts: android/THIRD_PARTY_LICENSES.md in the source repository.</string>
+    <string name="licenses_intro">SwitchTether is built with these open source projects. Full texts: THIRD_PARTY_LICENSES.md in the source repository.</string>
     <string name="desktop_info_note">Compare the fingerprint with the one shown on the computer (Settings → Remote). Only this certificate is trusted.</string>
 
     <!-- Workspace -->

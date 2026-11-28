@@ -10,7 +10,7 @@ import org.junit.runner.RunWith
 
 /**
  * Generates app/src/release/generated/baselineProfiles/ with
- * `ANDROID_SERIAL=<device> ./gradlew :app:generateBaselineProfile` (android/DEV_NOTES.md).
+ * `ANDROID_SERIAL=<device> ./gradlew :app:generateBaselineProfile` (DEV_NOTES.md).
  */
 @RunWith(AndroidJUnit4::class)
 @LargeTest

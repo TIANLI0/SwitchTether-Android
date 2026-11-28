@@ -1,6 +1,6 @@
 // :baselineprofile — Baseline Profile generator and Macrobenchmarks for :app (one module, the
 // layout of Android Studio's Baseline Profile template). Needs a device or emulator; see
-// android/DEV_NOTES.md "Performance". Nothing here is part of the shipped APK.
+// DEV_NOTES.md "Performance". Nothing here is part of the shipped APK.
 plugins {
     alias(libs.plugins.androidTest)
     alias(libs.plugins.baselineprofile)

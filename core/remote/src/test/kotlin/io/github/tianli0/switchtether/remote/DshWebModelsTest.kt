@@ -15,7 +15,7 @@ import org.junit.Test
 /** §7.14 fixtures (also checked by the Rust tests). */
 class DshWebModelsTest {
     private fun fixture(name: String): String {
-        val dir = System.getProperty("switchtether.fixtures") ?: "../../../protocol/fixtures"
+        val dir = System.getProperty("switchtether.fixtures") ?: "../../protocol/fixtures"
         return File(dir, name).readText()
     }
 

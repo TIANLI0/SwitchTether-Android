@@ -22,6 +22,6 @@ dependencies {
 }
 
 tasks.test {
-    // Shared fixtures live at <repo>/protocol/fixtures (parsed by the Rust side too).
-    systemProperty("switchtether.fixtures", rootDir.resolve("../protocol/fixtures").absolutePath)
+    // Shared fixtures: protocol/fixtures, a copy of the desktop repo's (scripts/sync-protocol-fixtures.sh).
+    systemProperty("switchtether.fixtures", rootDir.resolve("protocol/fixtures").absolutePath)
 }

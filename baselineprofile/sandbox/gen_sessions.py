@@ -1,4 +1,4 @@
-"""Synthetic Claude Code sandbox for the :baselineprofile journeys (android/DEV_NOTES.md "Performance").
+"""Synthetic Claude Code sandbox for the :baselineprofile journeys (DEV_NOTES.md "Performance").
 
 Usage: python -I gen_sessions.py <sandbox_claude_config_dir> <pid> [<pid> ...]
 

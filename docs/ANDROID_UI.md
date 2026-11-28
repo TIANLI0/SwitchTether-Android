@@ -6,7 +6,9 @@ DataStore). It pairs with **one** desktop running SwitchTether and talks to the 
 preview are native (the camera preview is CameraX's `PreviewView`). The one WebView shows a web UI
 that runs on the computer: DeepSeek Harness Web (§31).
 
-Source: `android/`. Build: see `android/DEV_NOTES.md`.
+Source: this repository (github.com/TIANLI0/SwitchTether-Android). Build: see `DEV_NOTES.md`.
+References such as `docs/PROTOCOL.md`, `docs/RELAY.md` or `docs/SECURITY.md` point to the desktop
+repository, github.com/TIANLI0/SwitchTether, which owns the wire protocol.
 
 ## 1. Modules
 
@@ -189,8 +191,8 @@ the accent is the brand blue `#1F6BFF` (dark: `#4A86FF`) fed into `lightColorSch
 | Workspace | `TopAppBar`, `EmptyState` in a group card |
 | Onboarding | coui `Card`, `Button`, `TextButton`, `TextField`, `InfiniteProgressIndicator` |
 
-Screenshots (emulator API 36, captured over adb only): `android/docs/screenshots/light/*.png` and
-`android/docs/screenshots/dark/*.png` — 01-home, 02-sessions, 03-session-managed,
+Screenshots (emulator API 36, captured over adb only): `docs/screenshots/light/*.png` and
+`docs/screenshots/dark/*.png` — 01-home, 02-sessions, 03-session-managed,
 05-new-session, 06-manage, 07-providers-503, 08-usage-503, 09-workspace, 10-settings.
 (04-session-observed was captured but is not committed: it showed a private live transcript.)
 
@@ -340,7 +342,7 @@ and permission strips, markdown / diff / code renderers and charts.
 | Git status/diff/log/show | done, E2E status + log |
 | FGS + notifications (approval while backgrounded) | done, E2E (approval notification with redacted public version) |
 
-Screenshots: `android/docs/screenshots/phase-b/` (terminal, file-conflict, notifications).
+Screenshots: `docs/screenshots/phase-b/` (terminal, file-conflict, notifications).
 
 ## 11. Phase C: session UI redesign, continue on phone, zh-CN, icons
 
@@ -436,10 +438,10 @@ close capsule had a hard-coded "关闭". Patch `0002-localizable-sheet-close-lab
 `LocalSheetCloseLabel`, and the app provides it from `R.string.action_close`. Data from the desktop
 (tool names, model ids, Markdown, server error messages) is shown as received.
 
-Screenshots (zh-CN, light and dark) are in `android/docs/screenshots/phase-c/{light,dark}/`:
+Screenshots (zh-CN, light and dark) are in `docs/screenshots/phase-c/{light,dark}/`:
 c02-nav-workspace (FolderFill selected), c03-session-list, c04-session-detail-reply,
 c05-session-detail-steps, c06-session-info, c07-external-readonly, c08-continue-sheet. Every session
-shown is a test session in the scratch directory `android/build/e2e-cwd`.
+shown is a test session in the scratch directory `build/e2e-cwd`.
 
 ## 12. Phase D: icons, task-first Home, brand avatars, attached sessions
 
@@ -496,7 +498,7 @@ real agent mark on a softly tinted disc:
 
 The marks are LobeHub Icons (`@lobehub/icons-static-svg` 1.102.0, MIT). The SVG path was copied
 verbatim into `ic_agent_claude.xml` and `ic_agent_openai.xml`. Source, checksum, license and the
-trademark note are in `android/third_party/brand-icons/NOTICE.md`, `THIRD_PARTY_LICENSES.md` and
+trademark note are in `third_party/brand-icons/NOTICE.md`, `THIRD_PARTY_LICENSES.md` and
 Settings → Licenses.
 
 ### 12.4 Attached sessions (wire change)
@@ -514,9 +516,9 @@ Settings → Licenses.
 - Compose tests cover the composer, the badge, that 接续 is absent and the open-terminal callback.
   Not tested on a device yet: no attached session exists on the sandbox desktop.
 
-Screenshots (zh-CN, light and dark) are in `android/docs/screenshots/phase-d/{light,dark}/`:
+Screenshots (zh-CN, light and dark) are in `docs/screenshots/phase-d/{light,dark}/`:
 d00-navbar-home / d00-navbar-workspace (bottom bar crops), d01-home (the user's own session titles
-are masked; only test sessions in `android/build/e2e-cwd` are readable), d02-sessions (filtered to
+are masked; only test sessions in `build/e2e-cwd` are readable), d02-sessions (filtered to
 the scratch directory), d03-codex-session, d04-claude-session, d05-nav-workspace, d06-nav-manage.
 d03 shows a real desktop error: the sandbox's default Codex model `gpt-6.1-sol` is rejected for a
 ChatGPT-account login. That is a desktop/Codex configuration issue, not an app error.
@@ -545,7 +547,7 @@ ChatGPT-account login. That is a desktop/Codex configuration issue, not an app e
 
 ### 13.2 Launcher icon
 Adaptive icon (gradient background + white tether mark), monochrome layer for themed icons, the
-same mark as the notification small icon (`ic_stat_notify`). Exports in `android/docs/icon/`.
+same mark as the notification small icon (`ic_stat_notify`). Exports in `docs/icon/`.
 
 ### 13.3 Self-update (GitHub releases)
 - `GithubReleases.fetch` with ETag / If-None-Match; every 12 h (WorkManager) and on "检查更新";
@@ -712,7 +714,7 @@ The row tag is just "已接管"; the client moves to the summary line ("Codex De
 slugs into 3–4 lines. `AttachedCodexScreenshotTest` renders rows in light and dark (and asserts the
 detail screen: badge, slug title, composer, no read-only tip, no 接续).
 
-Screenshots (zh-CN): `android/docs/screenshots/phase-e/` — 01–04 self-update, 05–06
+Screenshots (zh-CN): `docs/screenshots/phase-e/` — 01–04 self-update, 05–06
 notifications, 07 usage, 10–12 local network permission, 20–31 Live Updates on the API 37 emulator
 (before the stage-track change), 32–34 Live Updates after it (API 36: waiting, running, done),
 40 widget (computer name blurred), 41 attached Codex rows, 50–53 optimistic send / follow /
@@ -799,7 +801,7 @@ use synthetic data only; API 32 software captures exercise the non-shader fallba
 ## 14. Usability pass (2026-11-18)
 
 Reviewed on the API 36 emulator against the dev server (observe-only on the desktop's real
-Claude data; managed test session in `android/build/e2e-cwd`).
+Claude data; managed test session in `build/e2e-cwd`).
 
 - **Home:** "运行中" now means working (busy); live-but-idle sessions are a separate "空闲" group
   capped at 3 rows, with "查看全部 N 个活动会话" → Sessions tab. Pull-to-refresh.

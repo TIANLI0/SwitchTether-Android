@@ -26,7 +26,7 @@ import org.junit.Test
 
 class TurnFilesAndGitTest {
     private fun fixture(name: String): String {
-        val dir = System.getProperty("switchtether.fixtures") ?: "../../../protocol/fixtures"
+        val dir = System.getProperty("switchtether.fixtures") ?: "../../protocol/fixtures"
         val f = File(dir, name)
         assertTrue("fixture missing: ${f.absolutePath}", f.isFile)
         return f.readText()

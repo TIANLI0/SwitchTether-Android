@@ -596,7 +596,7 @@ private fun hm(min: Int) = "%02d:%02d".format(min / 60, min % 60)
 
 data class LicenseEntry(val name: String, val license: String, val note: String)
 
-/** Mirrors android/THIRD_PARTY_LICENSES.md. */
+/** Mirrors THIRD_PARTY_LICENSES.md. */
 val LICENSES = listOf(
     LicenseEntry("COUI17 (TIANLI0/COUI17, from Costben/coui17 @ 7135f75)", "Apache-2.0 (+ MPL-2.0 files in kit/**)", "Built from source (git submodule third_party/coui17). MPL-2.0 sources: https://github.com/TIANLI0/COUI17/tree/c78553dc7d17906f414728bb62894ba2ee43dbc3/coui-ui/src/commonMain/kotlin/io/github/suqi8/coui/kmp/kit and https://github.com/TIANLI0/COUI17/tree/c78553dc7d17906f414728bb62894ba2ee43dbc3/coui-ui/src/androidMain/kotlin/io/github/suqi8/coui/kmp/kit"),
     LicenseEntry("COUI (suqi8/coui), Miuix (compose-miuix-ui/miuix)", "Apache-2.0", "Upstream projects of coui17 (NOTICE)"),

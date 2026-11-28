@@ -1,4 +1,4 @@
-// SwitchTether Android (native client). See docs/ANDROID_UI.md and android/DEV_NOTES.md.
+// SwitchTether Android (native client). See docs/ANDROID_UI.md and DEV_NOTES.md.
 pluginManagement {
     repositories {
         google {
@@ -34,7 +34,7 @@ include(":app")
 include(":core:remote")
 include(":core:security")
 include(":core:ui")
-// Baseline Profile generator + Macrobenchmarks for :app (android/DEV_NOTES.md "Performance").
+// Baseline Profile generator + Macrobenchmarks for :app (DEV_NOTES.md "Performance").
 include(":baselineprofile")
 
 // COUI17 (github.com/TIANLI0/COUI17) as a git submodule, built from source at the pinned commit;

@@ -10,7 +10,7 @@ import java.util.regex.Pattern
 /**
  * User journeys shared by the Baseline Profile generator and the Macrobenchmarks.
  *
- * The Sessions and conversation journeys need a paired desktop with sessions (android/DEV_NOTES.md
+ * The Sessions and conversation journeys need a paired desktop with sessions (DEV_NOTES.md
  * "Performance": sandboxed dev_server + one manual pairing). Without one the app opens on
  * onboarding and only the cold-start journey runs. Elements are found by their Compose test tags
  * (exposed as resource ids by the app root) and the tab label in English or Simplified Chinese.
