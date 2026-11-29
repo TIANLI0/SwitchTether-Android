@@ -206,7 +206,6 @@
     <string name="manage_mcp">MCP 服务器</string>
     <string name="manage_skills">技能</string>
     <string name="manage_prompts">提示词</string>
-    <string name="manage_write_note">每项修改都会先确认，并附带命令 ID 发送，绝不会重复执行。密钥永远不会显示或发送到手机。</string>
     <string name="provider_current">当前</string>
     <string name="provider_switch">切换</string>
     <string name="provider_test">测试</string>
@@ -414,10 +413,8 @@
     <string name="perm_accept_edits_short">自动编辑</string>
     <string name="perm_plan_short">仅规划</string>
     <string name="quota_tier_5h">5 小时额度</string>
-    <string name="home_quota_title">剩余额度</string>
-    <string name="home_tier_5h">5 小时</string>
-    <string name="home_tier_week">本周</string>
-    <string name="home_tier_month">本月</string>
+    <string name="home_quota_left">剩余 %1$d%%</string>
+    <string name="home_quota_no_data">暂无数据</string>
     <string name="home_reset_days">%1$d 天后重置</string>
     <string name="home_reset_hours">%1$d 小时后重置</string>
     <string name="home_reset_minutes">%1$d 分钟后重置</string>
@@ -463,6 +460,7 @@
     <string name="pair_err_wrong_code">配对码不正确，请核对电脑上显示的 6 位数字。</string>
     <string name="conn_wake_action">唤醒并重试</string>
     <string name="composer_attach">添加附件</string>
+    <string name="composer_permission_mode">权限：%1$s</string>
     <string name="attach_photos">照片和视频</string>
     <string name="attach_files">文件</string>
     <string name="attach_too_large">超过 1 GB</string>

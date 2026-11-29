@@ -103,7 +103,15 @@ fun rememberFollowState() = androidx.compose.runtime.saveable.rememberSaveable(
 
 /** Wires [listState] to [follow]; call once per list. [sendTick] changes on every send. */
 @Composable
-fun FollowBottomEffects(listState: LazyListState, follow: FollowState, rows: List<TimelineRow>, sendTick: Int) {
+fun FollowBottomEffects(
+    listState: LazyListState,
+    follow: FollowState,
+    rows: List<TimelineRow>,
+    sendTick: Int,
+    /** True while rows the user opened or closed are still growing / folding: do not jump to the end. */
+    settling: () -> Boolean = { false },
+) {
+    val isSettling by rememberUpdatedState(settling)
     val messages = remember(rows) { rows.count { it.isMessage() } }
     val messagesNow by rememberUpdatedState(messages)
     val atEnd by remember { derivedStateOf { !listState.canScrollForward } }
@@ -144,7 +152,9 @@ fun FollowBottomEffects(listState: LazyListState, follow: FollowState, rows: Lis
             val grew = total != prevTotal || (lastSize > 0 && prevLastSize > 0 && lastSize > prevLastSize)
             prevTotal = total
             if (lastSize > 0) prevLastSize = lastSize
-            if (grew && follow.following && total > 0 && !atEnd) {
+            // A group the user just opened adds rows below it: jumping to the end would throw the
+            // header they tapped out of view.
+            if (grew && follow.following && total > 0 && !atEnd && !isSettling()) {
                 // Scroll from the next frame's callback, never from inside the layout pass that
                 // reported the growth (a scroll forces a remeasure).
                 androidx.compose.runtime.withFrameNanos { }

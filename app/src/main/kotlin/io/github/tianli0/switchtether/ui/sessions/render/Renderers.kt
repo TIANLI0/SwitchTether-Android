@@ -3,6 +3,8 @@ package io.github.tianli0.switchtether.ui.sessions.render
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import io.github.tianli0.coui17.patterns.ExpandBody
+import io.github.tianli0.switchtether.ui.files.trackLightboxOrigin
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.offset
 import io.github.tianli0.coui17.patterns.ActionTone
 import io.github.tianli0.coui17.patterns.LinkButton
@@ -338,6 +340,8 @@ private fun ImageStrip(items: List<JsonObject>, ctx: RenderContext) {
                 }
             }
         }
+        // One origin per thumbnail: swiping to another picture and closing lands on that one.
+        val origins = remember(items) { List(items.size) { io.github.tianli0.switchtether.ui.files.ImageOrigin() } }
         val gallery = remember(items, decoded) {
             items.mapIndexedNotNull { idx, img ->
                 when (img.str("kind")) {
@@ -345,7 +349,7 @@ private fun ImageStrip(items: List<JsonObject>, ctx: RenderContext) {
                     "local" -> img.str("path")?.takeIf { it.isNotBlank() }?.let { ImagePreview(alt = it, path = it) }
                     "url" -> img.str("url")?.takeIf { it.startsWith("data:image/") }?.let { decoded[idx]?.let { b -> ImagePreview(bytes = b) } }
                     else -> null
-                }
+                }?.copy(origin = origins[idx])
             }
         }
         var galleryIndex = 0
@@ -357,7 +361,7 @@ private fun ImageStrip(items: List<JsonObject>, ctx: RenderContext) {
                 "base64" -> {
                     val bytes = decoded[idx]
                     if (bytes != null) galleryIndex++
-                    ImageThumb(bytes = bytes, label = null, onClick = { if (bytes != null) open(ImagePreview(bytes = bytes), at) })
+                    ImageThumb(bytes = bytes, label = null, origin = origins[idx], onClick = { if (bytes != null) open(ImagePreview(bytes = bytes, origin = origins[idx]), at) })
                 }
                 "local" -> {
                     if (!img.str("path").isNullOrBlank()) galleryIndex++
@@ -366,8 +370,8 @@ private fun ImageStrip(items: List<JsonObject>, ctx: RenderContext) {
                     androidx.compose.runtime.LaunchedEffect(path, ctx.online) {
                         if (path.isNotBlank() && bytes == null) bytes = ctx.onLoadImageBytes?.invoke(path)
                     }
-                    ImageThumb(bytes = bytes, label = path.substringAfterLast('/').substringAfterLast('\\'), onClick = {
-                        open(ImagePreview(alt = path, bytes = bytes, path = path), at)
+                    ImageThumb(bytes = bytes, label = path.substringAfterLast('/').substringAfterLast('\\'), origin = origins[idx], onClick = {
+                        open(ImagePreview(alt = path, bytes = bytes, path = path, origin = origins[idx]), at)
                     })
                 }
                 "url" -> {
@@ -375,7 +379,7 @@ private fun ImageStrip(items: List<JsonObject>, ctx: RenderContext) {
                     if (url.startsWith("data:image/")) {
                         val bytes = decoded[idx]
                         if (bytes != null) galleryIndex++
-                        ImageThumb(bytes = bytes, label = null, onClick = { if (bytes != null) open(ImagePreview(bytes = bytes), at) })
+                        ImageThumb(bytes = bytes, label = null, origin = origins[idx], onClick = { if (bytes != null) open(ImagePreview(bytes = bytes, origin = origins[idx]), at) })
                     } else {
                         SubtleMeta("[image: $url]")
                     }
@@ -396,7 +400,8 @@ private fun MarkdownImageBlock(alt: String, url: String, ctx: RenderContext) {
                     runCatching { android.util.Base64.decode(b64, android.util.Base64.DEFAULT) }.getOrNull()
                 }
             }
-            ImageThumb(bytes = bytes, label = alt.ifBlank { null }, onClick = { if (bytes != null) ctx.onViewImage?.invoke(ImagePreview(alt = alt, bytes = bytes)) })
+            val origin = remember { io.github.tianli0.switchtether.ui.files.ImageOrigin() }
+            ImageThumb(bytes = bytes, label = alt.ifBlank { null }, origin = origin, onClick = { if (bytes != null) ctx.onViewImage?.invoke(ImagePreview(alt = alt, bytes = bytes, origin = origin)) })
         }
         !url.startsWith("http://") && !url.startsWith("https://") && url.isNotBlank() -> {
             var bytes by remember(url) { mutableStateOf<ByteArray?>(null) }
@@ -404,7 +409,8 @@ private fun MarkdownImageBlock(alt: String, url: String, ctx: RenderContext) {
                 if (bytes == null) bytes = ctx.onLoadImageBytes?.invoke(url)
             }
             if (bytes != null) {
-                ImageThumb(bytes = bytes, label = alt.ifBlank { null }, onClick = { ctx.onViewImage?.invoke(ImagePreview(alt = alt, bytes = bytes, path = url)) })
+                val origin = remember { io.github.tianli0.switchtether.ui.files.ImageOrigin() }
+                ImageThumb(bytes = bytes, label = alt.ifBlank { null }, origin = origin, onClick = { ctx.onViewImage?.invoke(ImagePreview(alt = alt, bytes = bytes, path = url, origin = origin)) })
             } else {
                 SubtleMeta("[image: ${alt.ifBlank { url }}]")
             }
@@ -414,8 +420,9 @@ private fun MarkdownImageBlock(alt: String, url: String, ctx: RenderContext) {
 }
 
 @Composable
-private fun ImageThumb(bytes: ByteArray?, label: String?, onClick: () -> Unit) {
+private fun ImageThumb(bytes: ByteArray?, label: String?, onClick: () -> Unit, origin: io.github.tianli0.switchtether.ui.files.ImageOrigin? = null) {
     val thumb = io.github.tianli0.switchtether.ui.common.rememberThumbnail(bytes, 120.dp).value
+    origin?.thumbnail = (thumb as? io.github.tianli0.switchtether.ui.common.Thumb.Ready)?.bitmap
     if (thumb is io.github.tianli0.switchtether.ui.common.Thumb.Decoding) {
         // Keeps the slot while decoding off the main thread, so the conversation does not jump.
         Box(Modifier.size(120.dp).clip(SquircleShape(10.dp)).background(LocalDevColors.current.codeBackground))
@@ -426,6 +433,7 @@ private fun ImageThumb(bytes: ByteArray?, label: String?, onClick: () -> Unit) {
             contentScale = androidx.compose.ui.layout.ContentScale.Crop,
             modifier = Modifier
                 .size(120.dp)
+                .then(if (origin != null) Modifier.trackLightboxOrigin(origin, 10.dp) else Modifier)
                 .clip(SquircleShape(10.dp))
                 .border(1.dp, COUITheme.colorScheme.dividerLine, SquircleShape(10.dp))
                 .clickable(role = Role.Image, onClick = onClick),
@@ -455,6 +463,8 @@ fun Reasoning(item: RenderItem) {
             title = stringResource(if (d.bool("summary") == true) R.string.render_reasoning_summary else R.string.render_thinking),
             subtitle = if (open) null else text.lineSequence().firstOrNull { it.isNotBlank() }?.trim(),
             expanded = open,
+            // The preview line goes when it opens: the row shrinks with the body's motion, not in one frame.
+            modifier = Modifier.animateContentSize(HeaderResize),
             // Some agents only report that they thought (redacted text): nothing to expand then.
             onToggle = { if (text.isNotBlank()) open = !open },
             toggleLabel = stringResource(R.string.render_toggle),
@@ -533,6 +543,7 @@ fun ToolCall(item: RenderItem, ctx: RenderContext) {
             onToggle = { open = !open },
             toggleLabel = stringResource(R.string.render_toggle),
             titleMaxLines = if (open) 4 else 2,
+            modifier = Modifier.animateContentSize(HeaderResize),
         ) {
             StepStatusIndicator(status, stepStatusLabel(status))
             if (item.hasChildren) {
@@ -586,9 +597,10 @@ fun ToolCall(item: RenderItem, ctx: RenderContext) {
             }
         }
         // Collapsed, a failed step still says why in one line.
-        if (!open && result?.data?.bool("isError") == true && status == StepStatus.Failed) {
+        // It folds away as the body opens (it used to vanish in one frame, the row jumping).
+        ExpandBody(!open && result?.data?.bool("isError") == true && status == StepStatus.Failed) {
             Text(
-                result.data.str("text").orEmpty().lineSequence().firstOrNull().orEmpty(),
+                result?.data?.str("text").orEmpty().lineSequence().firstOrNull().orEmpty(),
                 style = DevType.codeSmall,
                 color = dev.danger,
                 maxLines = 1,
@@ -732,8 +744,9 @@ private fun ReadImage(path: String, ctx: RenderContext) {
     androidx.compose.runtime.LaunchedEffect(path, ctx.online) {
         if (bytes == null) bytes = ctx.onLoadImageBytes?.invoke(path)
     }
-    ImageThumb(bytes = bytes, label = io.github.tianli0.switchtether.remote.session.ToolFiles.name(path), onClick = {
-        ctx.onViewImage?.invoke(ImagePreview(alt = path, bytes = bytes, path = path))
+    val origin = remember(path) { io.github.tianli0.switchtether.ui.files.ImageOrigin() }
+    ImageThumb(bytes = bytes, label = io.github.tianli0.switchtether.remote.session.ToolFiles.name(path), origin = origin, onClick = {
+        ctx.onViewImage?.invoke(ImagePreview(alt = path, bytes = bytes, path = path, origin = origin))
     })
 }
 
@@ -820,7 +833,7 @@ fun FileChange(item: RenderItem, ctx: RenderContext? = null) {
             } else {
                 Spacer(Modifier.size(4.dp))
             }
-            ExpandArrow(expanded = open)
+            ExpandArrow(expanded = open, durationMillis = io.github.tianli0.switchtether.ui.sessions.ROW_EXPAND_MS)
         }
         ExpandBody(open) {
             val diff = d.str("diff").orEmpty()
@@ -1299,6 +1312,7 @@ fun Subagent(item: RenderItem, ctx: RenderContext) {
             onToggle = { if (hasBody) open = !open },
             toggleLabel = stringResource(R.string.render_toggle),
             titleMaxLines = if (open) 4 else 2,
+            modifier = Modifier.animateContentSize(HeaderResize),
             showArrow = hasBody,
         ) {
             if (status != StepStatus.Unknown) StepStatusIndicator(status, stepStatusLabel(status))
@@ -1327,9 +1341,9 @@ fun Subagent(item: RenderItem, ctx: RenderContext) {
                 }
             }
         }
-        if (!open && summary != null && !running) {
+        ExpandBody(!open && summary != null && !running) {
             Text(
-                summary,
+                summary.orEmpty(),
                 style = COUITheme.textStyles.footnote2,
                 color = if (status == StepStatus.Failed) dev.danger else COUITheme.colorScheme.onSurfaceVariantSummary,
                 maxLines = 1,
@@ -1499,3 +1513,9 @@ private fun <V : Any> stateMapSaver(): androidx.compose.runtime.saveable.Saver<a
             }
         },
     )
+
+/** A collapsible row's own height change (a line more or less) runs with its body's expand motion. */
+private val HeaderResize = androidx.compose.animation.core.tween<androidx.compose.ui.unit.IntSize>(
+    io.github.tianli0.switchtether.ui.sessions.ROW_EXPAND_MS,
+    easing = io.github.tianli0.switchtether.ui.sessions.RowExpandEasing,
+)

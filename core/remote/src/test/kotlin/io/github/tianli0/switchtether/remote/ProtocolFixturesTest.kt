@@ -66,6 +66,11 @@ class ProtocolFixturesTest {
         assertEquals(true, v.devices[1].revoked)
         assertEquals(6, v.sessions)
         assertEquals(7.8125, v.cost!!.costUsd, 1e-9)
+        assertEquals(24, v.hours.size)
+        assertEquals(v.totals.tasks, v.hours.sumOf { it.tasks })
+        assertEquals(21, v.hours.maxBy { it.actions }.hour)
+        assertEquals(24, v.agentHours!!.size)
+        assertEquals(150L, v.agentHours!![21].requests)
     }
 
     @Test

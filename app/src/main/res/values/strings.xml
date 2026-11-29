@@ -219,7 +219,6 @@
     <string name="manage_mcp">MCP servers</string>
     <string name="manage_skills">Skills</string>
     <string name="manage_prompts">Prompts</string>
-    <string name="manage_write_note">Every change is confirmed first and sent with a command id, so it is never applied twice. Secrets are never shown or sent to the phone.</string>
     <string name="provider_current">CURRENT</string>
     <string name="provider_switch">Switch</string>
     <string name="provider_test">Test</string>
@@ -430,10 +429,8 @@
     <string name="perm_accept_edits_short">Auto-edit</string>
     <string name="perm_plan_short">Plan only</string>
     <string name="quota_tier_5h">5-hour window</string>
-    <string name="home_quota_title">Quota left</string>
-    <string name="home_tier_5h">5 h</string>
-    <string name="home_tier_week">Week</string>
-    <string name="home_tier_month">Month</string>
+    <string name="home_quota_left">%1$d%% left</string>
+    <string name="home_quota_no_data">No data</string>
     <string name="home_reset_days">resets in %1$d d</string>
     <string name="home_reset_hours">resets in %1$d h</string>
     <string name="home_reset_minutes">resets in %1$d min</string>
@@ -479,6 +476,7 @@
     <string name="pair_err_wrong_code">Wrong pairing code. Check the 6 digits on the computer.</string>
     <string name="conn_wake_action">Wake and retry</string>
     <string name="composer_attach">Attach</string>
+    <string name="composer_permission_mode">Permissions: %1$s</string>
     <string name="attach_photos">Photos and videos</string>
     <string name="attach_files">Files</string>
     <string name="attach_too_large">Over 1 GB</string>

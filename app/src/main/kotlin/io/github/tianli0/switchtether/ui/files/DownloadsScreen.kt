@@ -152,13 +152,6 @@ fun DownloadsScreen(onBack: () -> Unit) {
             // Keyed sections: deleting downloads lets what is below the list glide up, and the
             // lines of the list fade when the last file goes.
             item(key = "saved-h") { SmallTitle(stringResource(R.string.downloads_section_saved)) }
-            item(key = "saved-hint") {
-                Text(
-                    stringResource(R.string.downloads_saved_hint, FileStore.DOWNLOAD_FOLDER),
-                    style = COUITheme.textStyles.footnote1, color = COUITheme.colorScheme.onSurfaceVariantSummary,
-                    modifier = Modifier.padding(horizontal = PageDefaults.TextGutter).padding(bottom = 8.dp),
-                )
-            }
             if (items.isEmpty()) {
                 item(key = "empty") { Text(stringResource(R.string.downloads_empty), style = COUITheme.textStyles.body2, color = COUITheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.animateItem().padding(horizontal = PageDefaults.TextGutter, vertical = 12.dp)) }
             } else {
@@ -237,13 +230,6 @@ fun DownloadsScreen(onBack: () -> Unit) {
                         }
                     }
                 }
-            }
-            item(key = "cache-hint") {
-                Text(
-                    stringResource(R.string.downloads_cache_hint),
-                    style = COUITheme.textStyles.footnote1, color = COUITheme.colorScheme.onSurfaceVariantSummary,
-                    modifier = Modifier.animateItem().padding(horizontal = PageDefaults.TextGutter),
-                )
             }
             notice?.let { n -> item(key = "notice") { Text(n, style = COUITheme.textStyles.footnote1, color = LocalDevColors.current.warn, modifier = Modifier.animateItem().padding(horizontal = PageDefaults.TextGutter, vertical = 12.dp)) } }
         }

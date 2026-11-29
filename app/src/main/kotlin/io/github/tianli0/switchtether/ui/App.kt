@@ -117,10 +117,11 @@ fun SwitchTetherRoot() {
 
 /**
  * The content of a [io.github.tianli0.switchtether.PageActivity]. Unpaired (revoked, or pairing
- * waits for its code check) the page leaves, so the main window shows onboarding.
+ * waits for its code check) the page leaves, so the main window shows onboarding — unless
+ * [requirePairing] is false (pages about the phone's own data, such as its storage).
  */
 @Composable
-fun PageRoot(route: Route) {
+fun PageRoot(route: Route, requirePairing: Boolean = true) {
     val container = appContainer()
     val activity = LocalActivity.current
     AppWindow {
@@ -128,9 +129,9 @@ fun PageRoot(route: Route) {
         val pending by container.pendingVerification.collectAsStateWithLifecycle()
         val paired = desktop !== LOADING_SENTINEL && desktop != null && pending == null
         androidx.compose.runtime.LaunchedEffect(desktop, pending) {
-            if (desktop !== LOADING_SENTINEL && !paired) activity?.finish()
+            if (requirePairing && desktop !== LOADING_SENTINEL && !paired) activity?.finish()
         }
-        if (paired) {
+        if (paired || !requirePairing) {
             val nav = remember(activity) { pageNavigator(activity) }
             // ColorOS 17 materials (frosted title-bar buttons, dialogs, sheets) everywhere.
             CompositionLocalProvider(LocalBlurEnabled provides true) {

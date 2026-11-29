@@ -40,8 +40,11 @@ import io.github.tianli0.switchtether.ui.theme.LocalDevColors
  * Native unified-diff view: line-number gutter, +/- coloring, hunk headers, horizontal scrolling.
  * Long diffs are capped at [initialLines] with an explicit "show more" button.
  *
- * Scrolling sideways moves only the code: the two line-number columns stay put (they scrolled
- * away with it, and a scrolled line no longer said where it was or which side it came from). As
+ * Scrolling sideways moves only the code: the line-number column stays put (it scrolled away
+ * with it, and a scrolled line no longer said where it was). The gutter is one column as wide as
+ * the longest number shown: a removed line shows its old number, any other line its new one (the
+ * +/- sign already says which side). Two fixed columns took 76dp of a phone-wide card and left
+ * little room to scroll the code in. As
  * on code blocks, a small toggle (shown when the app provides [LocalCodeWrapLabels]) wraps long
  * lines instead.
  */
@@ -71,6 +74,12 @@ fun DiffView(
             }
         }
     }
+    val digits = remember(rows) { rows.maxOfOrNull { (_, l) -> l?.let { gutterNumber(it)?.toString()?.length } ?: 0 }?.coerceAtLeast(1) ?: 1 }
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val numberWidth = remember(digits, density) {
+        with(density) { measurer.measure("0".repeat(digits), DevType.codeSmall).size.width.toDp() }
+    }
     Column(modifier.fillMaxWidth().clip(SquircleShape(8.dp)).background(dev.codeBackground)) {
         Box(Modifier.fillMaxWidth()) {
             if (wrapped) {
@@ -78,7 +87,7 @@ fun DiffView(
                     rows.forEach { (header, line) ->
                         if (line == null) HunkHeader(header, wrap = true)
                         else Row(Modifier.fillMaxWidth().background(lineColors(line).first)) {
-                            Gutter(line)
+                            Gutter(line, numberWidth)
                             LineText(line, wrap = true, modifier = Modifier.weight(1f))
                         }
                     }
@@ -88,8 +97,9 @@ fun DiffView(
                     // Fixed gutter: one cell per row, the same height as the row beside it.
                     Column(Modifier.width(IntrinsicSize.Max)) {
                         rows.forEach { (_, line) ->
-                            if (line == null) HunkHeader(" ", wrap = false)
-                            else Row(Modifier.background(lineColors(line).first)) { Gutter(line) }
+                            // Only the header's height: its text padding made the gutter ~50dp wide.
+                            if (line == null) Text(" ", style = DevType.codeSmall, modifier = Modifier.padding(vertical = 2.dp))
+                            else Row(Modifier.background(lineColors(line).first)) { Gutter(line, numberWidth) }
                         }
                     }
                     BoxWithConstraints(Modifier.weight(1f)) {
@@ -139,13 +149,23 @@ private fun lineColors(line: DiffLine): Triple<androidx.compose.ui.graphics.Colo
     }
 }
 
+/** The number shown for [line]: the old one for a removed line, else the new one. */
+internal fun gutterNumber(line: DiffLine): Int? =
+    if (line.type == DiffLine.Type.DEL) line.oldNumber ?: line.newNumber else line.newNumber ?: line.oldNumber
+
 @Composable
-private fun Gutter(line: DiffLine) {
+private fun Gutter(line: DiffLine, numberWidth: androidx.compose.ui.unit.Dp) {
     val dev = LocalDevColors.current
-    // Numbers right-aligned in their column, the first one 8dp in from the card's edge (they sat
-    // flush against it, left-aligned).
-    Text(line.oldNumber?.toString() ?: "", style = DevType.codeSmall, color = dev.gutter, textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.padding(start = 8.dp).width(32.dp).padding(end = 4.dp), maxLines = 1, overflow = TextOverflow.Clip)
-    Text(line.newNumber?.toString() ?: "", style = DevType.codeSmall, color = dev.gutter, textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.width(36.dp).padding(end = 6.dp), maxLines = 1, overflow = TextOverflow.Clip)
+    // Right-aligned, 8dp in from the card's edge, 6dp before the sign.
+    Text(
+        gutterNumber(line)?.toString() ?: "",
+        style = DevType.codeSmall,
+        color = dev.gutter,
+        textAlign = androidx.compose.ui.text.style.TextAlign.End,
+        modifier = Modifier.padding(start = 8.dp, end = 6.dp).width(numberWidth),
+        maxLines = 1,
+        overflow = TextOverflow.Clip,
+    )
 }
 
 @Composable

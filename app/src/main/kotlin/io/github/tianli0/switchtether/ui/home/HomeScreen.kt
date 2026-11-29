@@ -40,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import io.github.tianli0.switchtether.ui.settings.statsShortDurationText
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -105,6 +106,10 @@ fun HomeContent(state: HomeState, onOpen: (Route) -> Unit, onSelectTab: (Tab) ->
             contentPadding = androidx.compose.foundation.layout.PaddingValues(top = io.github.tianli0.coui17.patterns.LocalPageTopInset.current),
         ) {
         LazyColumn(state = rememberPageListState(), flingBehavior = io.github.tianli0.coui17.patterns.pageFlingBehavior(), modifier = Modifier.fillMaxSize().pageScroll().testTag("home-list"), contentPadding = pageListPadding(top = 4.dp)) {
+            // Quota left, first and bare: the dials sit on the page itself, no title, no card.
+            if (state.quotas.isNotEmpty()) {
+                item(key = "quota") { Box(Modifier.animateItem()) { QuotaGlance(state.quotas) { onOpen(Route.Usage) } } }
+            }
             // Only problems are shown (connecting / offline / revoked / incompatible), as a thin strip.
             item(key = "connection") { io.github.tianli0.switchtether.ui.common.ConnectionBanner(state.connection, onRetry) }
             item(key = "offline-snapshot") { io.github.tianli0.switchtether.ui.common.OfflineSnapshotNotice(state.snapshotAtMs) }
@@ -148,10 +153,6 @@ fun HomeContent(state: HomeState, onOpen: (Route) -> Unit, onSelectTab: (Tab) ->
                             }
                         }
                     }
-                    if (state.quotas.isNotEmpty()) {
-                        item(key = "quota-h") { Box(Modifier.animateItem()) { CompactTitle(stringResource(R.string.home_quota_title)) } }
-                        item(key = "quota") { Box(Modifier.animateItem()) { QuotaGlance(state.quotas) { onOpen(Route.Usage) } } }
-                    }
                     if (state.idle.isNotEmpty()) {
                         item(key = "idle-h") { Box(Modifier.animateItem()) { CompactTitle(stringResource(R.string.home_idle, state.idle.size)) } }
                         // Idle sessions are background: a few are enough here, the rest are one tap away.
@@ -181,18 +182,32 @@ fun HomeContent(state: HomeState, onOpen: (Route) -> Unit, onSelectTab: (Tab) ->
             item(key = "more-h") { Box(Modifier.animateItem()) { CompactTitle(stringResource(R.string.home_more)) } }
             item(key = "more") {
                 GroupCard(Modifier.animateItem()) {
-                    UsageRow(state.usageToday, onRefresh, cardListPositionOf(0, 4)) { onOpen(Route.Usage) }
+                    UsageRow(state.usageToday, onRefresh, cardListPositionOf(0, 5)) { onOpen(Route.Usage) }
+                    ArrowPreference(
+                        title = stringResource(R.string.stats_title),
+                        summary = state.statsToday?.let { t ->
+                            if (t.tasks == 0L) {
+                                stringResource(R.string.stats_home_none)
+                            } else {
+                                pluralStringResource(R.plurals.stats_home_today, t.tasks.toInt(), t.tasks, statsShortDurationText(t.taskMs))
+                            }
+                        },
+                        startAction = { RowIcon(AppIcons.Clock) },
+                        onClick = { onOpen(Route.RemoteStats) },
+                        cardListPosition = cardListPositionOf(1, 5),
+                        modifier = Modifier.testTag("home-stats"),
+                    )
                     ArrowPreference(
                         title = stringResource(R.string.manage_providers),
                         startAction = { RowIcon(AppIcons.Providers) },
                         onClick = { onOpen(Route.Providers) },
-                        cardListPosition = cardListPositionOf(1, 4),
+                        cardListPosition = cardListPositionOf(2, 5),
                     )
                     ArrowPreference(
                         title = stringResource(R.string.settings_desktop),
                         startAction = { RowIcon(AppIcons.Info) },
                         onClick = { onOpen(Route.DesktopInfo) },
-                        cardListPosition = cardListPositionOf(2, 4),
+                        cardListPosition = cardListPositionOf(3, 5),
                     )
                     // Manage left the bottom bar (three tabs, like the system Gallery): everything it
                     // held — providers, usage, MCP, skills, prompts, settings — is one row away here.
@@ -201,7 +216,7 @@ fun HomeContent(state: HomeState, onOpen: (Route) -> Unit, onSelectTab: (Tab) ->
                         summary = stringResource(R.string.home_manage_summary),
                         startAction = { RowIcon(AppIcons.Manage) },
                         onClick = { onOpen(Route.Manage) },
-                        cardListPosition = cardListPositionOf(3, 4),
+                        cardListPosition = cardListPositionOf(4, 5),
                         modifier = Modifier.testTag("home-manage"),
                     )
                 }

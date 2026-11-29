@@ -28,6 +28,8 @@ data class HomeState(
     val sessions: Loadable<List<SessionSummary>> = Loadable.Loading,
     val usageToday: Loadable<UsageSummary> = Loadable.Loading,
     val usageMonth: Loadable<UsageSummary> = Loadable.Loading,
+    /** Today's phone activity (Phone activity page); null until read or on a desktop without it. */
+    val statsToday: io.github.tianli0.switchtether.remote.protocol.StatsCounters? = null,
     /** Subscription quotas the desktop could read (Claude, Codex); unavailable ones are left out. */
     val quotas: List<io.github.tianli0.switchtether.remote.protocol.QuotaView> = emptyList(),
     /** A pull-to-refresh is in flight (the list stays visible). */
@@ -299,6 +301,20 @@ class HomeViewModel(
             val t = loadable { management.usageSummary(startToday, now) }
             val m = loadable { management.usageSummary(startMonth, now) }
             _state.update { it.copy(usageToday = t, usageMonth = m) }
+        }
+        viewModelScope.launch {
+            val status = (conn.state.value as? ConnectionState.Online)?.status
+            val z = io.github.tianli0.switchtether.remote.protocol.desktopZone(status?.timeZone, status?.utcOffsetMinutes, zone)
+            val now = nowSec()
+            val startToday = java.time.Instant.ofEpochSecond(now).atZone(z).toLocalDate().atStartOfDay(z).toEpochSecond()
+            val today = try {
+                if (management.supportsRemoteStats()) management.remoteStats(startToday, now).totals else null
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            if (today != null) _state.update { it.copy(statsToday = today) }
         }
         viewModelScope.launch {
             // Each answer lands in management.quotas, which fills state.quotas; a failed read keeps the last one.

@@ -28,11 +28,57 @@
     <string name="stats_device_unknown">Removed device</string>
     <string name="stats_device_revoked">Unpaired</string>
     <string name="stats_device_summary">%1$d tasks · %2$d messages · %3$s in the app</string>
-    <string name="stats_since">Statistics since %1$s</string>
-    <string name="stats_note">Kept by the computer for all paired phones together, by day in the computer\'s time zone. Tasks, messages and approvals include what the computer had recorded in the 90 days before this version; working time and time in the app are counted from this version on. Cost is everything those sessions used in the period, turns typed on the computer included.</string>
     <string name="stats_none">No phone activity in this period</string>
     <string name="stats_unsupported">SwitchTether on the computer is too old for statistics. Update it first.</string>
     <string name="stats_duration_hm">%1$dh %2$dm</string>
     <string name="stats_duration_m">%1$d min</string>
     <string name="stats_duration_lt1">&lt; 1 min</string>
+    <string name="stats_hours_section">Active hours</string>
+    <string name="stats_hours_agents">Agents working</string>
+    <string name="stats_hours_phone">Phone use</string>
+    <string name="stats_hours_peak">Busiest %1$s–%2$s</string>
+    <plurals name="stats_hours_requests">
+        <item quantity="one">%1$d agent request</item>
+        <item quantity="other">%1$d agent requests</item>
+    </plurals>
+    <plurals name="stats_hours_actions">
+        <item quantity="one">%1$d action on the phone</item>
+        <item quantity="other">%1$d actions on the phone</item>
+    </plurals>
+    <string name="stats_hours_empty">No activity in this period</string>
+    <string name="stats_weekday_weekend">Tasks on weekdays / weekends</string>
+    <string name="stats_weekday_weekend_value">%1$d / %2$d</string>
+    <string name="stats_habits_section">Habits</string>
+    <string name="stats_active_days">Active days</string>
+    <string name="stats_days_of">%1$d of %2$d</string>
+    <string name="stats_longest_streak">Longest streak</string>
+    <plurals name="stats_days">
+        <item quantity="one">%1$d day</item>
+        <item quantity="other">%1$d days</item>
+    </plurals>
+    <string name="stats_busiest_day">Busiest day</string>
+    <plurals name="stats_task_count">
+        <item quantity="one">%1$d task</item>
+        <item quantity="other">%1$d tasks</item>
+    </plurals>
+    <string name="stats_avg_task_time">Agent time per task</string>
+    <string name="stats_allow_rate">Approvals allowed</string>
+    <string name="stats_percent">%1$d%%</string>
+    <string name="stats_avg_foreground">App time per active day</string>
+    <string name="stats_compare_this_week">Compared with last week</string>
+    <string name="stats_compare_last_week">Compared with the week before</string>
+    <string name="stats_compare_this_month">Compared with last month</string>
+    <string name="stats_compare_prev_this_week">Same time last week: %1$s</string>
+    <string name="stats_compare_prev_last_week">Week before: %1$s</string>
+    <string name="stats_compare_prev_this_month">Same time last month: %1$s</string>
+    <string name="stats_change_up">↑ %1$d%%</string>
+    <string name="stats_change_down">↓ %1$d%%</string>
+    <string name="stats_change_same">No change</string>
+    <string name="stats_change_new">New</string>
+    <plurals name="stats_home_today">
+        <item quantity="one">Today %1$d task · %2$s</item>
+        <item quantity="other">Today %1$d tasks · %2$s</item>
+    </plurals>
+    <string name="stats_home_hours">%1$s h</string>
+    <string name="stats_home_none">No tasks from the phone today</string>
 </resources>

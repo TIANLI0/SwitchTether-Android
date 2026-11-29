@@ -1261,8 +1261,15 @@ it was at its end). The same happens when the composer grows a line. Reading fur
 - `ExpandBody(expanded) { … }`: the body under a collapsible row grows out of the row and fades in
   (spring), folds back the same way; the arrow turns with it. Used by thinking, tool calls, tool
   output, diffs, sub-agent rows, usage details, the agent map's cards and New session's options.
-- Timeline rows are `animateItem()`: a step group opening or closing, a new message and the
-  "replying…" row fade and slide to their place.
+- Timeline rows are `animateItem()` with a fade and **no placement spring**: the spring re-aimed
+  every frame while a row above grew (an `ExpandBody`), so the rows below trailed and slid over
+  its edge. Rows that a toggle adds or removes (a steps group, a sub-agent's own steps) grow out of
+  the row above and fold back into it with `ExpandBody`'s curve (`RowMotion.kt`: removed rows stay
+  as ghosts at their old place for 300ms); the group header's bottom corners square at once on
+  opening and round over the end of closing; the list does not jump to its end while they move.
+- A collapsible row's own height change (preview line dropped, title from 2 to 4 lines) runs with
+  its body (`animateContentSize`), and the one-line failure / summary shown only while folded folds
+  away instead of vanishing. The file-change arrow turns in the body's 300ms.
 - The send button eases between idle and ready (colour, a small spring).
 
 ### 23.6 Menus (`AppMenu`)
@@ -1581,6 +1588,13 @@ full-screen viewer:
 - Save keeps a picture from the computer as a download (`FileStore.download`) and a picture that only
   exists in the message as bytes (`FileStore.saveBytes`); Share / Open with hand over a temporary
   copy (`FileStore.cacheBytes`, keyed by content).
+- (2026-11-29) Opening grows the picture out of its thumbnail (`ImageOrigin`: screen box, corner,
+  decoded thumbnail) — cropped and rounded as the thumbnail draws it at the start, the whole
+  picture at the end — while the black fades in; the controls come in once it is in place. The
+  thumbnail stands in until the full picture is decoded. Close and back fly the picture of the
+  page shown then back into its own thumbnail; the source thumbnail is hidden meanwhile so the
+  picture is never on screen twice. Zoomed in, or without a thumbnail (files), it fades and scales
+  at the centre. A flick out fades the black instead of cutting it with the window.
 The old viewer closed on any tap (also on the picture), zoomed with a hand-made transform and put a
 48dp glass disc and a pill button over the picture.
 
@@ -2141,3 +2155,37 @@ stays visible, with a dashed guide to it and the other bars dimmed; keep holding
 (a haptic tick per bucket), lift to dismiss. Taps and vertical drags still scroll the page. A one-
 line hint under the chart says so. Screenshots: `UsageTrendScreenshotTest`
 (build/outputs/screenshots/trend-*.png, including the held states).
+
+## 41. Home quota as dials (2026-11-29)
+
+**One dial per agent instead of bar rows, at the very top of Home.** The bar block took three
+lines per agent under a "剩余额度" title in a card. The dials now open the Home list on the page itself
+— no title, no card, no names under them (the marks say which agent) — one row for up to four
+agents (`ui/home/HomeQuota.kt`). Each dial is the agent's mark large in the middle on no background
+(a tinted disc clashed with the grey tracks), held between two arcs. The ring is split unevenly on
+purpose — the gaps sit 24° below 3 and 9 o'clock — so the upper arc (the 5-hour window) wraps about
+two thirds of it and the lower one (the weekly window) the rest; mirrored halves read as one
+quantity, not two windows. Claude's weekly Fable window (`seven_day_fable`) gets an arc of its own:
+a third gap at 6 o'clock halves the lower arc, the week on the left, Fable's week on the right (a
+plan with Fable but no weekly window gives Fable the whole lower arc). Upper arc, lower arc
+(`dialTiers`; a plan without one gives its place to its next window, Antigravity's Claude / GPT
+allowance stays off Home). Each arc fills from its left
+end with what is LEFT, in the accent colour, amber at 30 % and red at 10 %. The arcs sweep in one
+dial after another on first show and glide to new values.
+
+**Long-press for the details, in COUI17's popup menu.** Tap opens the Usage page. Holding a dial (a
+haptic tick) thickens the arc under the finger (on the lower half, left or right picks the week or Fable) outward with a slight spring overshoot, fades the
+other one, and the middle cross-fades from the mark to that arc's percentage. The details open in
+the same component as the composer's permission modes — COUI17 `WindowListPopup` + `ListPopupColumn`
++ `DropdownImpl`, so the blur, shadow, corner and open / close motion are COUI's own — placed above
+the dial (12dp, COUI's gap) so the finger does not cover it, below only when there is no room. One
+row per arc in dial order (upper, lower left, lower right), on COUI's popup row metrics: the dial in miniature
+with that arc coloured, the window's name over "3 小时后重置 · 今天 05:57", and the percentage left
+large and right-aligned at the end; COUI clamps a popup list to its max width, so like the permission
+menu it asks for a 312dp minimum. `DropdownImpl` rows were tried first and
+dropped: they always reserve the check's space and cap the hint at 40dp, which left the right side
+empty. There is no check either — the row of the arc under the finger is lit, and the light follows
+the finger (another tick per switch). The menu shows only while the finger is down: lifting it
+closes the menu and the arc settles back. While held the list does not scroll. Screen readers get one description
+per dial with both windows. Screenshots: `HomeQuotaDialTest` (build/outputs/screenshots/home-quota-*.png:
+at rest, held top / bottom, dark, and the menu rows without the blur, which Robolectric cannot draw).

@@ -16,6 +16,8 @@ data class ImagePreview(
     /** The other pictures of the same message (this one included), swiped through in the lightbox. */
     val gallery: List<ImagePreview> = emptyList(),
     val index: Int = 0,
+    /** The thumbnail it was opened from: the lightbox grows out of it and closes back into it. */
+    val origin: io.github.tianli0.switchtether.ui.files.ImageOrigin? = null,
 )
 
 /** Callbacks and session-level facts shared by all renderers (stable: does not change per event). */

@@ -14,6 +14,7 @@ import java.time.DayOfWeek
 import java.time.Instant
 import java.time.ZoneId
 import java.time.temporal.TemporalAdjusters
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -46,6 +47,8 @@ data class RemoteStatsState(
     /** False on a desktop without phone statistics; null until known. */
     val supported: Boolean? = null,
     val stats: Loadable<RemoteStatsView> = Loadable.Loading,
+    /** The stretch [preset] is compared with ([previousStatsRange]); null for "All" or when it failed to load. */
+    val previous: RemoteStatsView? = null,
 )
 
 /** `Route.RemoteStats`: what the paired phones did through SwitchTether. */
@@ -86,8 +89,13 @@ class RemoteStatsViewModel(
             }
             val status = (conn.state.value as? ConnectionState.Online)?.status
             val z = desktopZone(status?.timeZone, status?.utcOffsetMinutes, zone)
-            val (from, to) = statsRange(preset, nowMs(), z)
+            val now = nowMs()
+            val (from, to) = statsRange(preset, now, z)
+            val previous = previousStatsRange(preset, now, z)?.let { (pf, pt) ->
+                async { runCatching { repo.remoteStats(pf, pt) }.getOrNull() }
+            }
             val result = runCatching { repo.remoteStats(from, to) }
+            val prev = previous?.await()
             val e = result.exceptionOrNull()
             if (e is kotlinx.coroutines.CancellationException) throw e
             // An older desktop (404) has no statistics.
@@ -97,7 +105,7 @@ class RemoteStatsViewModel(
             _state.update {
                 when {
                     missing -> it.copy(supported = false)
-                    else -> it.copy(supported = supported ?: it.supported, stats = r)
+                    else -> it.copy(supported = supported ?: it.supported, stats = r, previous = prev)
                 }
             }
         }

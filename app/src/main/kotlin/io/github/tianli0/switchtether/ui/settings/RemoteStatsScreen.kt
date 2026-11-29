@@ -18,10 +18,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -36,7 +41,6 @@ import io.github.suqi8.coui.kmp.theme.COUITheme
 import io.github.tianli0.coui17.patterns.EmptyMessage
 import io.github.tianli0.coui17.patterns.GroupCard
 import io.github.tianli0.switchtether.ui.common.Page
-import io.github.tianli0.coui17.patterns.PageDefaults
 import io.github.tianli0.coui17.patterns.SectionHeader
 import io.github.tianli0.coui17.patterns.pageListPadding
 import io.github.tianli0.coui17.patterns.pageScroll
@@ -101,7 +105,7 @@ private fun StatsContent(state: RemoteStatsState, onRetry: () -> Unit) {
         EmptyMessage(stringResource(R.string.stats_unsupported), Modifier.padding(top = io.github.tianli0.coui17.patterns.LocalPageTopInset.current))
         return
     }
-    LoadableContent(state.stats, onRetry) { v -> StatsList(v) }
+    LoadableContent(state.stats, onRetry) { v -> StatsList(v, state.preset, state.previous) }
 }
 
 private fun presetRes(p: StatsPreset): Int = when (p) {
@@ -112,8 +116,9 @@ private fun presetRes(p: StatsPreset): Int = when (p) {
 }
 
 @Composable
-private fun StatsList(v: RemoteStatsView) {
+private fun StatsList(v: RemoteStatsView, preset: StatsPreset, previous: RemoteStatsView?) {
     val t = v.totals
+    val habits = remember(v) { statsHabits(v.days, v.fromDate, v.toDate) }
     LazyColumn(
         state = rememberPageListState(),
         flingBehavior = io.github.tianli0.coui17.patterns.pageFlingBehavior(),
@@ -126,19 +131,27 @@ private fun StatsList(v: RemoteStatsView) {
             item(key = "daily-title") { SectionHeader(stringResource(R.string.stats_daily)) }
             item(key = "daily") { GroupCard(Modifier.animateItem()) { DailyBars(v.days) } }
         }
+        if (v.hours.size == 24 || v.agentHours?.size == 24) {
+            item(key = "hours-title") { SectionHeader(stringResource(R.string.stats_hours_section)) }
+            item(key = "hours") { GroupCard(Modifier.animateItem()) { ActiveHours(v, habits) } }
+        }
+        if (habits.activeDays > 0) {
+            item(key = "habits-title") { SectionHeader(stringResource(R.string.stats_habits_section)) }
+            item(key = "habits") { GroupCard(Modifier.animateItem()) { Habits(habits) } }
+        }
         item(key = "time-title") { SectionHeader(stringResource(R.string.stats_time_section)) }
         item(key = "time") {
             GroupCard(Modifier.animateItem()) {
                 BasicComponent(
                     title = stringResource(R.string.stats_task_time),
                     summary = stringResource(R.string.stats_task_time_summary),
-                    endActions = { Value(durationText(t.taskMs)) },
+                    endActions = { Value(statsDurationText(t.taskMs)) },
                     cardListPosition = cardListPositionOf(0, 2),
                 )
                 BasicComponent(
                     title = stringResource(R.string.stats_foreground_time),
                     summary = stringResource(R.string.stats_foreground_time_summary),
-                    endActions = { Value(durationText(t.foregroundMs)) },
+                    endActions = { Value(statsDurationText(t.foregroundMs)) },
                     cardListPosition = cardListPositionOf(1, 2),
                 )
             }
@@ -159,6 +172,10 @@ private fun StatsList(v: RemoteStatsView) {
                 )
             }
         }
+        if (previous != null) {
+            item(key = "compare-title") { SectionHeader(stringResource(compareTitleRes(preset))) }
+            item(key = "compare") { GroupCard(Modifier.animateItem()) { Comparison(v, previous, preset) } }
+        }
         if (v.devices.isNotEmpty()) {
             item(key = "devices-title") { SectionHeader(stringResource(R.string.stats_devices)) }
             item(key = "devices") {
@@ -167,16 +184,177 @@ private fun StatsList(v: RemoteStatsView) {
                 }
             }
         }
-        item(key = "note") {
-            val since = v.since?.let { stringResource(R.string.stats_since, dateLabel(it)) + "\n" }.orEmpty()
-            Text(
-                since + stringResource(R.string.stats_note),
-                style = COUITheme.textStyles.footnote1,
-                color = COUITheme.colorScheme.onSurfaceVariantSummary,
-                modifier = Modifier.padding(horizontal = PageDefaults.TextGutter).padding(top = 4.dp, bottom = 24.dp),
+    }
+}
+
+/** When the agents work (desktop request log) and when the phone is used, by hour of the day. */
+@Composable
+private fun ActiveHours(v: RemoteStatsView, habits: StatsHabits) {
+    val agents = v.agentHours?.takeIf { it.size == 24 }?.sortedBy { it.hour }?.map { it.requests }
+    val phone = v.hours.takeIf { it.size == 24 }?.sortedBy { it.hour }?.map { it.actions }
+    // Agents first: they have history from the request log, the phone's hours start with this version.
+    val modes = listOfNotNull(agents?.let { R.string.stats_hours_agents to it }, phone?.let { R.string.stats_hours_phone to it })
+    var selected by rememberSaveable { mutableIntStateOf(0) }
+    val index = selected.coerceIn(0, modes.lastIndex)
+    val (_, values) = modes[index]
+    val isAgents = modes[index].first == R.string.stats_hours_agents
+    val peak = peakWindow(values)
+    Column(Modifier.padding(vertical = 12.dp).testTag("stats-hours")) {
+        if (modes.size > 1) {
+            ChipTabGroup(
+                tabs = modes.map { ChipTabData(stringResource(it.first)) },
+                selectedIndex = index,
+                onSelectedChange = { selected = it },
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                modifier = Modifier.padding(bottom = 8.dp).testTag("stats-hours-mode"),
+            )
+        }
+        Column(Modifier.padding(horizontal = 16.dp)) {
+            if (peak == null) {
+                Text(stringResource(R.string.stats_hours_empty), style = COUITheme.textStyles.body2, color = COUITheme.colorScheme.onSurfaceVariantSummary)
+            } else {
+                Text(
+                    stringResource(R.string.stats_hours_peak, hourLabel(peak), hourLabel(peak + PEAK_WINDOW_HOURS)),
+                    style = COUITheme.textStyles.title4,
+                    color = COUITheme.colorScheme.onSurface,
+                    modifier = Modifier.testTag("stats-hours-peak"),
+                )
+                val total = values.sum()
+                Text(
+                    if (isAgents) {
+                        pluralStringResource(R.plurals.stats_hours_requests, total.toInt().coerceAtLeast(0), total)
+                    } else {
+                        pluralStringResource(R.plurals.stats_hours_actions, total.toInt().coerceAtLeast(0), total)
+                    },
+                    style = COUITheme.textStyles.footnote1,
+                    color = COUITheme.colorScheme.onSurfaceVariantSummary,
+                )
+            }
+        }
+        HourBars(values, peak)
+        if (habits.weekdayTasks + habits.weekendTasks > 0) {
+            BasicComponent(
+                title = stringResource(R.string.stats_weekday_weekend),
+                endActions = { Value(stringResource(R.string.stats_weekday_weekend_value, habits.weekdayTasks, habits.weekendTasks)) },
+                cardListPosition = cardListPositionOf(0, 1),
             )
         }
     }
+}
+
+/** 24 bars, hour 0 first; the busiest [PEAK_WINDOW_HOURS] hours in the accent colour. */
+@Composable
+private fun HourBars(values: List<Long>, peak: Int?) {
+    val max = values.maxOrNull()?.coerceAtLeast(1) ?: 1
+    val inPeak = { h: Int -> peak != null && ((h - peak + 24) % 24) < PEAK_WINDOW_HOURS }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(top = 12.dp)) {
+        Row(
+            Modifier.fillMaxWidth().height(96.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            values.forEachIndexed { h, value ->
+                val share by animateFloatAsState((value.toFloat() / max).coerceIn(0f, 1f), spring(dampingRatio = 0.9f, stiffness = 420f), label = "hour")
+                val color = when {
+                    value <= 0 -> COUITheme.colorScheme.onSurface.copy(alpha = 0.08f)
+                    inPeak(h) -> COUITheme.colorScheme.primary
+                    else -> COUITheme.colorScheme.primary.copy(alpha = 0.35f)
+                }
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight(share.coerceAtLeast(0.03f))
+                        .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
+                        .background(color),
+                )
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+            for (h in listOf(0, 6, 12, 18)) {
+                Text(
+                    hourLabel(h),
+                    style = COUITheme.textStyles.footnote2,
+                    color = COUITheme.colorScheme.onSurfaceVariantSummary,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+private fun hourLabel(h: Int): String = "%02d:00".format(java.util.Locale.ROOT, if (h % 24 == 0 && h > 0) 24 else h % 24)
+
+@Composable
+private fun Habits(h: StatsHabits) {
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+    val rows = buildList<Pair<String, String>> {
+        add(stringResource(R.string.stats_active_days) to stringResource(R.string.stats_days_of, h.activeDays, h.totalDays))
+        add(stringResource(R.string.stats_longest_streak) to pluralStringResource(R.plurals.stats_days, h.longestStreak, h.longestStreak))
+        h.busiestDay?.let { d ->
+            add(stringResource(R.string.stats_busiest_day) to shortDayLabel(d.date, locale) + " · " + pluralStringResource(R.plurals.stats_task_count, d.tasks.toInt(), d.tasks))
+        }
+        h.avgTaskMs?.let { add(stringResource(R.string.stats_avg_task_time) to statsDurationText(it)) }
+        h.allowPercent?.let { add(stringResource(R.string.stats_allow_rate) to stringResource(R.string.stats_percent, it)) }
+        h.avgForegroundMs?.let { add(stringResource(R.string.stats_avg_foreground) to statsDurationText(it)) }
+    }
+    Column(Modifier.testTag("stats-habits")) {
+        rows.forEachIndexed { i, (title, value) ->
+            BasicComponent(title = title, endActions = { Value(value) }, cardListPosition = cardListPositionOf(i, rows.size))
+        }
+    }
+}
+
+private fun compareTitleRes(p: StatsPreset): Int = when (p) {
+    StatsPreset.LAST_WEEK -> R.string.stats_compare_last_week
+    StatsPreset.THIS_MONTH -> R.string.stats_compare_this_month
+    else -> R.string.stats_compare_this_week
+}
+
+private fun comparePrevRes(p: StatsPreset): Int = when (p) {
+    StatsPreset.LAST_WEEK -> R.string.stats_compare_prev_last_week
+    StatsPreset.THIS_MONTH -> R.string.stats_compare_prev_this_month
+    else -> R.string.stats_compare_prev_this_week
+}
+
+/** Tasks, messages, agent time and cost against the stretch before. */
+@Composable
+private fun Comparison(v: RemoteStatsView, prev: RemoteStatsView, preset: StatsPreset) {
+    val money = LocalMoney.current
+    val rows = buildList {
+        add(Triple(stringResource(R.string.stats_tasks), v.totals.tasks.toDouble() to prev.totals.tasks.toDouble(), prev.totals.tasks.toString()))
+        add(Triple(stringResource(R.string.stats_messages), v.totals.messages.toDouble() to prev.totals.messages.toDouble(), prev.totals.messages.toString()))
+        add(Triple(stringResource(R.string.stats_task_time), v.totals.taskMs.toDouble() to prev.totals.taskMs.toDouble(), statsDurationText(prev.totals.taskMs)))
+        val c = v.cost
+        val pc = prev.cost
+        if (c != null && pc != null) add(Triple(stringResource(R.string.stats_cost_section), c.costUsd to pc.costUsd, UsageFormat.money(pc.costUsd, money, 2)))
+    }
+    Column(Modifier.testTag("stats-compare")) {
+        rows.forEachIndexed { i, (title, values, prevText) ->
+            BasicComponent(
+                title = title,
+                summary = stringResource(comparePrevRes(preset), prevText),
+                endActions = { ChangeValue(statsChange(values.first, values.second)) },
+                cardListPosition = cardListPositionOf(i, rows.size),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ChangeValue(c: StatsChange) {
+    val text = when (c) {
+        is StatsChange.Up -> stringResource(R.string.stats_change_up, c.percent)
+        is StatsChange.Down -> stringResource(R.string.stats_change_down, c.percent)
+        StatsChange.Same -> stringResource(R.string.stats_change_same)
+        StatsChange.New -> stringResource(R.string.stats_change_new)
+        StatsChange.None -> "—"
+    }
+    val color = when (c) {
+        is StatsChange.Up, StatsChange.New -> COUITheme.colorScheme.primary
+        else -> COUITheme.colorScheme.onSurfaceVariantSummary
+    }
+    Text(text, style = COUITheme.textStyles.body2, color = color)
 }
 
 @Composable
@@ -279,13 +457,21 @@ private fun DeviceRow(d: DeviceStats, index: Int, count: Int) {
     val name = d.name ?: stringResource(R.string.stats_device_unknown)
     BasicComponent(
         title = if (d.revoked) "$name · ${stringResource(R.string.stats_device_revoked)}" else name,
-        summary = stringResource(R.string.stats_device_summary, d.tasks, d.messages, durationText(d.foregroundMs)),
+        summary = stringResource(R.string.stats_device_summary, d.tasks, d.messages, statsDurationText(d.foregroundMs)),
         cardListPosition = cardListPositionOf(index, count),
     )
 }
 
+/** Short agent time for one-line summaries: minutes under an hour, else hours with one decimal ("3.6 小时"). */
 @Composable
-private fun durationText(ms: Long): String {
+fun statsShortDurationText(ms: Long): String {
+    if (ms < 3_600_000) return statsDurationText(ms)
+    val hours = java.math.BigDecimal(ms / 3_600_000.0).setScale(1, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
+    return stringResource(R.string.stats_home_hours, hours)
+}
+
+@Composable
+fun statsDurationText(ms: Long): String {
     val minutes = ms / 60_000
     return when {
         ms <= 0 -> stringResource(R.string.stats_duration_m, 0L)
@@ -295,7 +481,9 @@ private fun durationText(ms: Long): String {
     }
 }
 
-/** `YYYY-MM-DD` in the phone's medium date format. */
-private fun dateLabel(day: String): String = runCatching {
-    LocalDate.parse(day).format(java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM))
+/** `YYYY-MM-DD` as month, day and weekday ("11月25日 周三", "Wed, Nov 25"). */
+private fun shortDayLabel(day: String, locale: java.util.Locale): String = runCatching {
+    val pattern = android.text.format.DateFormat.getBestDateTimePattern(locale, "MMMdEEE")
+    LocalDate.parse(day).format(java.time.format.DateTimeFormatter.ofPattern(pattern, locale))
 }.getOrDefault(day)
+

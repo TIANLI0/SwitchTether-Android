@@ -28,7 +28,6 @@
     <string name="downloads_title">下载与存储</string>
     <string name="downloads_settings_summary">已下载的文件，以及临时预览缓存</string>
     <string name="downloads_section_saved">已下载</string>
-    <string name="downloads_saved_hint">这里是你主动下载的文件，保存在 Downloads/%1$s，只有你在这里删除才会移除，清除缓存不会影响它们。</string>
     <string name="downloads_empty">还没有下载过文件。在“文件”页长按文件，选“下载到手机”即可保存到这里。</string>
     <plurals name="downloads_total">
         <item quantity="other">%1$d 个文件 · %2$s</item>
@@ -53,7 +52,6 @@
     <string name="downloads_cache_summary">已用 %1$s · 上限 %2$s</string>
     <string name="downloads_cache_clear">清除缓存</string>
     <string name="downloads_cache_clear_confirm">将删除临时预览副本，需要时会重新获取。你下载的文件不受影响。</string>
-    <string name="downloads_cache_hint">打开文件查看时只会在这里留下一份临时副本，空间不足时自动清理，解除配对时也会清除。</string>
     <string name="viewer_text_truncated">文件较大，当前仅显示开头部分。</string>
     <string name="command_scroll">横向查看</string>
     <string name="command_wrap">自动换行</string>

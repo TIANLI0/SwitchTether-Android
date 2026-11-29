@@ -118,7 +118,8 @@ class AttachedCodexScreenshotTest {
         rule.onNodeWithText("未命名会话").assertExists()
         rule.onNodeWithText("fix-flaky-login-test", substring = true).assertExists()
         rule.onNodeWithText("已接管 · Codex Desktop").assertExists()
-        rule.onNodeWithTag("send").assertExists()
+        // Busy with nothing typed: the field, and stop in the send key's place.
+        rule.onNodeWithTag("composer").assertExists()
         // Full control: no read-only / blocked tip and no "continue on phone".
         assertTrue(rule.onAllNodesWithTag("readonly-tip").fetchSemanticsNodes().isEmpty())
         assertTrue(rule.onAllNodesWithTag("continue").fetchSemanticsNodes().isEmpty())

@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.compositeOver
 
 import io.github.tianli0.switchtether.ui.icons.AppIcons
 import io.github.suqi8.coui.kmp.squircle.SquircleShape
+import io.github.tianli0.switchtether.ui.files.trackLightboxOrigin
 
 import androidx.compose.foundation.background
 import io.github.suqi8.coui.kmp.squircle.squircleClip
@@ -345,20 +346,6 @@ fun SessionDetailScreen(
     )
 
     var showPermission by rememberSaveable { mutableStateOf(false) }
-    PermissionModeSheet(
-        show = showPermission && state.hasPermissionModes,
-        current = state.detail.valueOrNull?.permissionMode,
-        pending = state.permissionPending,
-        error = state.permissionError,
-        enabled = state.canPickPermission,
-        onSelect = vm::setPermissionMode,
-        onDismiss = {
-            showPermission = false
-            vm.clearPermissionError()
-        },
-        modes = state.permissionModes,
-        agent = state.detail.valueOrNull?.summary?.agent,
-    )
     RewindDialog(state.rewind, onConfirm = vm::confirmRewind, onDismiss = vm::dismissRewind)
     // Slash commands: what the phone does itself opens here; the rest is a message (view model).
     var showSlashHelp by rememberSaveable { mutableStateOf(false) }
@@ -504,6 +491,23 @@ fun SessionDetailScreen(
             dismissIme()
             showPermission = true
         },
+        // The mode list pops up from the composer's permission key (a ColorOS popup menu).
+        permissionMenu = {
+            PermissionModeMenu(
+                show = showPermission && state.hasPermissionModes,
+                current = state.detail.valueOrNull?.permissionMode,
+                pending = state.permissionPending,
+                error = state.permissionError,
+                enabled = state.canPickPermission,
+                onSelect = vm::setPermissionMode,
+                onDismiss = {
+                    showPermission = false
+                    vm.clearPermissionError()
+                },
+                modes = state.permissionModes,
+                agent = state.detail.valueOrNull?.summary?.agent,
+            )
+        },
         onSlashCommand = onSlashCommand,
         onOpenProjectUsage = { onOpenRoute(io.github.tianli0.switchtether.ui.nav.Route.ProjectUsage(it)) },
         // Also here, not only on the Claude Code tools page: a Codex session SwitchTether started
@@ -632,6 +636,8 @@ fun SessionDetailContent(
     /** Git review of the session's folder ("本轮改动"; null = not a repository). */
     onOpenChanges: (() -> Unit)? = null,
     onPermissionClick: (() -> Unit)? = null,
+    /** Drawn at the composer's permission key: the mode menu anchored to it. */
+    permissionMenu: @Composable () -> Unit = {},
     /** A command picked from the "/" panel (null = no panel). */
     onSlashCommand: ((SlashEntry) -> Unit)? = null,
     /** "End session" in the info sheet (null = not offered: only a live session SwitchTether started). */
@@ -845,6 +851,7 @@ fun SessionDetailContent(
                     io.github.tianli0.coui17.patterns.GlassGroup(Modifier.fillMaxWidth()) {
                         Composer(
                             state, busy, onDraft, onSend, onInterrupt, onContinue, onPickImage, onRemoveImage, onRemoveAttachment, onModelClick, onPermissionClick,
+                            permissionMenu = permissionMenu,
                             onViewImage = { ctx.onViewImage?.invoke(it) }, onSlashCommand = onSlashCommand, onSlashPanelHeight = { slashPanelPx = it },
                             onIntake = onIntake, onDropHover = { fieldDropHover = it }, draftFlow = draftFlow,
                         )
@@ -1052,6 +1059,12 @@ private fun EventList(
     // Remembered: the state also changes on every keystroke in the composer (draft), and the rows only
     // depend on these three fields; rebuilding them copied the whole timeline each time.
     val rows = remember(state.timeline, state.outgoing, state.typing) { chatRows(state) }
+    // Opening / closing a steps group or a sub-agent's steps grows and folds its rows (RowMotion.kt).
+    val motion = remember(state.sessionId) { RowToggleMotion() }
+    motion.ExpireGhosts()
+    val shown = remember(rows, motion.generation) { motion.onRows(rows) }
+    val rowCtx = remember(ctx, motion) { ctx.copy(onToggleCollapse = { key -> motion.arm(); ctx.onToggleCollapse(key) }) }
+    val toggleSteps: (String) -> Unit = remember(motion, onToggleSteps) { { id -> motion.arm(); onToggleSteps(id) } }
     // Opening a session lands at the bottom; only then may scrolling to the top load older pages.
     // Saveable: coming back from a sub-agent page keeps the reading position instead of jumping down.
     var initialScrollDone by androidx.compose.runtime.saveable.rememberSaveable(state.sessionId) { mutableStateOf(false) }
@@ -1061,7 +1074,7 @@ private fun EventList(
             initialScrollDone = true
         }
     }
-    FollowBottomEffects(listState, follow, rows, state.sendTick)
+    FollowBottomEffects(listState, follow, rows, state.sendTick, settling = motion::settling)
     LaunchedEffect(listState) {
         snapshotFlow { listState.firstVisibleItemIndex }.collect { if (it <= 1 && initialScrollDone) onLoadOlder() }
     }
@@ -1084,7 +1097,7 @@ private fun EventList(
                     }
                 }
             }
-            items(rows, key = { it.key }, contentType = {
+            items(shown, key = { it.key }, contentType = {
                 when (it) {
                     is TimelineRow.Event -> it.item.event.kind
                     is TimelineRow.Steps -> "steps"
@@ -1092,14 +1105,23 @@ private fun EventList(
                     TimelineRow.Typing -> "typing"
                 }
             }) { row ->
-                // Rows fade in and out and slide to their new place: a step group opening or
-                // closing, a new message, the "replying…" row giving way to the reply.
-                Box(Modifier.animateItem()) {
+                // New rows (a message, the reply replacing "replying…") fade in. Rows a toggle
+                // brings or takes away grow and fold instead (revealHeight). No placement spring:
+                // it re-aimed every frame while a row above grew or shrank (an ExpandBody, a
+                // folding group), so the rows below trailed behind and slid over its edge.
+                val reveal = rememberRowReveal(row.key, motion)
+                Box(
+                    Modifier.animateItem(
+                        fadeInSpec = if (row.key in motion.entering) null else androidx.compose.animation.core.tween(220),
+                        placementSpec = null,
+                        fadeOutSpec = androidx.compose.animation.core.tween(150),
+                    ).revealHeight(reveal),
+                ) {
                     when (row) {
-                        is TimelineRow.Event -> TimelineEventRow(row.item, row.segment, ctx)
-                        is TimelineRow.Steps -> StepsHeader(row, onToggleSteps)
+                        is TimelineRow.Event -> TimelineEventRow(row.item, row.segment, rowCtx)
+                        is TimelineRow.Steps -> StepsHeader(row, toggleSteps)
                         is TimelineRow.Outgoing -> OutgoingBubble(row.message, onRetryOutgoing, onDeleteOutgoing, onEditOutgoing, onWithdraw = onWithdrawOutgoing?.takeIf { state.online })
-                        TimelineRow.Typing -> TypingRow(ctx)
+                        TimelineRow.Typing -> TypingRow(rowCtx)
                     }
                 }
             }
@@ -1127,10 +1149,22 @@ private fun TimelineEventRow(item: RenderItem, segment: SegmentPosition, ctx: Re
 @Composable
 private fun StepsHeader(row: TimelineRow.Steps, onToggle: (String) -> Unit) {
     val dev = LocalDevColors.current
+    // 0 = the open card's top segment (square bottom, flush with the first step), 1 = a closed card.
+    // Opening squares the bottom at once, as the steps start growing under it; closing keeps it
+    // square while they fold away and rounds it over their last part — it used to snap round
+    // with the steps still showing below, and snap square before any of them was there.
+    val closed by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (row.expanded) 0f else 1f,
+        animationSpec = if (row.expanded) androidx.compose.animation.core.snap()
+        else androidx.compose.animation.core.tween(ROW_EXPAND_MS / 2, delayMillis = ROW_EXPAND_MS / 2, easing = RowExpandEasing),
+        label = "steps-edge",
+    )
+    val radius = 16.dp
+    val shape = SquircleShape(topStart = radius, topEnd = radius, bottomEnd = radius * closed, bottomStart = radius * closed)
     Box(
         Modifier.fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = if (row.expanded) 0.dp else 4.dp)
-            .segment(if (row.expanded) SegmentPosition.First else SegmentPosition.Single)
+            .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 4.dp * closed)
+            .clip(shape).background(COUITheme.colorScheme.surfaceContainer)
             .testTag("steps-${row.groupId}"),
     ) {
         CollapsibleRow(
@@ -1166,6 +1200,7 @@ private fun Composer(
     onRemoveAttachment: (String) -> Unit = {},
     onModelClick: () -> Unit = {},
     onPermissionClick: (() -> Unit)? = null,
+    permissionMenu: @Composable () -> Unit = {},
     onViewImage: (io.github.tianli0.switchtether.ui.sessions.render.ImagePreview) -> Unit = {},
     onSlashCommand: ((SlashEntry) -> Unit)? = null,
     onSlashPanelHeight: (Int) -> Unit = {},
@@ -1282,25 +1317,65 @@ private fun Composer(
         val showPermission = state.hasPermissionModes && onPermissionClick != null
         val showModel = (state.canChangeModel || showPermission) && s != null
         val showInterrupt = state.canInterrupt && s != null && s.isLive && s.status != "idle"
-        if (showModel || showInterrupt) {
-            // Above the field: the run settings on the left, "stop" on the right while a turn runs.
-            // Stop is a labelled capsule here, not a fourth key squeezed into the input row.
-            // SpaceBetween, not a weighted spacer: the spacer took half the row, so the settings capsule
-            // was cut at half the width with room to spare.
-            Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                if (showModel && s != null) {
-                    // Model and effort of the running session, one tap away (like the IDE's model picker).
-                    io.github.tianli0.switchtether.ui.common.GlassCapsule(
-                        onClick = onModelClick,
-                        modifier = Modifier.weight(1f, fill = false).testTag("model-chip"),
-                    ) {
-                        Icon(AppIcons.Settings, contentDescription = null, tint = COUITheme.colorScheme.primary, modifier = Modifier.size(15.dp))
-                        Spacer(Modifier.size(5.dp))
-                        val mode = state.detail.valueOrNull?.permissionMode?.takeIf { it != "default" }
+        if (state.resumesOnSend && !showModel && !showInterrupt) {
+            ComposerNote(stringResource(R.string.composer_resume_hint), COUITheme.colorScheme.onSurfaceSecondary)
+        }
+        // Slash commands matching the "/…" being typed, directly above the card.
+        if (onSlashCommand != null) {
+            val suggestions = remember(draft, state.desktopSlashCommands, state.detail, state.connection) {
+                state.slashSuggestionsFor(draft)
+            }
+            SlashSuggestionPanel(suggestions, onSlashCommand, Modifier.onSizeChanged { onSlashPanelHeight(it.height) })
+        }
+        // One floating card, as ColorOS 17 groups a floating toolbar: the field, and under it the
+        // keys that act on it (attach, run settings, stop, send) in a single row.
+        // Files are uploaded right away, so attaching needs the connection (sending can still queue).
+        val supportsAttachments = (state.canSend || state.canQueue) && s?.terminalId == null
+        val sendEnabled = (state.canSend || state.canQueue) &&
+            (draft.isNotBlank() || state.attachedImages.isNotEmpty() || state.draftAttachments.isNotEmpty()) &&
+            state.draftAttachments.all { it.ready }
+        val receiver = remember(onIntake) {
+            onIntake?.let { intake -> composerContentListener(onHover = onDropHover, onFiles = { intake(it, true) }) }
+        }
+        val stopLabel = stringResource(R.string.session_interrupt)
+        ComposerCard(
+            value = draft,
+            onValueChange = onDraft,
+            placeholder = when {
+                state.canSend || state.canQueue -> stringResource(R.string.composer_hint)
+                state.online -> stringResource(R.string.composer_send_unavailable)
+                else -> stringResource(R.string.composer_draft_hint)
+            },
+            sendLabel = stringResource(R.string.session_send),
+            sendIcon = AppIcons.Send,
+            onSend = onSend,
+            // Sending never blocks the field: the bubble shows the message's own progress.
+            state = InputPillState(
+                enabled = state.canSend || state.canQueue,
+                sendEnabled = sendEnabled,
+                busy = false,
+            ),
+            // Hardware keyboard: Ctrl+Enter sends; Enter and Shift+Enter stay a new line (§35).
+            fieldModifier = Modifier.testTag("composer").onPreviewKeyEvent { ev ->
+                if (ev.type != androidx.compose.ui.input.key.KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                if (io.github.tianli0.switchtether.ui.keys.KeyShortcuts.composer(ev.chord()) != io.github.tianli0.switchtether.ui.keys.ShortcutAction.SEND) return@onPreviewKeyEvent false
+                if (sendEnabled) onSend()
+                true
+            },
+            sendModifier = Modifier.testTag("send"),
+            receiveContent = receiver,
+            stop = if (showInterrupt) remember(onInterrupt, stopLabel) { StopKey(stopLabel, onInterrupt, Modifier.testTag("interrupt")) } else null,
+            // Model and effort as plain text beside send, one tap from the picker (as Codex's
+            // composer does): no capsule, icon or chevron to crowd the row.
+            model = if (showModel && s != null) {
+                {
+                    val model = s.model?.takeIf { it.isNotBlank() && it != "default" }?.let(::shortModelName) ?: stringResource(R.string.model_default)
+                    val effort = s.effort?.takeIf { it.isNotBlank() && it != "default" }?.let { effortLabel(it) }
+                    val described = listOfNotNull(model, effort?.let { stringResource(R.string.effort_short, it) }).joinToString(" · ")
+                    ComposerToolChip(onClick = onModelClick, modifier = Modifier.testTag("model-chip").semantics(mergeDescendants = true) { contentDescription = described }) {
                         Text(
-                            listOfNotNull(modelEffortSummary(s.model, s.effort).ifBlank { null }, mode?.let { permissionModeLabel(it, s.agent) })
-                                .joinToString(" · "),
-                            style = COUITheme.textStyles.footnote1,
+                            listOfNotNull(model, effort).joinToString(" "),
+                            style = COUITheme.textStyles.body2,
                             fontWeight = FontWeight.Medium,
                             color = COUITheme.colorScheme.onSurface,
                             maxLines = 1,
@@ -1308,38 +1383,11 @@ private fun Composer(
                         )
                     }
                 }
-                Spacer(Modifier.size(8.dp))
-                if (showInterrupt) {
-                    val stopLabel = stringResource(R.string.session_interrupt)
-                    Spacer(Modifier.size(8.dp))
-                    // Glass like the settings capsule beside it (it floats over the conversation).
-                    io.github.tianli0.switchtether.ui.common.GlassCapsule(
-                        onClick = onInterrupt,
-                        modifier = Modifier.semantics { contentDescription = stopLabel }.testTag("interrupt"),
-                    ) {
-                        Icon(AppIcons.Interrupt, contentDescription = null, tint = LocalDevColors.current.danger, modifier = Modifier.size(15.dp))
-                        Spacer(Modifier.size(5.dp))
-                        Text(stopLabel, style = COUITheme.textStyles.footnote1, fontWeight = FontWeight.Medium, color = COUITheme.colorScheme.onSurface, maxLines = 1)
-                    }
-                }
-            }
-        } else if (state.resumesOnSend) {
-            ComposerNote(stringResource(R.string.composer_resume_hint), COUITheme.colorScheme.onSurfaceSecondary)
-        }
-        // Slash commands matching the "/…" being typed, directly above the input row.
-        if (onSlashCommand != null) {
-            val suggestions = remember(draft, state.desktopSlashCommands, state.detail, state.connection) {
-                state.slashSuggestionsFor(draft)
-            }
-            SlashSuggestionPanel(suggestions, onSlashCommand, Modifier.onSizeChanged { onSlashPanelHeight(it.height) })
-        }
-        // The input row, as a ColorOS toolbar: attach key, field, send key.
-        Row(verticalAlignment = Alignment.Bottom) {
-            // Files are uploaded right away, so attaching needs the connection (sending can still queue).
-            val supportsAttachments = (state.canSend || state.canQueue) && s?.terminalId == null
+            } else null,
+        ) {
             if (supportsAttachments) {
                 val canAttach = state.online && state.draftAttachments.size < MAX_ATTACHMENTS
-                io.github.tianli0.coui17.patterns.ComposerKey(
+                ComposerToolKey(
                     label = stringResource(R.string.composer_attach),
                     onClick = onPickImage,
                     enabled = canAttach,
@@ -1347,43 +1395,26 @@ private fun Composer(
                 ) {
                     Icon(AppIcons.Add, contentDescription = null, tint = COUITheme.colorScheme.onSurface.copy(alpha = if (canAttach) 1f else 0.4f), modifier = Modifier.size(22.dp))
                 }
-                Spacer(Modifier.size(io.github.tianli0.coui17.patterns.ComposerKeyGap))
             }
-            val sendEnabled = (state.canSend || state.canQueue) &&
-                (draft.isNotBlank() || state.attachedImages.isNotEmpty() || state.draftAttachments.isNotEmpty()) &&
-                state.draftAttachments.all { it.ready }
-            val receiver = remember(onIntake) {
-                onIntake?.let { intake -> composerContentListener(onHover = onDropHover, onFiles = { intake(it, true) }) }
+            // The permission mode as one bare icon (one per mode, the menu shows the same ones);
+            // a mode that skips every approval shows the warning sign in the warning colour.
+            val mode = state.detail.valueOrNull?.permissionMode
+            if (s != null && (showPermission || (mode != null && mode != "default"))) {
+                val dangerous = mode != null && isDangerousPermissionMode(mode, state.permissionModes)
+                ComposerToolKey(
+                    label = stringResource(R.string.composer_permission_mode, permissionModeLabel(mode, s.agent)),
+                    onClick = onPermissionClick ?: onModelClick,
+                    modifier = Modifier.testTag("permission-key"),
+                ) {
+                    Icon(
+                        permissionModeIcon(mode, dangerous),
+                        contentDescription = null,
+                        tint = if (dangerous) LocalDevColors.current.warn else COUITheme.colorScheme.onSurfaceVariantSummary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                    Box(Modifier.matchParentSize()) { permissionMenu() }
+                }
             }
-            // InputPill with a caret that follows a draft set from outside (a picked slash command).
-            DraftInputPill(
-                value = draft,
-                onValueChange = onDraft,
-                placeholder = when {
-                    state.canSend || state.canQueue -> stringResource(R.string.composer_hint)
-                    state.online -> stringResource(R.string.composer_send_unavailable)
-                    else -> stringResource(R.string.composer_draft_hint)
-                },
-                sendLabel = stringResource(R.string.session_send),
-                sendIcon = AppIcons.Send,
-                onSend = onSend,
-                // Sending never blocks the field: the bubble shows the message's own progress.
-                state = InputPillState(
-                    enabled = state.canSend || state.canQueue,
-                    sendEnabled = sendEnabled,
-                    busy = false,
-                ),
-                modifier = Modifier.weight(1f),
-                // Hardware keyboard: Ctrl+Enter sends; Enter and Shift+Enter stay a new line (§35).
-                fieldModifier = Modifier.testTag("composer").onPreviewKeyEvent { ev ->
-                    if (ev.type != androidx.compose.ui.input.key.KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                    if (io.github.tianli0.switchtether.ui.keys.KeyShortcuts.composer(ev.chord()) != io.github.tianli0.switchtether.ui.keys.ShortcutAction.SEND) return@onPreviewKeyEvent false
-                    if (sendEnabled) onSend()
-                    true
-                },
-                sendModifier = Modifier.testTag("send"),
-                receiveContent = receiver,
-            )
         }
     }
 }
@@ -1430,8 +1461,11 @@ private fun DraftImageTile(a: DraftAttachment, onRemove: () -> Unit, onPreview: 
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { decodeThumbnail(context, android.net.Uri.parse(uri), 256) }
     }
     val scope = rememberCoroutineScope()
+    val origin = remember(uri) { io.github.tianli0.switchtether.ui.files.ImageOrigin() }
+    origin.thumbnail = thumb
     Box(
-        Modifier.size(64.dp).clip(SquircleShape(12.dp)).background(COUITheme.colorScheme.surfaceContainer)
+        Modifier.size(64.dp).trackLightboxOrigin(origin, 12.dp)
+            .clip(SquircleShape(12.dp)).background(COUITheme.colorScheme.surfaceContainer)
             .clickable(role = androidx.compose.ui.semantics.Role.Image, onClickLabel = stringResource(R.string.render_image_preview)) {
                 scope.launch {
                     val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -1439,7 +1473,7 @@ private fun DraftImageTile(a: DraftAttachment, onRemove: () -> Unit, onPreview: 
                             context.contentResolver.openInputStream(android.net.Uri.parse(uri))?.use { it.readBytes() }
                         }.getOrNull()
                     }
-                    if (bytes != null) onPreview(io.github.tianli0.switchtether.ui.sessions.render.ImagePreview(alt = a.name, bytes = bytes))
+                    if (bytes != null) onPreview(io.github.tianli0.switchtether.ui.sessions.render.ImagePreview(alt = a.name, bytes = bytes, origin = origin))
                 }
             }
             .testTag("draft-image"),
@@ -1723,6 +1757,7 @@ private fun ImageViewerDialog(
                     ?: io.github.tianli0.switchtether.ui.files.imageNameFor(p.bytes),
                 bytes = p.bytes,
                 path = p.path,
+                origin = p.origin,
             )
         }
     }

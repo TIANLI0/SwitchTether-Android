@@ -28,11 +28,52 @@
     <string name="stats_device_unknown">已移除的设备</string>
     <string name="stats_device_revoked">已解除配对</string>
     <string name="stats_device_summary">%1$d 个任务 · %2$d 条消息 · 前台 %3$s</string>
-    <string name="stats_since">统计始于 %1$s</string>
-    <string name="stats_note">数据由电脑记录，所有配对手机合计，按电脑时区分日。任务、消息和审批包含电脑在此版本之前 90 天内的记录；处理时长和前台时长从此版本开始统计。费用为这些会话在此期间的全部用量，包括在电脑上进行的轮次。</string>
     <string name="stats_none">这段时间手机还没有处理过任务</string>
     <string name="stats_unsupported">电脑上的 SwitchTether 版本较旧，暂不支持统计。请先更新电脑端。</string>
     <string name="stats_duration_hm">%1$d 小时 %2$d 分</string>
     <string name="stats_duration_m">%1$d 分钟</string>
     <string name="stats_duration_lt1">不到 1 分钟</string>
+    <string name="stats_hours_section">活跃时段</string>
+    <string name="stats_hours_agents">Agent 工作</string>
+    <string name="stats_hours_phone">手机使用</string>
+    <string name="stats_hours_peak">最活跃 %1$s–%2$s</string>
+    <plurals name="stats_hours_requests">
+        <item quantity="other">%1$d 次 agent 请求</item>
+    </plurals>
+    <plurals name="stats_hours_actions">
+        <item quantity="other">在手机上操作 %1$d 次</item>
+    </plurals>
+    <string name="stats_hours_empty">这段时间没有活动</string>
+    <string name="stats_weekday_weekend">工作日 / 周末任务</string>
+    <string name="stats_weekday_weekend_value">%1$d / %2$d</string>
+    <string name="stats_habits_section">习惯</string>
+    <string name="stats_active_days">活跃天数</string>
+    <string name="stats_days_of">%1$d / %2$d 天</string>
+    <string name="stats_longest_streak">最长连续活跃</string>
+    <plurals name="stats_days">
+        <item quantity="other">%1$d 天</item>
+    </plurals>
+    <string name="stats_busiest_day">最忙的一天</string>
+    <plurals name="stats_task_count">
+        <item quantity="other">%1$d 个任务</item>
+    </plurals>
+    <string name="stats_avg_task_time">平均每个任务处理时长</string>
+    <string name="stats_allow_rate">审批同意率</string>
+    <string name="stats_percent">%1$d%%</string>
+    <string name="stats_avg_foreground">活跃日平均前台时长</string>
+    <string name="stats_compare_this_week">与上周同期对比</string>
+    <string name="stats_compare_last_week">与前一周对比</string>
+    <string name="stats_compare_this_month">与上月同期对比</string>
+    <string name="stats_compare_prev_this_week">上周同期 %1$s</string>
+    <string name="stats_compare_prev_last_week">前一周 %1$s</string>
+    <string name="stats_compare_prev_this_month">上月同期 %1$s</string>
+    <string name="stats_change_up">↑ %1$d%%</string>
+    <string name="stats_change_down">↓ %1$d%%</string>
+    <string name="stats_change_same">持平</string>
+    <string name="stats_change_new">新增</string>
+    <plurals name="stats_home_today">
+        <item quantity="other">今日 %1$d 个任务 · %2$s</item>
+    </plurals>
+    <string name="stats_home_hours">%1$s 小时</string>
+    <string name="stats_home_none">今日暂无手机任务</string>
 </resources>

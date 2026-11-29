@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -510,6 +511,26 @@ fun permissionModeLabel(mode: String?, agent: String? = null): String = when (mo
 
 private fun isCodex(agent: String?) = agent == "codex"
 
+/**
+ * The icon of a permission mode, so the composer can show the mode as one key: the same icons
+ * sit beside the modes in the picker. Every mode that skips approvals gets the warning shield.
+ */
+fun permissionModeIcon(mode: String?, dangerous: Boolean): androidx.compose.ui.graphics.vector.ImageVector {
+    val icons = io.github.tianli0.switchtether.ui.icons.AppIcons
+    return if (dangerous) icons.Warning else when (mode) {
+        // Asks for each approval: a raised hand.
+        "default", null -> icons.PermissionAsk
+        "acceptEdits" -> icons.Edit
+        "plan" -> icons.Plan
+        // Checks each request itself: a shield with a check.
+        "auto" -> icons.PermissionAuto
+        "dontAsk" -> icons.PermissionDeny
+        "readOnly" -> icons.Lock
+        "untrusted" -> icons.PermissionStrict
+        else -> icons.PermissionUnknown
+    }
+}
+
 @Composable
 private fun permissionModeSummary(mode: String, agent: String?, fallback: String?): String = when {
     isCodex(agent) -> when (mode) {
@@ -567,7 +588,18 @@ fun PermissionModeOptions(
                 enabled = enabled && pending == null,
                 startAction = if (pending == mode) {
                     { RotatingProgressIndicator(color = COUITheme.colorScheme.primary, size = 18.dp, ringDiameter = 14.4.dp, strokeWidth = 2.dp, modifier = Modifier.padding(end = 10.dp)) }
-                } else null,
+                } else {
+                    {
+                        // The icon the composer's permission key shows for this mode.
+                        val dangerous = isDangerousPermissionMode(mode, modes)
+                        io.github.suqi8.coui.kmp.basic.Icon(
+                            permissionModeIcon(mode, dangerous),
+                            contentDescription = null,
+                            tint = if (dangerous) io.github.tianli0.switchtether.ui.theme.LocalDevColors.current.warn else COUITheme.colorScheme.primary,
+                            modifier = Modifier.padding(end = 12.dp).size(22.dp),
+                        )
+                    }
+                },
                 cardListPosition = cardListPositionOf(i, ids.size),
                 modifier = Modifier.testTag("perm-$mode")
                     .couiLongPressSelectionItem(selection, mode, enabled && pending == null, choose),
@@ -576,6 +608,91 @@ fun PermissionModeOptions(
     }
     DangerousModeDialog(confirm, onConfirm = { m -> confirm = null; onSelect(m) }, onDismiss = { confirm = null })
 }
+
+/**
+ * The permission modes as a ColorOS popup menu anchored to the composer's permission key: each
+ * mode with its icon, name and one-line description, the current one checked. A dangerous mode
+ * shows the warning sign in the warning colour and still asks first; a switch in flight is
+ * checked with a spinner. Place it in the key's box.
+ */
+@Composable
+fun PermissionModeMenu(
+    show: Boolean,
+    current: String?,
+    pending: String?,
+    error: String?,
+    enabled: Boolean,
+    onSelect: (String) -> Unit,
+    onDismiss: () -> Unit,
+    modes: List<PermissionModeOption> = emptyList(),
+    agent: String? = null,
+) {
+    val ids = modes.map { it.id }.ifEmpty { ClaudeTools.PERMISSION_MODES }
+    var confirm by remember { mutableStateOf<String?>(null) }
+    val warn = LocalDevColors.current.warn
+    val accent = COUITheme.colorScheme.onSurface
+    val labels = ids.map { permissionModeLabel(it, agent) }
+    val summaries = ids.map { permissionModeSummary(it, agent, modes.firstOrNull { m -> m.id == it }?.description) }
+    io.github.suqi8.coui.kmp.window.WindowListPopup(
+        show = show,
+        onDismissRequest = onDismiss,
+    ) {
+        // Rows with an icon and a two-line description need more than coui's 256dp popup width,
+        // or the check at the row's end is squeezed away: a minimum width widens the list.
+        androidx.compose.foundation.layout.Box(Modifier.widthIn(min = PermissionMenuWidth), propagateMinConstraints = true) {
+        io.github.suqi8.coui.kmp.basic.ListPopupColumn {
+            val rows = ids.size + if (error != null) 1 else 0
+            ids.forEachIndexed { i, mode ->
+                val dangerous = isDangerousPermissionMode(mode, modes)
+                val item = remember(mode, labels[i], summaries[i], enabled, pending, dangerous) {
+                    io.github.suqi8.coui.kmp.basic.DropdownItem(
+                        text = labels[i],
+                        summary = summaries[i],
+                        enabled = enabled && pending == null,
+                        icon = { m ->
+                            if (pending == mode) {
+                                RotatingProgressIndicator(color = accent, size = 22.dp, ringDiameter = 17.dp, strokeWidth = 2.dp, modifier = m)
+                            } else {
+                                io.github.suqi8.coui.kmp.basic.Icon(permissionModeIcon(mode, dangerous), contentDescription = null, tint = if (dangerous) warn else accent, modifier = m.size(24.dp))
+                            }
+                        },
+                    )
+                }
+                io.github.suqi8.coui.kmp.basic.DropdownImpl(
+                    item = item,
+                    optionSize = rows,
+                    isSelected = (current ?: "default") == mode,
+                    index = i,
+                    modifier = Modifier.testTag("perm-$mode"),
+                    groupKey = PermissionMenuGroup,
+                    onSelectedIndexChange = {
+                        if (mode != (current ?: "default")) {
+                            if (dangerous) confirm = mode else onSelect(mode)
+                        }
+                        if (!dangerous) onDismiss()
+                    },
+                )
+            }
+            if (error != null) {
+                io.github.suqi8.coui.kmp.basic.DropdownImpl(
+                    item = io.github.suqi8.coui.kmp.basic.DropdownItem(text = stringResource(R.string.tools_permission_failed, error), enabled = false, alert = true),
+                    optionSize = rows,
+                    isSelected = false,
+                    index = ids.size,
+                    groupKey = PermissionMenuGroup,
+                    onSelectedIndexChange = {},
+                )
+            }
+        }
+        }
+    }
+    DangerousModeDialog(confirm, onConfirm = { m -> confirm = null; onSelect(m); onDismiss() }, onDismiss = { confirm = null })
+}
+
+private object PermissionMenuGroup
+
+/** Icon, title / description (at most coui's 248dp text width) and the check, with the row padding. */
+private val PermissionMenuWidth = 320.dp
 
 /** "Run without asking?" before a mode that skips every approval. */
 @Composable
@@ -589,29 +706,6 @@ fun DangerousModeDialog(mode: String?, onConfirm: (String) -> Unit, onDismiss: (
         onConfirm = { mode?.let(onConfirm) },
         onDismiss = onDismiss,
     )
-}
-
-/** Quick switch from the composer's mode capsule. */
-@Composable
-fun PermissionModeSheet(
-    show: Boolean,
-    current: String?,
-    pending: String?,
-    error: String?,
-    enabled: Boolean,
-    onSelect: (String) -> Unit,
-    onDismiss: () -> Unit,
-    modes: List<PermissionModeOption> = emptyList(),
-    agent: String? = null,
-) {
-    PanelSheet(show = show, title = stringResource(R.string.tools_permission), onDismissRequest = onDismiss, imePadding = false) {
-        // Up to six modes with two-line descriptions: scrolls in landscape or with large text.
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
-            PermissionModeOptions(current, pending, enabled, onSelect, modes, agent)
-            error?.let { ToolsNote(stringResource(R.string.tools_permission_failed, it), LocalDevColors.current.danger) }
-            ToolsNote(stringResource(R.string.tools_permission_hint))
-        }
-    }
 }
 
 @Composable

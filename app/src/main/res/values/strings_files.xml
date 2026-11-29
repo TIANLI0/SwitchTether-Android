@@ -28,7 +28,6 @@
     <string name="downloads_title">Downloads &amp; storage</string>
     <string name="downloads_settings_summary">Files you downloaded, and the temporary preview cache</string>
     <string name="downloads_section_saved">Downloads</string>
-    <string name="downloads_saved_hint">Files you chose to download. They are kept in Downloads/%1$s until you delete them here, and are not removed by clearing the cache.</string>
     <string name="downloads_empty">Nothing downloaded yet. On the Files page, long-press a file and choose Download to phone to keep it here.</string>
     <plurals name="downloads_total">
         <item quantity="one">%1$d file · %2$s</item>
@@ -56,7 +55,6 @@
     <string name="downloads_cache_summary">%1$s used · limit %2$s</string>
     <string name="downloads_cache_clear">Clear cache</string>
     <string name="downloads_cache_clear_confirm">Temporary preview copies will be removed and fetched again when needed. Your downloads are not affected.</string>
-    <string name="downloads_cache_hint">Opening a file to look at it only makes a temporary copy here. It is removed automatically when space is needed, and when you unpair this phone.</string>
     <string name="viewer_text_truncated">Only the beginning of this large file is shown.</string>
     <string name="command_scroll">Horizontal scroll</string>
     <string name="command_wrap">Wrap lines</string>

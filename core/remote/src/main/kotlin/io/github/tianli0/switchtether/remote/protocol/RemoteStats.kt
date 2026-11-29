@@ -23,6 +23,35 @@ data class RemoteStatsView(
     val sessions: Int = 0,
     /** Usage of those sessions in the range; null when the desktop's usage is unavailable. */
     val cost: UsageTotals? = null,
+    /** Phone activity per desktop-local hour of the day (24 entries; empty from older desktops). */
+    val hours: List<HourStats> = emptyList(),
+    /** All agent requests per desktop-local hour of the day (24 entries); null when unavailable or from older desktops. */
+    val agentHours: List<AgentHour>? = null,
+)
+
+/** Phone counters of one desktop-local hour of the day, summed over the range. */
+@Serializable
+data class HourStats(
+    val hour: Int,
+    val tasks: Long = 0,
+    val messages: Long = 0,
+    val approvalsAllowed: Long = 0,
+    val approvalsDenied: Long = 0,
+    val answers: Long = 0,
+    val taskMs: Long = 0,
+    val foregroundMs: Long = 0,
+) {
+    /** Things done on the phone in this hour (tasks, messages, approvals, answers). */
+    val actions: Long get() = tasks + messages + approvalsAllowed + approvalsDenied + answers
+}
+
+/** Requests of the desktop's request log in one desktop-local hour of the day, summed over the range. */
+@Serializable
+data class AgentHour(
+    val hour: Int,
+    val requests: Long = 0,
+    val totalTokens: Long = 0,
+    val costUsd: Double = 0.0,
 )
 
 @Serializable

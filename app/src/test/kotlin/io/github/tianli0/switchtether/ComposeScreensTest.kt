@@ -282,8 +282,10 @@ class ComposeScreensTest {
                 )
             }
         }
-        // Full control: normal composer, no read-only bar and no "continue on phone".
-        rule.onNodeWithTag("send").assertExists()
+        // Full control: normal composer, no read-only bar and no "continue on phone". (Busy with
+        // nothing typed: the send key's place holds stop.)
+        rule.onNodeWithTag("composer").assertExists()
+        rule.onNodeWithTag("interrupt").assertExists()
         assertTrue(rule.onAllNodesWithText("Read-only on the phone").fetchSemanticsNodes().isEmpty())
         assertTrue(rule.onAllNodesWithTag("continue").fetchSemanticsNodes().isEmpty())
         rule.onNodeWithText("Attached · VS Code").assertExists()

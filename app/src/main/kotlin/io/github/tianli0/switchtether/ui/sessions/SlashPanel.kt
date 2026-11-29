@@ -3,6 +3,11 @@ package io.github.tianli0.switchtether.ui.sessions
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -29,7 +34,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -49,10 +57,6 @@ import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.basic.cardListPositionOf
 import io.github.suqi8.coui.kmp.squircle.SquircleShape
 import io.github.suqi8.coui.kmp.theme.COUITheme
-import io.github.tianli0.coui17.patterns.ComposerFieldShape
-import io.github.tianli0.coui17.patterns.ComposerKey
-import io.github.tianli0.coui17.patterns.ComposerKeyGap
-import io.github.tianli0.coui17.patterns.ComposerKeySize
 import io.github.tianli0.coui17.patterns.FormDialog
 import io.github.tianli0.coui17.patterns.GroupCard
 import io.github.tianli0.coui17.patterns.InputPillState
@@ -197,14 +201,19 @@ fun SlashRenameDialog(show: Boolean, current: String, onRename: (String, (String
 }
 
 /**
- * The composer's field and send key: COUI17's `InputPill` (same measures, glass, halo and send
- * key), except that a draft changed from outside the keyboard (a slash command picked from the
- * panel, a failed message put back for editing) leaves the caret at its end. `InputPill` takes a
- * plain string, so its caret would stay where it was, in the middle of the inserted "/name ".
+ * The composer as one floating glass card, after ColorOS 17's floating toolbars: the field on top
+ * and, under it, one row with the keys that belong to it, instead of separate glass discs and
+ * capsules scattered around the field. [tools] (attach, run settings) sit on the left; on the
+ * right the stop key shows while a turn runs ([stop] non-null), next to the send key that fills
+ * with the accent when there is something to send.
+ *
+ * A draft changed from outside the keyboard (a slash command picked from the panel, a failed
+ * message put back for editing) leaves the caret at its end: the field is state-based, so a plain
+ * string would leave the caret in the middle of the inserted "/name ".
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun DraftInputPill(
+fun ComposerCard(
     value: String,
     onValueChange: (String) -> Unit,
     placeholder: String,
@@ -215,9 +224,14 @@ fun DraftInputPill(
     modifier: Modifier = Modifier,
     fieldModifier: Modifier = Modifier,
     sendModifier: Modifier = Modifier,
-    maxLines: Int = 5,
+    maxLines: Int = 6,
     /** Rich content (keyboard images / GIFs, pasted pictures, drops onto the field); null = text only. */
     receiveContent: androidx.compose.foundation.content.ReceiveContentListener? = null,
+    /** Stops the running turn; null hides the stop key. */
+    stop: StopKey? = null,
+    /** Run settings shown as plain text right before stop / send (the model and effort). */
+    model: (@Composable () -> Unit)? = null,
+    tools: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {},
 ) {
     val scheme = COUITheme.colorScheme
     // A state-based field: only it supports `Modifier.contentReceiver` (keyboard commits, paste).
@@ -242,15 +256,8 @@ fun DraftInputPill(
             }
         }
     }
-    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-        Box(
-            Modifier
-                .weight(1f)
-                .heightIn(min = ComposerKeySize)
-                .glassSurface(ComposerFieldShape)
-                .padding(horizontal = 16.dp, vertical = 9.dp),
-            contentAlignment = Alignment.CenterStart,
-        ) {
+    Column(modifier.fillMaxWidth().glassSurface(ComposerCardShape)) {
+        Box(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 13.dp, bottom = 4.dp), contentAlignment = Alignment.CenterStart) {
             if (fieldState.text.isEmpty()) {
                 Text(placeholder, style = COUITheme.textStyles.body1, color = scheme.onSurfaceVariantSummary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -265,18 +272,134 @@ fun DraftInputPill(
                     .semantics { contentDescription = placeholder },
             )
         }
-        Spacer(Modifier.size(ComposerKeyGap))
-        val canSend = state.sendEnabled && !state.busy
-        val ready by animateFloatAsState(if (canSend) 1f else 0f, animationSpec = spring(dampingRatio = 0.8f, stiffness = 500f), label = "send-ready")
-        ComposerKey(label = sendLabel, onClick = onSend, enabled = canSend, modifier = sendModifier) {
-            Box(Modifier.matchParentSize().graphicsLayer { alpha = ready }.clip(CircleShape).background(scheme.primary))
-            if (state.busy) {
-                RotatingProgressIndicator(color = scheme.onSurfaceSecondary, size = 18.dp, ringDiameter = 14.4.dp, strokeWidth = 2.dp)
-            } else {
-                Icon(sendIcon, contentDescription = null, tint = lerp(scheme.onSurfaceVariantSummary, scheme.onPrimary, ready), modifier = Modifier.size(20.dp))
+        Row(
+            Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 2.dp, bottom = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(ComposerToolGap),
+        ) {
+            // One line, as a ColorOS 17 floating toolbar (Files): the tools are bare icons and text with
+            // no disc of their own (a wash shows only while pressed); only send / stop are filled.
+            // Background-less tools sit close: each has its own 36dp touch area, so the icons read apart.
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp), content = tools)
+            model?.invoke()
+            val canSend = state.sendEnabled && !state.busy
+            // One key: while a turn runs and nothing is typed or attached it is stop; as soon as
+            // there is something to send it is send again (a message can be queued mid-turn).
+            val hasDraft = state.sendEnabled || fieldState.text.isNotEmpty()
+            val lastStop = remember { arrayOfNulls<StopKey>(1) }
+            if (stop != null) lastStop[0] = stop
+            androidx.compose.animation.AnimatedContent(
+                targetState = stop != null && !hasDraft,
+                transitionSpec = {
+                    (androidx.compose.animation.fadeIn(spring(stiffness = 600f)) + androidx.compose.animation.scaleIn(spring(dampingRatio = 0.7f, stiffness = 500f), initialScale = 0.6f)) togetherWith
+                        (androidx.compose.animation.fadeOut(spring(stiffness = 900f)) + androidx.compose.animation.scaleOut(spring(stiffness = 900f), targetScale = 0.6f))
+                },
+                label = "send-or-stop",
+            ) { stopHere ->
+                val s = lastStop[0]
+                if (stopHere && s != null) {
+                    StopToolKey(s)
+                } else {
+                    val ready by animateFloatAsState(if (canSend) 1f else 0f, animationSpec = spring(dampingRatio = 0.8f, stiffness = 500f), label = "send-ready")
+                    val idleFill = composerToolFill()
+                    ComposerToolKey(label = sendLabel, onClick = onSend, enabled = canSend, container = lerp(idleFill, scheme.primary, ready), modifier = sendModifier) {
+                        if (state.busy) {
+                            RotatingProgressIndicator(color = scheme.onSurfaceSecondary, size = 18.dp, ringDiameter = 14.4.dp, strokeWidth = 2.dp)
+                        } else {
+                            Icon(sendIcon, contentDescription = null, tint = lerp(scheme.onSurfaceVariantSummary, scheme.onPrimary, ready), modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
             }
         }
     }
+}
+
+/** The stop key: a red square on a red wash. */
+@Composable
+private fun StopToolKey(s: StopKey) {
+    val danger = io.github.tianli0.switchtether.ui.theme.LocalDevColors.current.danger
+    ComposerToolKey(label = s.label, onClick = s.onClick, container = danger.copy(alpha = 0.14f), modifier = s.modifier) {
+        Box(Modifier.size(12.dp).clip(SquircleShape(3.dp)).background(danger))
+    }
+}
+
+/** The stop key of a [ComposerCard]. */
+class StopKey(val label: String, val onClick: () -> Unit, val modifier: Modifier = Modifier)
+
+/** Continuous corners of the composer card (a floating panel, not a 20dp capsule). */
+val ComposerCardShape = SquircleShape(26.dp)
+
+/** A key of the composer card's tool row; the row's keys are this tall. */
+val ComposerToolSize = 36.dp
+
+/** The gap between the keys of the composer card's tool row. */
+val ComposerToolGap = 4.dp
+
+/** The light wash under a tool key on the card's glass (no glass on glass). */
+@Composable
+fun composerToolFill(): Color {
+    val dark = COUITheme.colorScheme.background.luminance() < 0.5f
+    return if (dark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.05f)
+}
+
+/** A round key of the composer card's tool row: a wash disc that gives under the finger. */
+@Composable
+fun ComposerToolKey(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    container: Color = Color.Transparent,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    ComposerToolSurface(onClick, container, enabled, modifier.size(ComposerToolSize).semantics { contentDescription = label }, label) {
+        Box(Modifier.matchParentSize(), contentAlignment = Alignment.Center, content = content)
+    }
+}
+
+/** A capsule of the composer card's tool row (model, permission mode): wash, label and a disclosure chevron. */
+@Composable
+fun ComposerToolChip(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    container: Color = Color.Transparent,
+    content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
+) {
+    ComposerToolSurface(onClick, container, true, modifier, null) {
+        Row(Modifier.heightIn(min = ComposerToolSize).padding(start = 8.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically, content = content)
+    }
+}
+
+@Composable
+private fun ComposerToolSurface(
+    onClick: () -> Unit,
+    container: Color,
+    enabled: Boolean,
+    modifier: Modifier,
+    label: String?,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    // COUI press: the key gives a little under the finger and springs back, and a bare tool shows
+    // the wash only while pressed (ColorOS toolbar items have no resting background).
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        if (pressed) 0.9f else 1f,
+        animationSpec = spring(dampingRatio = if (pressed) 1f else 0.6f, stiffness = 600f),
+        label = "tool-press",
+    )
+    val press by animateFloatAsState(if (pressed) 1f else 0f, animationSpec = spring(dampingRatio = 1f, stiffness = 1500f), label = "tool-wash")
+    val wash = composerToolFill()
+    Box(
+        modifier
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .clip(CircleShape)
+            .background(container)
+            .drawBehind { if (press > 0f) drawRect(wash.copy(alpha = wash.alpha * press)) }
+            .clickable(enabled = enabled, role = Role.Button, onClickLabel = label, indication = null, interactionSource = interaction, onClick = onClick),
+        content = content,
+    )
 }
 
 /**

@@ -69,6 +69,7 @@
         android:theme="@style/Theme.SwitchTether"
         android:enableOnBackInvokedCallback="true"
         android:localeConfig="@xml/locales_config"
+        android:manageSpaceActivity=".ManageSpaceActivity"
         tools:targetApi="36">
         <activity
             android:name=".MainActivity"
@@ -114,6 +115,14 @@
         <activity
             android:name=".PageActivity"
             android:exported="false"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density" />
+        <!-- System Settings → Apps → SwitchTether → Storage → "Manage space": the app's
+             Downloads & storage page (downloaded files, preview cache). Started by Settings. -->
+        <activity
+            android:name=".ManageSpaceActivity"
+            android:exported="false"
+            android:label="@string/downloads_title"
             android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density" />
         <!--

@@ -38,6 +38,11 @@ import com.adamglin.phosphoricons.regular.Globe
 import com.adamglin.phosphoricons.regular.Info
 import com.adamglin.phosphoricons.regular.ListChecks
 import com.adamglin.phosphoricons.regular.Lock
+import com.adamglin.phosphoricons.regular.Prohibit
+import com.adamglin.phosphoricons.regular.Shield
+import com.adamglin.phosphoricons.regular.ShieldCheck
+import com.adamglin.phosphoricons.regular.ShieldPlus
+import com.adamglin.phosphoricons.regular.HandPalm
 import com.adamglin.phosphoricons.regular.MagnifyingGlass
 import com.adamglin.phosphoricons.regular.Notepad
 import com.adamglin.phosphoricons.regular.PencilSimple
@@ -131,6 +136,12 @@ object AppIcons {
     // States.
     val Done: ImageVector get() = PhosphorIcons.Regular.Check
     val Lock: ImageVector get() = PhosphorIcons.Regular.Lock
+    /** Permission modes (composer key, mode menu): asks first / checks itself / denies / stricter. */
+    val PermissionAsk: ImageVector get() = PhosphorIcons.Regular.HandPalm
+    val PermissionAuto: ImageVector get() = PhosphorIcons.Regular.ShieldCheck
+    val PermissionDeny: ImageVector get() = PhosphorIcons.Regular.Prohibit
+    val PermissionStrict: ImageVector get() = PhosphorIcons.Regular.ShieldPlus
+    val PermissionUnknown: ImageVector get() = PhosphorIcons.Regular.Shield
     val Watch: ImageVector get() = PhosphorIcons.Regular.Eye
     val Warning: ImageVector get() = PhosphorIcons.Regular.Warning
 

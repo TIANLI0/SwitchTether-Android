@@ -103,7 +103,6 @@ fun ManageScreen(onOpen: (Route) -> Unit, onBack: (() -> Unit)? = null) {
                 ArrowPreference(title = stringResource(R.string.manage_prompts), summary = stringResource(R.string.manage_prompts_summary), startAction = { RowIcon(AppIcons.Prompts) }, onClick = { onOpen(Route.Prompts) }, cardListPosition = CardListPosition.Tail)
             }
         }
-        item { Text(stringResource(R.string.manage_write_note), style = COUITheme.textStyles.footnote1, color = COUITheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.padding(horizontal = PageDefaults.TextGutter, vertical = 8.dp)) }
     })
 }
 
