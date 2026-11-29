@@ -87,21 +87,9 @@ fun SettingsScreen(onOpen: (Route) -> Unit, onBack: (() -> Unit)? = null, manage
         onSelect = { mode -> scope.launch { container.settingsStore.setThemeMode(mode) } },
         onDismiss = { chooseTheme = false },
     )
-    var stepUpResult by remember { mutableStateOf<String?>(null) }
-    var stepUpBusy by remember { mutableStateOf(false) }
-    val stepUpScopeConfig = stringResource(R.string.stepup_scope_config_write)
-    val stepUpReasonCanceled = stringResource(R.string.stepup_reason_canceled)
-    val stepUpReasonNoKey = stringResource(R.string.stepup_reason_no_key)
-    val stepUpReasonInvalidated = stringResource(R.string.stepup_reason_key_invalidated)
-    val stepUpReasonFailed = stringResource(R.string.stepup_reason_failed)
     val toastContext = LocalContext.current.applicationContext
     val clearedText = stringResource(R.string.settings_clear_cache_done)
     val unpairLocalOnly = stringResource(R.string.settings_unpair_local_only)
-    val activity = LocalContext.current as? FragmentActivity
-    val stepUpTitle = stringResource(R.string.stepup_prompt_title)
-    val stepUpSubtitle = stringResource(R.string.stepup_prompt_subtitle)
-    val okFmt = stringResource(R.string.stepup_ok)
-    val failFmt = stringResource(R.string.stepup_failed)
 
     // Landscape: the large collapsing title and the space above it took a third of the height.
     val roomy = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp >= 480
@@ -145,45 +133,6 @@ fun SettingsScreen(onOpen: (Route) -> Unit, onBack: (() -> Unit)? = null, manage
                         onClick = { onOpen(Route.RemoteStats) },
                         cardListPosition = CardListPosition.Full,
                         modifier = Modifier.testTag("remote-stats"),
-                    )
-                }
-            }
-            item { SectionHeader(stringResource(R.string.settings_security)) }
-            item {
-                GroupCard {
-                    val stepUp = desktop?.stepUpEnabled == true
-                    ArrowPreference(
-                        title = stringResource(R.string.settings_stepup_test),
-                        summary = stepUpResult ?: if (stepUp) stringResource(R.string.settings_stepup_summary) else stringResource(R.string.settings_stepup_disabled),
-                        // One prompt at a time: the row is disabled while a confirmation runs.
-                        enabled = stepUp && conn is ConnectionState.Online && activity != null && !stepUpBusy,
-                        cardListPosition = CardListPosition.Full,
-                        onClick = {
-                            val act = activity ?: return@ArrowPreference
-                            if (stepUpBusy) return@ArrowPreference
-                            stepUpBusy = true
-                            scope.launch {
-                                stepUpResult = try {
-                                    val grant = container.stepUp(act, StepUpScopes.CONFIG_WRITE, stepUpTitle, stepUpSubtitle)
-                                    val scopeLabel = if (grant.scope == StepUpScopes.CONFIG_WRITE) stepUpScopeConfig else grant.scope
-                                    val until = Formatters.parseInstant(grant.expiresAt)?.let { Formatters.dateTime(it.toEpochMilli()) } ?: grant.expiresAt
-                                    okFmt.format(scopeLabel, until)
-                                } catch (e: StepUpSignException) {
-                                    failFmt.format(
-                                        when (e.reason) {
-                                            StepUpSignException.Reason.CANCELED -> stepUpReasonCanceled
-                                            StepUpSignException.Reason.NO_KEY -> stepUpReasonNoKey
-                                            StepUpSignException.Reason.KEY_INVALIDATED -> stepUpReasonInvalidated
-                                            StepUpSignException.Reason.FAILED -> stepUpReasonFailed
-                                        },
-                                    )
-                                } catch (e: Exception) {
-                                    failFmt.format(ConnectionManager.describe(e))
-                                } finally {
-                                    stepUpBusy = false
-                                }
-                            }
-                        },
                     )
                 }
             }

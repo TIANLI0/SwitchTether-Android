@@ -111,7 +111,12 @@ class HomeViewModel(
     private val zone: ZoneId = ZoneId.systemDefault(),
     private val nowSec: () -> Long = { System.currentTimeMillis() / 1000 },
 ) : ViewModel() {
-    private val _state = MutableStateFlow(HomeState(connection = conn.state.value))
+    private val _state = MutableStateFlow(
+        HomeState(
+            connection = conn.state.value,
+            quotas = QUOTA_TOOLS.mapNotNull { t -> management.quotas.value[t]?.takeIf { q -> q.available && q.tiers.isNotEmpty() } },
+        ),
+    )
     val state: StateFlow<HomeState> = _state.asStateFlow()
 
     /**

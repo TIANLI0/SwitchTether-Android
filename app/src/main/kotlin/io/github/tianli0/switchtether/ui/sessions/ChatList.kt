@@ -285,11 +285,37 @@ fun OutgoingBubble(
         onDismiss = { confirmDelete = false },
         destructive = true,
     )
+    // Smooth spring entrance from the bottom-end composer when a message is sent.
+    val enter = remember(m.commandId) { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(m.commandId) {
+        enter.animateTo(
+            1f,
+            androidx.compose.animation.core.spring(dampingRatio = 0.78f, stiffness = 460f),
+        )
+    }
+    val bubbleAlpha by androidx.compose.animation.core.animateFloatAsState(
+        if (pending) 0.72f else 1f,
+        androidx.compose.animation.core.tween(220),
+        label = "outgoing-alpha",
+    )
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).padding(top = 6.dp).testTag("outgoing-${m.commandId}"),
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .padding(top = 6.dp)
+            .graphicsLayer {
+                val p = enter.value
+                alpha = p.coerceIn(0f, 1f)
+                val scale = 0.90f + 0.10f * p
+                scaleX = scale
+                scaleY = scale
+                translationY = (1f - p) * 28.dp.toPx()
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 1f)
+            }
+            .testTag("outgoing-${m.commandId}"),
         horizontalAlignment = Alignment.End,
     ) {
-        ChatBubble(Modifier.alpha(if (pending) 0.6f else 1f)) {
+        ChatBubble(Modifier.alpha(bubbleAlpha)) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (m.attachmentNames.isNotEmpty()) io.github.tianli0.switchtether.ui.sessions.render.AttachmentNames(m.attachmentNames.map { it to null })
                 if (m.text.isNotBlank()) Text(m.text, style = COUITheme.textStyles.body1, color = COUITheme.colorScheme.onSurface)

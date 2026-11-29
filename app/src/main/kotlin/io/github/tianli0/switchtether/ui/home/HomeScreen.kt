@@ -106,6 +106,9 @@ fun HomeContent(state: HomeState, onOpen: (Route) -> Unit, onSelectTab: (Tab) ->
             contentPadding = androidx.compose.foundation.layout.PaddingValues(top = io.github.tianli0.coui17.patterns.LocalPageTopInset.current),
         ) {
         LazyColumn(state = rememberPageListState(), flingBehavior = io.github.tianli0.coui17.patterns.pageFlingBehavior(), modifier = Modifier.fillMaxSize().pageScroll().testTag("home-list"), contentPadding = pageListPadding(top = 4.dp)) {
+            // Permanent index-0 anchor so when QuotaGlance arrives asynchronously it inserts below
+            // index 0 instead of pushing firstVisibleItemIndex to 1 and triggering the top bar blur.
+            item(key = "top-anchor") { Spacer(Modifier.height(0.dp)) }
             // Quota left, first and bare: the dials sit on the page itself, no title, no card.
             if (state.quotas.isNotEmpty()) {
                 item(key = "quota") { Box(Modifier.animateItem()) { QuotaGlance(state.quotas) { onOpen(Route.Usage) } } }
