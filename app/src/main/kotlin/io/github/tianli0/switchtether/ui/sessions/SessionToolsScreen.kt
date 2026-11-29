@@ -1,6 +1,6 @@
 package io.github.tianli0.switchtether.ui.sessions
 
-import io.github.tianli0.coui17.patterns.ConfirmDialog
+import io.github.tianli0.switchtether.ui.common.ConfirmDialog
 import io.github.tianli0.coui17.patterns.PageDefaults
 import io.github.tianli0.coui17.patterns.ActionTone
 import io.github.tianli0.coui17.patterns.LinkButton

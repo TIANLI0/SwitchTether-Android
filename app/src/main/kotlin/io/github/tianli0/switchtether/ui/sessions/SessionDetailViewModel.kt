@@ -128,6 +128,8 @@ data class SessionDetailState(
      * memory, or kept from the moment the connection dropped. Null once a live load replaced it.
      */
     val snapshotAtMs: Long? = null,
+    /** Display data from the cache while the desktop's access and tools are loading. */
+    val detailFromCache: Boolean = false,
     /** Offline and nothing of this conversation is on the phone: shown instead of a spinner. */
     val notInSnapshot: Boolean = false,
 ) {
@@ -142,7 +144,7 @@ data class SessionDetailState(
 
     /** The agent process can be ended from the phone: only a live session SwitchTether started.
      *  Never an attached / taken-over one: that process belongs to the user's IDE or terminal. */
-    val canStop: Boolean get() = online && detail.valueOrNull?.summary?.let { it.isLive && (it.managed || it.origin == "managed") } == true
+    val canStop: Boolean get() = online && !detailFromCache && detail.valueOrNull?.summary?.let { it.isLive && (it.managed || it.origin == "managed") } == true
 
     /** Model and effort can be changed from the phone: a session it controls (also one taken over
      *  with the opt-in hook), or a conversation that is not running, for the resume that the next
@@ -239,7 +241,7 @@ data class SessionDetailState(
             expandedSteps = expandedSteps,
             items = items,
             timeline = buildTimeline(items, expandedSteps),
-            pending = pendingRequestKeys(items),
+            pending = if (detail.valueOrNull?.summary?.isLive == true && !detailFromCache) pendingRequestKeys(items) else emptyList(),
         )
     }
 }
@@ -413,21 +415,39 @@ class SessionDetailViewModel(
 
     init {
         if (openJournal != null) restoreOutgoing(openJournal)
+        viewModelScope.launch {
+            _state.map { it.online && it.outgoing.any { msg -> msg.status == OutgoingStatus.VERIFYING } }
+                .distinctUntilChanged().collectLatest { checking ->
+                    if (checking) verifyOutgoing()
+                }
+        }
         // Where the conversation stood last time, at once (replaced by the first successful load).
         viewModelScope.launch {
-            val cachedList = runCatching { repo.cachedList() }.getOrNull()
-            val cachedSummary = cachedList?.items?.firstOrNull { it.id == sessionId }
+            val presentation = runCatching { repo.cachedPresentation(sessionId) }.getOrNull()
+            val cachedList = if (presentation == null) runCatching { repo.cachedList() }.getOrNull() else null
+            val cachedSummary = presentation?.summary ?: cachedList?.items?.firstOrNull { it.id == sessionId }
+            val savedAt = presentation?.savedAtMs ?: cachedList?.savedAtMs
+            _state.update { st ->
+                val cachedOptions = st.modelOptions ?: presentation?.modelOptions
+                if (st.detail is Loadable.Ready || cachedSummary == null || savedAt == null) {
+                    st.copy(modelOptions = cachedOptions)
+                } else {
+                    st.copy(
+                        detail = Loadable.Ready(SessionDetail(
+                            cachedSummary,
+                            io.github.tianli0.switchtether.remote.protocol.SessionCapabilities(readHistory = "VERIFIED"),
+                            emptyList(),
+                            permissionMode = presentation?.permissionMode,
+                        )),
+                        detailFromCache = true,
+                        modelOptions = cachedOptions,
+                        snapshotAtMs = st.snapshotAtMs ?: io.github.tianli0.switchtether.ui.common.snapshotLabelFor(st.connection, savedAt),
+                    )
+                }
+            }
             val cached = runCatching { repo.cachedEvents(sessionId) }.getOrNull()
             _state.update { st ->
                 var n = st
-                if (n.detail !is Loadable.Ready && cachedSummary != null) {
-                    // Only the summary is known: no capability is assumed, so nothing that needs the
-                    // computer is offered from a snapshot (send, approve, interrupt, tools).
-                    n = n.copy(
-                        detail = Loadable.Ready(SessionDetail(cachedSummary, io.github.tianli0.switchtether.remote.protocol.SessionCapabilities(readHistory = "VERIFIED"), emptyList())),
-                        snapshotAtMs = n.snapshotAtMs ?: io.github.tianli0.switchtether.ui.common.snapshotLabelFor(n.connection, cachedList.savedAtMs),
-                    )
-                }
                 if (n.events !is Loadable.Ready && cached != null && cached.events.isNotEmpty()) {
                     // Live events that arrived before the cache was read stay.
                     n = n.derive(log = AgentEventLog.of(cached.events).upsert(n.log.events))
@@ -524,7 +544,8 @@ class SessionDetailViewModel(
                 return@launch
             }
             // A failed reload keeps what is shown (cached or earlier) instead of an empty page.
-            _state.update { if (d is Loadable.Failed && it.detail is Loadable.Ready) it else it.copy(detail = d) }
+            _state.update { if (d is Loadable.Failed && it.detail is Loadable.Ready) it else it.copy(detail = d, detailFromCache = false) }
+            d.valueOrNull?.let { runCatching { repo.rememberPresentation(it) } }
             val live = ArrayList<AgentEvent>()
             try {
                 liveDuringLoad = live
@@ -655,10 +676,14 @@ class SessionDetailViewModel(
     /** Loads the models / effort levels the running agent offers (built-in aliases on failure). */
     fun loadModelOptions() {
         val s = _state.value.detail.valueOrNull?.summary ?: return
+        if (!_state.value.online || _state.value.modelOptionsLoading) return
         _state.update { it.copy(modelOptionsLoading = true, modelOptionsFailed = false) }
         viewModelScope.launch {
             val o = runCatching { repo.modelOptions(s.agent, sessionId) }.getOrNull()
             _state.update { it.copy(modelOptions = o ?: it.modelOptions, modelOptionsLoading = false, modelOptionsFailed = o == null && it.modelOptions == null) }
+            if (o != null && !_state.value.detailFromCache) {
+                _state.value.detail.valueOrNull?.let { runCatching { repo.rememberPresentation(it, o) } }
+            }
         }
     }
 
@@ -682,6 +707,9 @@ class SessionDetailViewModel(
                     effort = if (effort != null) effort.ifBlank { null } else d.summary.effort,
                 )
                 st.copy(detail = Loadable.Ready(d.copy(summary = s)))
+            }
+            _state.value.detail.valueOrNull?.let { detail ->
+                viewModelScope.launch { runCatching { repo.rememberPresentation(detail) } }
             }
         }) { id -> repo.setOptions(sessionId, model, effort, id) }
     }
@@ -862,12 +890,6 @@ class SessionDetailViewModel(
             }
             journalReady.complete(journal)
             if (journal == null) return@launch
-            launch {
-                _state.map { it.online && it.outgoing.any { msg -> msg.status == OutgoingStatus.VERIFYING } }
-                    .distinctUntilChanged().collectLatest { checking ->
-                        if (checking) verifyOutgoing()
-                    }
-            }
             _state.map { st -> st.outgoing.filter { it.status != OutgoingStatus.DELIVERED }.map { it.commandId }.toSet() }
                 .distinctUntilChanged().collect { unsettled ->
                     val completed = (journalIds - unsettled).filter { id ->
@@ -1025,10 +1047,7 @@ class SessionDetailViewModel(
     private fun applyCommandStatus(commandId: String, st: io.github.tianli0.switchtether.remote.command.CommandStatus?, otherwise: () -> Unit) {
         when (st) {
             is CommandStatus.Succeeded -> markDelivered(commandId)
-            is CommandStatus.Pending -> {
-                if (commandId in journalIds) setOutgoing(commandId, OutgoingStatus.VERIFYING, null)
-                else markDelivered(commandId)
-            }
+            is CommandStatus.Pending -> setOutgoing(commandId, OutgoingStatus.VERIFYING, null)
             is io.github.tianli0.switchtether.remote.command.CommandStatus.Interrupted ->
                 setOutgoing(commandId, OutgoingStatus.FAILED, OUTCOME_UNKNOWN, retryAsNew = true)
             is io.github.tianli0.switchtether.remote.command.CommandStatus.Failed ->
@@ -1061,8 +1080,7 @@ class SessionDetailViewModel(
                 // records answer 409 for good), which only its command record tells apart.
                 is CommandOutcome.InProgress ->
                     applyCommandStatus(commandId, runCatching { repo.commandStatus(commandId) }.getOrNull()) {
-                        if (commandId in journalIds) setOutgoing(commandId, OutgoingStatus.VERIFYING, null)
-                        else markDelivered(commandId)
+                        setOutgoing(commandId, OutgoingStatus.VERIFYING, null)
                     }
                 is CommandOutcome.Succeeded -> {
                     markDelivered(commandId)
@@ -1133,6 +1151,7 @@ class SessionDetailViewModel(
                     onFailure = { st.copy(permissionPending = null, permissionError = toolErrorMessage(it)) },
                 )
             }
+            if (r.isSuccess) _state.value.detail.valueOrNull?.let { runCatching { repo.rememberPresentation(it) } }
         }
     }
 

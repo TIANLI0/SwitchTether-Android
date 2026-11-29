@@ -66,7 +66,7 @@ import io.github.suqi8.coui.kmp.basic.SmallTopAppBar
 import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import io.github.tianli0.coui17.patterns.BackArrow
-import io.github.tianli0.coui17.patterns.ConfirmDialog
+import io.github.tianli0.switchtether.ui.common.ConfirmDialog
 import io.github.tianli0.coui17.patterns.ErrorState
 import io.github.tianli0.coui17.patterns.FormDialog
 import io.github.tianli0.coui17.patterns.GlassMenu

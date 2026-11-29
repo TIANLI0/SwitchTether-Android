@@ -29,12 +29,11 @@ import io.github.suqi8.coui.kmp.blur.BlurBlendMode
 import io.github.suqi8.coui.kmp.squircle.isSquircleEnabled
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import io.github.tianli0.coui17.patterns.LocalGlassBackdrop
-import io.github.tianli0.coui17.patterns.floatingHalo
 
 /**
  * A 36dp COUI-Kit floating pill over the conversation (e.g. "back to latest" / "N new messages"):
  * readability-boosted ColorOS 17 frosted capsule (`CouiTopAppBarButtonDefaults.material` +
- * `TYPE_FRAMEWORK_CAPSULE_1` luminous rim + `floatingHalo` shadow), paired with COUI's touch
+ * `TYPE_FRAMEWORK_CAPSULE_1` luminous rim), paired with COUI's touch
  * motion — it gives under the finger and the press spotlight follows it.
  */
 @Composable
@@ -76,7 +75,6 @@ fun GlassCapsule(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Bo
     Row(
         modifier
             .heightIn(min = 36.dp)
-            .floatingHalo(shape)
             .couiTouchMotion(
                 surface = surface,
                 enabled = enabled,

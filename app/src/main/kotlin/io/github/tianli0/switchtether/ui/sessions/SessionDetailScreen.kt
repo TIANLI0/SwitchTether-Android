@@ -16,7 +16,6 @@ import io.github.tianli0.coui17.patterns.SheetButtons
 import io.github.tianli0.coui17.patterns.ActionTone
 import io.github.tianli0.coui17.patterns.SmallButton
 import io.github.tianli0.coui17.patterns.LinkButton
-import androidx.compose.ui.graphics.compositeOver
 
 import io.github.tianli0.switchtether.ui.icons.AppIcons
 import io.github.suqi8.coui.kmp.squircle.SquircleShape
@@ -106,7 +105,6 @@ import io.github.suqi8.coui.kmp.basic.TopTips
 import io.github.suqi8.coui.kmp.basic.cardListPositionOf
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import io.github.tianli0.switchtether.R
-import io.github.tianli0.switchtether.remote.protocol.CapStatus
 import io.github.tianli0.switchtether.remote.protocol.Capability
 import io.github.tianli0.switchtether.remote.protocol.SessionDetail
 import io.github.tianli0.switchtether.remote.protocol.bool
@@ -115,15 +113,15 @@ import io.github.tianli0.switchtether.remote.session.RenderItem
 import io.github.tianli0.switchtether.ui.appContainer
 import io.github.tianli0.coui17.patterns.PanelSheet
 import io.github.tianli0.switchtether.ui.common.CommandPromptDialog
-import io.github.tianli0.coui17.patterns.ConfirmDialog
+import io.github.tianli0.switchtether.ui.common.ConfirmDialog
 import io.github.tianli0.switchtether.ui.common.ConnectionBanner
 import io.github.tianli0.switchtether.ui.common.Formatters
 import io.github.tianli0.coui17.patterns.GroupCard
 import io.github.tianli0.switchtether.ui.common.Loadable
 import io.github.tianli0.switchtether.ui.common.Page
 import io.github.tianli0.coui17.patterns.ToolbarIcon
-import io.github.tianli0.switchtether.ui.common.capColor
 import io.github.tianli0.switchtether.ui.common.capStatusLabel
+import io.github.tianli0.switchtether.remote.protocol.CapStatus
 import io.github.tianli0.switchtether.ui.common.controlColor
 import io.github.tianli0.switchtether.ui.common.controlLabel
 import io.github.tianli0.switchtether.ui.common.originLabel
@@ -314,10 +312,10 @@ fun SessionDetailScreen(
         effort = state.detail.valueOrNull?.summary?.effort,
         // Only another command in flight (an approval, a continue) locks the chooser; a model or
         // effort change still being applied does not grey the sheet out and back.
-        busy = busy != null && busy != switchLabel && busy != permissionLabel,
+        busy = !modelChangeable || (busy != null && busy != switchLabel && busy != permissionLabel),
         onModel = { vm.setModel(it, switchLabel) },
         onEffort = { vm.setEffort(it, switchLabel) },
-        modelNote = if (modelChangeable) null else stringResource(R.string.model_attached_note),
+        modelNote = if (modelChangeable || state.detailFromCache || !state.online) null else stringResource(R.string.model_attached_note),
         optionsLoading = state.modelOptionsLoading,
         optionsFailed = state.modelOptionsFailed,
         onRetryOptions = vm::loadModelOptions,
@@ -724,7 +722,7 @@ fun SessionDetailContent(
         ConnectionBanner(state.connection, onRetryConnection)
         io.github.tianli0.switchtether.ui.common.OfflineSnapshotNotice(state.snapshotAtMs)
         val d = state.detail.valueOrNull
-        if (d != null && state.online && !state.canSend) {
+        if (d != null && state.online && !state.detailFromCache && !state.canSend) {
             val readOnly = !d.summary.managed && d.summary.origin != "managed" && d.summary.controlLevel != io.github.tianli0.switchtether.remote.protocol.ControlLevel.FULL
             val tip = if (readOnly) stringResource(R.string.session_readonly_tip) else stringResource(R.string.session_blocked_tip, capStatusLabel(state.cap(Capability.SEND_MESSAGE)))
             // On a short screen (landscape) the tip is left out: the composer already reads
@@ -830,6 +828,7 @@ fun SessionDetailContent(
                             onOpenDshWeb = onOpenDshWeb,
                             onOpenTerminal = summary?.terminalId?.let { tid -> { onOpenTerminal(tid) } },
                             onOpenChanges = onOpenChanges,
+                            onModel = onModelClick,
                             costLabel = usageBreakdown?.let { costChipLabel(it) },
                             onOpenCost = { showCost = true },
                         )
@@ -914,6 +913,7 @@ private fun StatusChipRow(
     /** Background shells of the session: (all, still running). */
     backgroundTasks: Pair<Int, Int> = 0 to 0,
     onOpenChanges: (() -> Unit)? = null,
+    onModel: () -> Unit,
     /** Cost capsule label (money, or tokens without a cost); null = no usage reported yet. */
     costLabel: String? = null,
     onOpenCost: () -> Unit = {},
@@ -922,38 +922,39 @@ private fun StatusChipRow(
     val s = state.detail.valueOrNull?.summary ?: return
     val terminalLabel = stringResource(R.string.open_terminal)
     val toolsLabel = stringResource(R.string.tools_open)
-    val bg = io.github.tianli0.coui17.patterns.pageContainerColor().compositeOver(COUITheme.colorScheme.background)
     Column(
         modifier.padding(horizontal = 8.dp, vertical = 2.dp).clip(SquircleShape(18.dp))
             .clickable(role = Role.Button, onClickLabel = stringResource(R.string.session_info), onClick = onInfo).padding(vertical = 6.dp)
             .testTag("session-info-row"),
     ) {
+        // The header already blurs the chat below. Draw each capsule without a second shadow.
         val chipScroll = rememberScrollState()
         Row(Modifier.edgeFade(chipScroll).horizontalScroll(chipScroll).padding(horizontal = 8.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             // A finished turn with sub-agents / background tasks still running is not idle: it says
             // so (the desktop's `activeTasks`, else what this page's log shows running).
             val activeFallback = subagentRunning + backgroundTasks.second
-            if (s.isLive) InfoChip(sessionStatusLabel(s, activeFallback), dot = sessionStatusColor(s.displayStatus(activeFallback)), backdrop = bg)
-            else InfoChip(stringResource(R.string.badge_ended), dot = dev.neutral, backdrop = bg)
-            s.waitingFor?.let { InfoChip(waitingLabel(it), dot = dev.warn, backdrop = bg) }
-            if (s.isAttached) InfoChip(io.github.tianli0.switchtether.ui.common.attachedLabel(s), dot = COUITheme.colorScheme.primary, backdrop = bg)
+            val shownStatus = if (s.waitingFor != null) "waiting" else s.displayStatus(activeFallback)
+            val statusColor = if (s.isLive || shownStatus == "error") sessionStatusColor(shownStatus) else dev.neutral
+            val statusText = when {
+                shownStatus == "error" || s.isLive && shownStatus == "waiting" -> statusLabel(shownStatus)
+                s.isLive -> sessionStatusLabel(s, activeFallback)
+                else -> stringResource(R.string.badge_ended)
+            }
+            InfoChip(statusText, dot = statusColor)
+            s.waitingFor?.let { InfoChip(waitingLabel(it), dot = dev.warn) }
+            if (s.isAttached) InfoChip(io.github.tianli0.switchtether.ui.common.attachedLabel(s), dot = COUITheme.colorScheme.primary)
             // Full control is the normal case and needs no capsule; limits do.
             // How far the phone may act is not a state: an icon, not a second coloured dot beside "busy".
             if (s.controlLevel != io.github.tianli0.switchtether.remote.protocol.ControlLevel.FULL) {
                 InfoChip(
                     controlLabel(s.controlLevel),
                     icon = if (s.controlLevel == io.github.tianli0.switchtether.remote.protocol.ControlLevel.OBSERVE) AppIcons.Watch else AppIcons.Clock,
-                    color = COUITheme.colorScheme.onSurfaceSecondary,
-                    backdrop = bg,
+                    onClick = onInfo,
+                    accent = if (s.isLive) dev.info else dev.neutral,
                 )
             }
-            s.gitBranch?.let { InfoChip(it, icon = AppIcons.Git, color = COUITheme.colorScheme.onSurfaceSecondary, backdrop = bg) }
-            if (onOpenChanges != null) {
-                val changesLabel = stringResource(R.string.git_turn_chip)
-                InfoChip(changesLabel, icon = AppIcons.Edit, onClick = onOpenChanges, modifier = Modifier.testTag("chip-changes"), backdrop = bg)
-            }
             if (onOpenTerminal != null) {
-                InfoChip(terminalLabel, icon = AppIcons.Terminal, onClick = onOpenTerminal, backdrop = bg)
+                InfoChip(terminalLabel, icon = AppIcons.Terminal, onClick = onOpenTerminal, accent = dev.ok)
             }
             if (onOpenSubagents != null && subagentCount > 0) {
                 // The ones running now; once none runs, how many there were.
@@ -974,16 +975,16 @@ private fun StatusChipRow(
                         io.github.tianli0.switchtether.ui.common.WaitingGlyph(tint = dev.warn, size = 16.dp)
                     } else {
                         io.github.tianli0.switchtether.ui.common.SubagentGlyph(
-                            tint = dot ?: COUITheme.colorScheme.primary,
+                            tint = dot ?: dev.info,
                             running = agentsDot == AgentMapState.Working || (agentsDot == null && subagentRunning > 0),
                             size = 16.dp,
                         )
                     }
                 }
                 if (dot != null) {
-                    InfoChip(label, leading = glyph, onClick = onOpenSubagents, modifier = Modifier.testTag("subagent-tree").clearAndSetSemantics { contentDescription = described; role = Role.Button; onClick { onOpenSubagents(); true } }, backdrop = bg)
+                    InfoChip(label, leading = glyph, onClick = onOpenSubagents, modifier = Modifier.testTag("subagent-tree").clearAndSetSemantics { contentDescription = described; role = Role.Button; onClick { onOpenSubagents(); true } })
                 } else {
-                    InfoChip(label, leading = glyph, onClick = onOpenSubagents, modifier = Modifier.testTag("subagent-tree"), backdrop = bg)
+                    InfoChip(label, leading = glyph, onClick = onOpenSubagents, modifier = Modifier.testTag("subagent-tree"))
                 }
             }
             // Commands left running in the background (`run_in_background`): their own capsule, so a
@@ -997,23 +998,36 @@ private fun StatusChipRow(
                 // The hourglass turns over while a task runs.
                 InfoChip(
                     label,
-                    leading = { io.github.tianli0.switchtether.ui.common.BackgroundTaskGlyph(tint = if (bgRunning > 0) dev.info else COUITheme.colorScheme.primary, running = bgRunning > 0, size = 16.dp) },
+                    leading = { io.github.tianli0.switchtether.ui.common.BackgroundTaskGlyph(tint = if (bgRunning > 0) dev.info else dev.ok, running = bgRunning > 0, size = 16.dp) },
                     onClick = onOpenSubagents,
                     modifier = Modifier.testTag("chip-background"),
-                    backdrop = bg,
                 )
             }
-            costLabel?.let { label ->
-                val described = stringResource(R.string.cost_chip_a11y, label)
-                InfoChip(label, icon = AppIcons.Usage, onClick = onOpenCost, modifier = Modifier.testTag("chip-cost").clearAndSetSemantics { contentDescription = described; role = Role.Button; onClick { onOpenCost(); true } }, backdrop = bg)
-            }
-            // Extra functions sit in the same row as the sub-agents.
             if (onOpenTools != null) {
-                InfoChip(toolsLabel, icon = AppIcons.SessionTools, onClick = onOpenTools, modifier = Modifier.testTag("chip-tools"), backdrop = bg)
+                InfoChip(toolsLabel, icon = AppIcons.SessionTools, onClick = onOpenTools, accent = dev.warn, modifier = Modifier.testTag("chip-tools"))
+            }
+            val mode = state.detail.valueOrNull?.permissionMode
+            if (state.canPickPermission && mode != null && mode != "default") {
+                val dangerous = isDangerousPermissionMode(mode, state.permissionModes)
+                InfoChip(permissionModeLabel(mode, s.agent), icon = permissionModeIcon(mode, dangerous), onClick = onModel, accent = if (dangerous) dev.warn else dev.info)
             }
             if (onOpenDshWeb != null) {
                 val webLabel = stringResource(R.string.dsh_web_chip)
-                InfoChip(webLabel, icon = AppIcons.Web, onClick = onOpenDshWeb, modifier = Modifier.testTag("chip-dsh-web"), backdrop = bg)
+                InfoChip(webLabel, icon = AppIcons.Web, onClick = onOpenDshWeb, accent = dev.info, modifier = Modifier.testTag("chip-dsh-web"))
+            }
+            s.project?.takeIf { it.isNotBlank() && it != s.title }?.let {
+                InfoChip(it, icon = AppIcons.Files, onClick = onInfo, accent = dev.warn)
+            }
+            s.gitBranch?.let { InfoChip(it, icon = AppIcons.Git, onClick = onInfo, accent = dev.ok) }
+            if (state.online && !state.detailFromCache && !state.canSend && s.model != null) {
+                InfoChip(modelEffortSummary(s.model, s.effort), icon = AppIcons.Settings, onClick = onInfo, accent = dev.info)
+            }
+            if (onOpenChanges != null) {
+                InfoChip(stringResource(R.string.git_turn_chip), icon = AppIcons.Edit, onClick = onOpenChanges, accent = dev.ok, modifier = Modifier.testTag("chip-changes"))
+            }
+            costLabel?.let { label ->
+                val described = stringResource(R.string.cost_chip_a11y, label)
+                InfoChip(label, icon = AppIcons.Usage, onClick = onOpenCost, accent = dev.info, modifier = Modifier.testTag("chip-cost").clearAndSetSemantics { contentDescription = described; role = Role.Button; onClick { onOpenCost(); true } })
             }
         }
     }
@@ -1225,7 +1239,7 @@ private fun Composer(
     ) {
         // Full control (managed, or the user's own process attached via the wrapper) keeps the normal
         // composer; only observe/history sessions get the read-only bar.
-        val blocked = state.online && !state.canSend && state.detail is Loadable.Ready &&
+        val blocked = state.online && !state.detailFromCache && !state.canSend && state.detail is Loadable.Ready &&
             s?.controlLevel != io.github.tianli0.switchtether.remote.protocol.ControlLevel.FULL
         if (blocked) {
             // Read-only: say so plainly instead of showing a dead input field.
@@ -1325,7 +1339,7 @@ private fun Composer(
             }
         }
         val showPermission = state.hasPermissionModes && onPermissionClick != null
-        val showModel = (state.canChangeModel || showPermission) && s != null
+        val showModel = s != null && (state.canChangeModel || showPermission || ((!state.online || state.detailFromCache) && (s.model != null || s.effort != null || state.modelOptions != null)))
         val showInterrupt = state.canInterrupt && s != null && s.isLive && s.status != "idle"
         if (state.resumesOnSend && !showModel && !showInterrupt) {
             ComposerNote(stringResource(R.string.composer_resume_hint), COUITheme.colorScheme.onSurfaceSecondary)
@@ -1353,6 +1367,7 @@ private fun Composer(
             onValueChange = onDraft,
             placeholder = when {
                 state.canSend || state.canQueue -> stringResource(R.string.composer_hint)
+                state.online && state.detailFromCache -> stringResource(R.string.state_loading)
                 state.online -> stringResource(R.string.composer_send_unavailable)
                 else -> stringResource(R.string.composer_draft_hint)
             },
@@ -1616,49 +1631,6 @@ private fun SessionInfoSheet(show: Boolean, detail: SessionDetail?, activity: St
                     endActions = { io.github.tianli0.switchtether.ui.code.CopyButton(sessionId, copyLabel) },
                     cardListPosition = cardListPositionOf(rows.size, rows.size + 1),
                 )
-            }
-            SmallTitle(stringResource(R.string.session_info_capabilities))
-            val caps = listOf(
-                Capability.SEND_MESSAGE to R.string.cap_send,
-                Capability.APPROVE to R.string.cap_approve,
-                Capability.ANSWER_QUESTION to R.string.cap_answer,
-                Capability.INTERRUPT to R.string.cap_interrupt,
-            )
-            GroupCard {
-                caps.forEachIndexed { i, (cap, label) ->
-                    val st = d.capabilities.status(cap)
-                    // A session only watched from the phone cannot be driven by design: its "不可用"
-                    // is the expected state, not an error, so it stays grey instead of alarm red.
-                    val color = if (st == CapStatus.BLOCKED && s.controlLevel == io.github.tianli0.switchtether.remote.protocol.ControlLevel.OBSERVE) LocalDevColors.current.neutral else capColor(st)
-                    BasicComponent(
-                        title = stringResource(label),
-                        endActions = {
-                            StatusDot(color)
-                            Spacer(Modifier.size(6.dp))
-                            Text(capStatusLabel(st), style = COUITheme.textStyles.body2, color = color)
-                        },
-                        cardListPosition = cardListPositionOf(i, caps.size),
-                    )
-                }
-            }
-            // The computer explains in English; for a watched session the phone says it itself,
-            // naming its own button ("恢复会话" rather than the desktop's "Continue on phone").
-            val observedReason = if (s.controlLevel == io.github.tianli0.switchtether.remote.protocol.ControlLevel.OBSERVE && d.capabilities.continueSession != null) {
-                when (s.agent) {
-                    "claude_code" -> stringResource(R.string.cap_reason_observed_claude, stringResource(R.string.continue_action))
-                    "codex" -> stringResource(R.string.cap_reason_observed_codex, stringResource(R.string.continue_action))
-                    "dsh" -> stringResource(R.string.cap_reason_observed_dsh, stringResource(R.string.continue_action))
-                    "agy" -> stringResource(R.string.cap_reason_observed_agy, stringResource(R.string.continue_action))
-                    else -> null
-                }
-            } else if (s.agent == "agy" && d.capabilities.continueSession == null) {
-                // A desktop that cannot continue Antigravity conversations (before managed agy).
-                stringResource(R.string.cap_reason_history_agy)
-            } else {
-                null
-            }
-            (observedReason ?: d.capabilities.reason)?.let {
-                Text(it, style = COUITheme.textStyles.footnote2, color = COUITheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.padding(horizontal = PageDefaults.TextGutter, vertical = 8.dp))
             }
             // Only for a live session SwitchTether started: its process is ours to end.
             if (onEndSession != null) {

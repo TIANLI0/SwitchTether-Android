@@ -78,6 +78,8 @@ class FakeSessionRepository : SessionRepository {
     /** When the offline snapshot ([cached], [cachedPage]) was taken. */
     var cachedAtMs = 1_000L
     override suspend fun cachedList() = cached?.let { io.github.tianli0.switchtether.data.ListSnapshot(it, cachedAtMs) }
+    var presentation: io.github.tianli0.switchtether.data.ConversationPresentation? = null
+    override suspend fun cachedPresentation(id: String) = presentation?.takeIf { it.summary.id == id }
     override suspend fun cachedEvents(id: String) = cachedPage?.let { io.github.tianli0.switchtether.data.EventsSnapshot(it.events, it.hasMoreBefore, cachedAtMs) }
 
     /** What screens handed over as offline snapshots (session id → events). */

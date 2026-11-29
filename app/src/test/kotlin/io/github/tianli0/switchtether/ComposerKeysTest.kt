@@ -2,18 +2,25 @@ package io.github.tianli0.switchtether
 
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.withKeyDown
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.tianli0.switchtether.remote.protocol.CapStatus
+import io.github.tianli0.switchtether.remote.protocol.ModelOption
+import io.github.tianli0.switchtether.remote.protocol.ModelOptions
 import io.github.tianli0.switchtether.ui.sessions.DropPayload
+import io.github.tianli0.switchtether.ui.sessions.ModelEffortChooser
 import io.github.tianli0.switchtether.ui.sessions.SessionDetailContent
 import io.github.tianli0.switchtether.ui.sessions.SessionDetailViewModel
 import io.github.tianli0.switchtether.ui.sessions.render.RenderContext
@@ -38,6 +45,26 @@ class ComposerKeysTest {
         onApprove = { _, _, _ -> }, onAnswer = { _, _ -> }, onLoadPayload = {}, payloadOf = { null }, onToggleCollapse = {}, isCollapsed = { false }, onLink = {},
     )
     private val intakes = mutableListOf<Pair<DropPayload, Boolean>>()
+
+    @Test
+    fun modelChooserKeepsTheSelectedModelVisibleAndFoldsTheRest() {
+        val options = ModelOptions(models = (1..7).map { ModelOption("model-$it") })
+        rule.setContent {
+            var selected by remember { mutableStateOf("model-6") }
+            SwitchTetherTheme {
+                ModelEffortChooser("codex", options, selected, "", { selected = it }, {}, allowCustom = false)
+            }
+        }
+        rule.onNodeWithTag("model-default").assertExists()
+        rule.onNodeWithTag("model-model-3").assertExists()
+        rule.onNodeWithTag("model-model-6").assertExists()
+        rule.onNodeWithTag("model-model-4").assertDoesNotExist()
+        rule.onNodeWithTag("model-more").performClick()
+        rule.onNodeWithTag("model-model-4").performClick()
+        rule.onNodeWithTag("model-more").performClick()
+        rule.onNodeWithTag("model-model-4").assertExists()
+        rule.onNodeWithTag("model-model-6").assertDoesNotExist()
+    }
 
     private fun show(repo: FakeSessionRepository): SessionDetailViewModel {
         val vm = SessionDetailViewModel("s1", FakeConnection(), repo, FakeDrafts())

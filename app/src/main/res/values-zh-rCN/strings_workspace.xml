@@ -12,7 +12,7 @@
     <string name="term_cols_fixed">列宽：%1$d 列，横向滚动</string>
     <string name="term_kill_confirm">结束此终端及其在电脑上运行的程序？</string>
     <string name="term_no_stepup">终端需要生物识别确认，但此手机配对时没有安全锁屏。请设置锁屏后重新配对。</string>
-    <string name="term_needs_stepup">请确认是你本人后使用终端。</string>
+    <string name="term_needs_stepup">验证后使用终端</string>
     <string name="term_confirm">确认</string>
     <string name="term_empty">没有打开的终端</string>
     <string name="term_exited">进程已退出（代码 %1$s）</string>

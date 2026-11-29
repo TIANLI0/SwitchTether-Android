@@ -77,7 +77,7 @@ fun modelEffortSummary(model: String?, effort: String?): String =
  * Model and effort chooser. The models are the agent's own list (Claude Code's `initialize`,
  * Codex `model/list`), which the desktop reads even with no session running; only an older
  * desktop sends the generic aliases. They are ColorOS radio rows with the agent's description;
- * Claude Code's pinned versions (`claude-opus-4-8`, …) fold under "More versions". `""` is the
+ * the default, up to three leading models, and the current selection stay visible. `""` is the
  * agent's default. Effort is a stepped slider (drag sideways), shown only when the chosen model
  * has effort levels. [recent] are models typed before; any other can be typed when [allowCustom].
  */
@@ -99,15 +99,17 @@ fun ModelEffortChooser(
     optionsFailed: Boolean = false,
     onRetryOptions: (() -> Unit)? = null,
 ) {
-    val listed = options?.models.orEmpty()
+    val listed = options?.models.orEmpty().distinctBy { it.id }
     val official = listed.firstOrNull { it.id == "default" }
-    // Rows: the default (with the agent's own description of it), the main models, then pinned versions.
-    val main = listed.filter { it.id != "default" && !isPinnedVersion(agent, it.id) }
-    val pinned = listed.filter { isPinnedVersion(agent, it.id) }
-    val extra = (recent + listOfNotNull(model.takeIf { it.isNotBlank() }))
-        .distinct().filter { r -> listed.none { it.id == r } }
-    var showPinned by rememberSaveable(agent) { mutableStateOf(pinned.any { it.id == model }) }
-    val selectedModel = listed.firstOrNull { it.id == model } ?: official.takeIf { model.isBlank() }
+    val modelId = model.takeUnless { it == "default" }.orEmpty()
+    val candidates = listed.filter { it.id != "default" }.sortedBy { isPinnedVersion(agent, it.id) }
+    val primary = candidates.filterNot { isPinnedVersion(agent, it.id) }.ifEmpty { candidates }.take(3)
+    val selectedModel = candidates.firstOrNull { it.id == modelId } ?: official.takeIf { modelId.isBlank() }
+    val selectedExtra = modelId.takeIf { it.isNotBlank() && selectedModel == null }
+    val secondary = candidates.filter { it !in primary && it != selectedModel }
+    val recentExtra = recent.distinct().filter { r -> r.isNotBlank() && r != "default" && r != selectedExtra && listed.none { it.id == r } }
+    val canExpand = secondary.isNotEmpty() || recentExtra.isNotEmpty() || allowCustom
+    var expanded by rememberSaveable(agent) { mutableStateOf(false) }
     // A model that lists its own effort levels decides; an empty list means it has none.
     val efforts = selectedModel?.efforts ?: options?.efforts?.takeIf { it.isNotEmpty() } ?: fallbackEfforts(agent)
     val defaultLabel = stringResource(R.string.model_default)
@@ -134,16 +136,21 @@ fun ModelEffortChooser(
         }
         val rows = buildList {
             add(Triple("", official?.label?.takeIf { it != "default" } ?: defaultLabel, official?.description))
-            main.forEach { add(Triple(it.id, it.label, it.description)) }
-            extra.forEach { add(Triple(it, it, null)) }
-            if (showPinned) pinned.forEach { add(Triple(it.id, it.label, it.description)) }
+            (primary + listOfNotNull(selectedModel?.takeIf { it != official && it !in primary })).forEach {
+                add(Triple(it.id, it.label, it.description))
+            }
+            selectedExtra?.let { add(Triple(it, it, null)) }
+            if (expanded) {
+                secondary.forEach { add(Triple(it.id, it.label, it.description)) }
+                recentExtra.forEach { add(Triple(it, it, null)) }
+            }
         }
-        GroupCard(bottom = if (pinned.isNotEmpty()) 4.dp else 16.dp) {
+        GroupCard(bottom = if (canExpand) 4.dp else 16.dp) {
             rows.forEachIndexed { i, (id, label, description) ->
                 RadioButtonPreference(
                     title = label,
                     summary = description,
-                    selected = id == model,
+                    selected = id == modelId,
                     onClick = {
                         if (enabled) {
                             onModel(id)
@@ -157,14 +164,14 @@ fun ModelEffortChooser(
                 )
             }
         }
-        if (pinned.isNotEmpty()) {
+        if (canExpand) {
             LinkButton(
-                text = stringResource(if (showPinned) R.string.model_fewer_versions else R.string.model_more_versions, pinned.size),
-                onClick = { showPinned = !showPinned },
-                modifier = Modifier.padding(start = PageDefaults.TextGutter - 10.dp, end = 14.dp).padding(bottom = 8.dp),
+                text = stringResource(if (expanded) R.string.model_fewer_versions else R.string.model_more_versions),
+                onClick = { expanded = !expanded },
+                modifier = Modifier.padding(start = PageDefaults.TextGutter - 10.dp, end = 14.dp).padding(bottom = 8.dp).testTag("model-more"),
             )
         }
-        if (allowCustom) {
+        if (allowCustom && expanded) {
             TextInput(
                 value = custom,
                 // Emptying the field goes back to the agent's default ("").
@@ -291,7 +298,9 @@ fun ModelEffortSheet(
                 agent = agent,
                 options = options,
                 // The running model is reported by its full name; the chips use the agent's ids.
-                model = options?.models?.firstOrNull { m -> model != null && (m.id == model || model.startsWith("claude-${m.id}")) }?.id ?: model.orEmpty(),
+                model = options?.models?.firstOrNull { it.id == model }?.id
+                    ?: options?.models?.firstOrNull { m -> model?.startsWith("claude-${m.id}-") == true }?.id
+                    ?: model.orEmpty(),
                 effort = effort.orEmpty(),
                 onModel = onModel,
                 onEffort = onEffort,

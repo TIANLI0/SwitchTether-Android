@@ -1,3 +1,5 @@
+@file:OptIn(io.github.suqi8.coui.kmp.core.ExperimentalCOUIApi::class)
+
 package io.github.tianli0.switchtether.ui.common
 
 import androidx.compose.runtime.Composable
@@ -7,12 +9,38 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import io.github.suqi8.coui.kmp.layout.AlertDialogStyle
+import io.github.suqi8.coui.kmp.layout.AlertDialogButton
 import io.github.suqi8.coui.kmp.window.WindowAlertDialog
 import io.github.tianli0.switchtether.R
 import io.github.tianli0.switchtether.remote.command.CommandStatus
 
-// Panels, the button bar, the full-screen dialog and the confirmation dialog come from the COUI17
-// library (io.github.tianli0.coui17.patterns: PanelSheet, SheetButtons, FullScreenDialog, ConfirmDialog).
+/** COUI confirmation with a filled primary action and a distinct destructive action. */
+@Composable
+fun ConfirmDialog(
+    show: Boolean,
+    title: String,
+    message: String,
+    confirmText: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+    cancelText: String = stringResource(R.string.action_cancel),
+    destructive: Boolean = false,
+    content: (@Composable () -> Unit)? = null,
+) {
+    WindowAlertDialog(
+        show = show,
+        onConfirm = onConfirm,
+        onCancel = onDismiss,
+        title = title,
+        summary = message,
+        confirmText = confirmText,
+        cancelText = cancelText,
+        style = AlertDialogStyle.Bottom,
+        recommendedButton = AlertDialogButton.Positive,
+        dangerButton = if (destructive) AlertDialogButton.Positive else null,
+        content = content,
+    )
+}
 
 /**
  * Explains a command that did not simply succeed (§5). Retry is offered only when allowed and only
@@ -77,5 +105,6 @@ fun CommandPromptDialog(prompt: CommandPrompt?, onCheckStatus: () -> Unit, onRet
         confirmText = confirmText,
         cancelText = stringResource(R.string.action_close),
         style = AlertDialogStyle.Bottom,
+        recommendedButton = AlertDialogButton.Positive,
     )
 }

@@ -30,7 +30,7 @@ import io.github.suqi8.coui.kmp.basic.cardListPositionOf
 import io.github.suqi8.coui.kmp.preference.SwitchPreference
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import io.github.tianli0.coui17.patterns.ActionTone
-import io.github.tianli0.coui17.patterns.ConfirmDialog
+import io.github.tianli0.switchtether.ui.common.ConfirmDialog
 import io.github.tianli0.coui17.patterns.GroupCard
 import io.github.tianli0.coui17.patterns.LinkButton
 import io.github.tianli0.coui17.patterns.MenuEntry

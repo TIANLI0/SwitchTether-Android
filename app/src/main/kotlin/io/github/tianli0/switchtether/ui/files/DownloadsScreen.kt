@@ -46,7 +46,7 @@ import io.github.tianli0.switchtether.files.FileStore
 import io.github.tianli0.switchtether.files.FileTypes
 import io.github.tianli0.switchtether.ui.appContainer
 import io.github.tianli0.coui17.patterns.PanelSheet
-import io.github.tianli0.coui17.patterns.ConfirmDialog
+import io.github.tianli0.switchtether.ui.common.ConfirmDialog
 import io.github.tianli0.switchtether.ui.common.Formatters
 import io.github.tianli0.coui17.patterns.GroupCard
 import io.github.tianli0.switchtether.ui.common.Page

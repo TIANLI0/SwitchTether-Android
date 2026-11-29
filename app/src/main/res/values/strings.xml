@@ -571,6 +571,6 @@
     <string name="kbd_slash">Slash commands</string>
     <string name="kbd_approve">Approve (approval card focused)</string>
     <string name="kbd_deny">Deny (approval card focused)</string>
-    <string name="outgoing_verifying">Waiting for desktop confirmation</string>
+    <string name="outgoing_verifying">Checking message delivery…</string>
     <string name="outgoing_journal_failed">Couldn’t save the pending message on this phone.</string>
 </resources>

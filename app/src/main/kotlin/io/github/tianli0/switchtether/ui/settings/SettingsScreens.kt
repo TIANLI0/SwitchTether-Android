@@ -51,7 +51,7 @@ import io.github.tianli0.switchtether.remote.protocol.StepUpScopes
 import io.github.tianli0.switchtether.remote.tls.Fingerprints
 import io.github.tianli0.switchtether.security.StepUpSignException
 import io.github.tianli0.switchtether.ui.appContainer
-import io.github.tianli0.coui17.patterns.ConfirmDialog
+import io.github.tianli0.switchtether.ui.common.ConfirmDialog
 import io.github.tianli0.coui17.patterns.ChoiceDialog
 import io.github.tianli0.coui17.patterns.ChoiceEntry
 import io.github.tianli0.switchtether.ui.common.Formatters

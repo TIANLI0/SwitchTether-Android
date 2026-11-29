@@ -1,6 +1,7 @@
 package io.github.tianli0.switchtether.data
 
 import io.github.tianli0.switchtether.remote.protocol.AgentEvent
+import io.github.tianli0.switchtether.remote.protocol.ModelOptions
 import io.github.tianli0.switchtether.remote.protocol.ProtocolJson
 import io.github.tianli0.switchtether.remote.protocol.QuotaView
 import io.github.tianli0.switchtether.remote.protocol.SessionSummary
@@ -14,6 +15,15 @@ data class ListSnapshot(val items: List<SessionSummary>, val savedAtMs: Long)
 
 /** The newest events of one conversation as last seen, and whether older ones exist on the computer. */
 data class EventsSnapshot(val events: List<AgentEvent>, val hasMoreBefore: Boolean, val savedAtMs: Long)
+
+/** Display information only. Remote capabilities and open approvals are fetched live. */
+@Serializable
+data class ConversationPresentation(
+    val summary: SessionSummary,
+    val savedAtMs: Long,
+    val permissionMode: String? = null,
+    val modelOptions: ModelOptions? = null,
+)
 
 /** One persisted usage summary entry keyed by (fromSec, app). */
 @Serializable
@@ -80,6 +90,7 @@ class SessionCache(
     private val lock = Any()
     private var legacyChecked = false
     private val lists = HashMap<String, ListSnapshot>()
+    private val presentations = HashMap<String, List<ConversationPresentation>>()
     private val managementMap = HashMap<String, ManagementSnapshot>()
 
     /** Access-ordered: iteration starts at the least recently used conversation. */
@@ -88,6 +99,8 @@ class SessionCache(
 
     private fun serverDir(serverId: String) = File(dir, safe(serverId))
     private fun listFile(serverId: String) = File(serverDir(serverId), "sessions.bin")
+    private fun presentationFile(serverId: String) = File(serverDir(serverId), "conversation-display.bin")
+    private fun presentationAad(serverId: String) = "switchtether-conversation-display:v1:$serverId".toByteArray(Charsets.UTF_8)
     private fun eventsDir(serverId: String) = File(serverDir(serverId), "events")
     private fun eventFile(serverId: String, sessionId: String) = File(eventsDir(serverId), safe(sessionId) + ".bin")
     private fun managementFile(serverId: String) = File(serverDir(serverId), "management.bin")
@@ -115,6 +128,41 @@ class SessionCache(
      * touching the disk: cheap enough for a screen's first frame on the main thread.
      */
     fun peekList(serverId: String): ListSnapshot? = synchronized(lock) { lists[serverId] }
+
+    private fun loadPresentations(serverId: String): List<ConversationPresentation> =
+        presentations.getOrPut(serverId) {
+            runCatching {
+                val bytes = cipher?.open(presentationFile(serverId).readBytes(), presentationAad(serverId))
+                bytes?.let { ProtocolJson.decodeFromString<List<ConversationPresentation>>(it.toString(Charsets.UTF_8)) }
+            }.getOrNull().orEmpty()
+        }
+
+    fun loadPresentation(serverId: String, id: String): ConversationPresentation? = synchronized(lock) {
+        loadPresentations(serverId).firstOrNull { it.summary.id == id }
+    }
+
+    fun savePresentation(
+        serverId: String,
+        id: String,
+        update: (ConversationPresentation?) -> ConversationPresentation?,
+    ) = synchronized(lock) {
+        val previous = loadPresentations(serverId)
+        val current = update(previous.firstOrNull { it.summary.id == id }) ?: return@synchronized
+        var keep = (listOf(current.copy(savedAtMs = now())) + previous.filter { it.summary.id != id }).take(maxConversations)
+        var encoded = ProtocolJson.encodeToString(keep)
+        while (encoded.length > MAX_LIST_BYTES && keep.isNotEmpty()) {
+            keep = if (keep.size > 1) keep.dropLast(1) else keep.filter { it.modelOptions != null }.map { it.copy(modelOptions = null) }
+            encoded = ProtocolJson.encodeToString(keep)
+        }
+        presentations[serverId] = keep
+        val c = cipher ?: return@synchronized
+        runCatching {
+            val file = presentationFile(serverId)
+            val sealed = c.seal(encoded.toByteArray(Charsets.UTF_8), presentationAad(serverId))
+            if (sealed != null) write(file, sealed) else file.delete()
+        }
+        Unit
+    }
 
     fun saveList(serverId: String, items: List<SessionSummary>) = synchronized(lock) {
         dropLegacy()
@@ -241,6 +289,7 @@ class SessionCache(
     /** Drops everything kept for one computer (it was replaced by another pairing). */
     fun forget(serverId: String) = synchronized(lock) {
         lists.remove(serverId)
+        presentations.remove(serverId)
         managementMap.remove(serverId)
         val it = conversations.entries.iterator()
         while (it.hasNext()) {
@@ -257,6 +306,7 @@ class SessionCache(
     /** Unpair / revoke / "clear caches": memory, files and the key. */
     fun clear() = synchronized(lock) {
         lists.clear()
+        presentations.clear()
         managementMap.clear()
         conversations.clear()
         totalBytes = 0

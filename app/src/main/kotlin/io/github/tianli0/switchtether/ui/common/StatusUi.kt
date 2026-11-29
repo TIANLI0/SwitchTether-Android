@@ -208,7 +208,7 @@ fun controlColor(level: ControlLevel, dev: DevColors = LocalDevColors.current): 
 
 @Composable
 fun sessionStatusColor(status: String, dev: DevColors = LocalDevColors.current): Color = when (status) {
-    "busy" -> dev.info
+    "busy", "running" -> dev.info
     "waiting" -> dev.warn
     "error" -> dev.danger
     "completed" -> dev.ok

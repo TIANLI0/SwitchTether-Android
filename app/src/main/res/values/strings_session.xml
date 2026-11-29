@@ -238,8 +238,8 @@
     <string name="agent_map_stop_failed">Could not stop it. It may have finished already.</string>
     <string name="agent_map_exit_code">exit %1$d</string>
     <string name="agent_map_observe_only">This session runs on the computer: its agents can be followed here, not stopped.</string>
-    <string name="model_more_versions">More versions (%1$d)</string>
-    <string name="model_fewer_versions">Fewer versions</string>
+    <string name="model_more_versions">More models</string>
+    <string name="model_fewer_versions">Fewer models</string>
     <string name="session_menu">Session</string>
     <string name="menu_tools_hint">Permission mode, context, plan, MCP, export</string>
     <string name="menu_info_hint">Status, project, branch, how it is connected</string>

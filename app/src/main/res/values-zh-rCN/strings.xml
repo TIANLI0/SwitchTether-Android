@@ -554,6 +554,6 @@
     <string name="kbd_slash">斜杠命令</string>
     <string name="kbd_approve">批准（审批卡片获得焦点时）</string>
     <string name="kbd_deny">拒绝（审批卡片获得焦点时）</string>
-    <string name="outgoing_verifying">等待电脑确认</string>
+    <string name="outgoing_verifying">正在确认发送结果…</string>
     <string name="outgoing_journal_failed">无法在手机上保存待发送消息。</string>
 </resources>

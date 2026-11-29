@@ -224,8 +224,8 @@
     <string name="agent_map_stop_failed">无法停止，可能已经结束。</string>
     <string name="agent_map_exit_code">退出码 %1$d</string>
     <string name="agent_map_observe_only">此会话在电脑上运行：这里可以跟进它的 agent，但不能停止。</string>
-    <string name="model_more_versions">更多版本（%1$d）</string>
-    <string name="model_fewer_versions">收起版本</string>
+    <string name="model_more_versions">更多模型</string>
+    <string name="model_fewer_versions">收起模型</string>
     <string name="session_menu">会话</string>
     <string name="menu_tools_hint">权限模式、上下文、计划、MCP、导出</string>
     <string name="menu_info_hint">状态、项目、分支、连接方式</string>

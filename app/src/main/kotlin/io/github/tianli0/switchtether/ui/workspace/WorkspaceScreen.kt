@@ -155,12 +155,10 @@ fun WorkspaceScreen(onOpen: (Route) -> Unit) {
                     Box {
                         BasicComponent(
                             title = stringResource(R.string.term_new),
-                            summary = when {
-                                // Disabled offline: say why instead of a dead row.
-                                !term.online && conn !is io.github.tianli0.switchtether.connection.ConnectionState.Unpaired -> stringResource(R.string.offline_needs_computer)
-                                term.terminals.isEmpty() -> stringResource(R.string.workspace_security)
-                                else -> null
-                            },
+                            summary = if (!term.online && conn !is io.github.tianli0.switchtether.connection.ConnectionState.Unpaired)
+                                stringResource(R.string.offline_needs_computer) else null,
+                            titleMaxLines = 1,
+                            summaryMaxLines = 1,
                             startAction = { RowIcon(AppIcons.Add) },
                             endActions = {
                                 DropdownArrowEndAction(

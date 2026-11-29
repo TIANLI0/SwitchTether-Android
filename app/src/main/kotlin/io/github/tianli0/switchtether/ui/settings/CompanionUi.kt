@@ -174,7 +174,7 @@ private fun CompanionSheet(show: Boolean, onDismiss: () -> Unit) {
             }
         }
     }
-    io.github.tianli0.coui17.patterns.ConfirmDialog(
+    io.github.tianli0.switchtether.ui.common.ConfirmDialog(
         show = confirmUnbind != null,
         title = stringResource(R.string.companion_unbind_title),
         message = stringResource(R.string.companion_unbind_confirm, confirmUnbind?.name.orEmpty()),

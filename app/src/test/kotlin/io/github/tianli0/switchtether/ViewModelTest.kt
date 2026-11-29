@@ -39,6 +39,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -163,6 +165,27 @@ class ViewModelTest {
         val vm = detailVm(repo)
         advanceUntilIdle()
         assertTrue(!vm.state.value.canOfferContinue)
+    }
+
+    @Test
+    fun sendsDirectlyFromTheSameConversationAfterItEnds() = runTest(dispatcher) {
+        val live = summary(control = "full", status = "idle").copy(managed = true, origin = "managed")
+        val repo = FakeSessionRepository().apply {
+            detail = SessionDetail(live, caps(send = "VERIFIED"), emptyList())
+        }
+        val vm = detailVm(repo)
+        advanceUntilIdle()
+        val ended = live.copy(liveness = "ended", status = "completed", control = "history")
+        repo.detail = SessionDetail(ended, caps(send = "PARTIAL", continueSession = "PARTIAL"), emptyList(), resumable = true)
+        repo.changeFlow.emit(SessionChange.Upserted(ended))
+        advanceUntilIdle()
+        assertTrue(vm.state.value.canSend)
+        assertFalse(vm.state.value.canOfferContinue)
+        vm.setDraft("next turn")
+        vm.send()
+        advanceUntilIdle()
+        assertEquals(listOf("next turn"), repo.sent.map { it.second })
+        assertNull(repo.lastCreate)
     }
 
     @Test
@@ -496,12 +519,17 @@ class ViewModelTest {
         assertEquals(OutgoingStatus.FAILED, m.status)
         assertTrue(m.retryAsNew)
 
-        // Still running on the computer: delivered, as before.
+        // A slow resume is checked in the background, and never submitted a second time.
         repo.nextStatus = CommandStatus.Pending(CommandRecord("x", status = "pending"))
         vm.setDraft("again")
         vm.send()
+        runCurrent()
+        assertEquals(OutgoingStatus.VERIFYING, vm.state.value.outgoing.last().status)
+        repo.nextStatus = CommandStatus.Succeeded(CommandRecord("x", status = "succeeded"))
+        advanceTimeBy(3_001)
         advanceUntilIdle()
         assertEquals(OutgoingStatus.DELIVERED, vm.state.value.outgoing.last().status)
+        assertEquals(2, repo.sent.size)
     }
 
     @Test

@@ -2,8 +2,11 @@ package io.github.tianli0.switchtether
 
 import io.github.tianli0.switchtether.connection.ConnectionState
 import io.github.tianli0.switchtether.data.SessionCache
+import io.github.tianli0.switchtether.data.ConversationPresentation
 import io.github.tianli0.switchtether.domain.ManagementRepository
 import io.github.tianli0.switchtether.remote.protocol.EventPage
+import io.github.tianli0.switchtether.remote.protocol.ModelOption
+import io.github.tianli0.switchtether.remote.protocol.ModelOptions
 import io.github.tianli0.switchtether.remote.protocol.SessionDetail
 import io.github.tianli0.switchtether.security.AesGcmBlobCipher
 import io.github.tianli0.switchtether.security.BlobCipher
@@ -77,6 +80,38 @@ class OfflineSnapshotTest {
     private fun tempDir(): File = Files.createTempDirectory("st-snap").toFile()
 
     private fun allBytesUnder(dir: File): String = dir.walkTopDown().filter { it.isFile }.joinToString("\n") { String(it.readBytes(), Charsets.ISO_8859_1) }
+
+    @Test
+    fun conversationModelAndPickerReturnFromEncryptedCacheBeforeLiveDetail() = runTest(dispatcher) {
+        val dir = tempDir()
+        val cipher = TestCipher()
+        val summary = summary(control = "full").copy(model = "cached-opus", effort = "high", managed = true)
+        val models = ModelOptions(models = listOf(ModelOption("cached-opus")))
+        SessionCache(dir, cipher).savePresentation("desktop", summary.id) {
+            ConversationPresentation(summary, 0L, "plan", models)
+        }
+        assertFalse(allBytesUnder(dir).contains("cached-opus"))
+        val coldCache = SessionCache(dir, cipher)
+        assertNull(coldCache.loadPresentation("other", summary.id))
+        val repo = FakeSessionRepository().apply {
+            presentation = coldCache.loadPresentation("desktop", summary.id)
+            detail = SessionDetail(summary.copy(model = "current-opus"), caps(send = "VERIFIED"), emptyList())
+            detailGate = kotlinx.coroutines.CompletableDeferred()
+        }
+        val vm = SessionDetailViewModel(summary.id, FakeConnection(), repo, FakeDrafts())
+        advanceUntilIdle()
+        assertTrue(vm.state.value.detailFromCache)
+        assertEquals("cached-opus", vm.state.value.detail.valueOrNull?.summary?.model)
+        assertEquals("plan", vm.state.value.detail.valueOrNull?.permissionMode)
+        assertEquals(models, vm.state.value.modelOptions)
+        assertFalse(vm.state.value.canSend)
+        assertFalse(vm.state.value.canStop)
+        repo.detailGate?.complete(Unit)
+        advanceUntilIdle()
+        assertFalse(vm.state.value.detailFromCache)
+        assertEquals("current-opus", vm.state.value.detail.valueOrNull?.summary?.model)
+        assertTrue(vm.state.value.canSend)
+    }
 
     // --- cipher ---
 

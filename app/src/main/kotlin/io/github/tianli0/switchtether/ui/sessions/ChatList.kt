@@ -323,7 +323,7 @@ fun OutgoingBubble(
     val pending = m.status == OutgoingStatus.SENDING || m.status == OutgoingStatus.VERIFYING || m.status == OutgoingStatus.WAITING_CONNECTION
     // Deleting an unsent message drops its text for good (no undo): ask first when there is text.
     var confirmDelete by remember(m.commandId) { mutableStateOf(false) }
-    io.github.tianli0.coui17.patterns.ConfirmDialog(
+    io.github.tianli0.switchtether.ui.common.ConfirmDialog(
         show = confirmDelete,
         title = stringResource(R.string.outgoing_delete_title),
         message = stringResource(R.string.outgoing_delete_body),

@@ -93,7 +93,7 @@ import io.github.tianli0.switchtether.remote.protocol.TermCursor
 import io.github.tianli0.switchtether.remote.protocol.TermLine
 import io.github.tianli0.switchtether.remote.terminal.TermKey
 import io.github.tianli0.switchtether.remote.terminal.TermPalette
-import io.github.tianli0.coui17.patterns.ConfirmDialog
+import io.github.tianli0.switchtether.ui.common.ConfirmDialog
 import io.github.tianli0.coui17.patterns.GroupCard
 import io.github.tianli0.coui17.patterns.LocalBottomBarSpace
 import io.github.tianli0.coui17.patterns.ToolbarIcon
@@ -264,7 +264,7 @@ fun TerminalPane(state: TerminalUiState, vm: TerminalViewModel, controller: Term
             state.link == TermLink.NEEDS_STEP_UP -> Box(Modifier.padding(top = 8.dp)) {
                 GroupCard {
                     Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(stringResource(R.string.term_needs_stepup), style = COUITheme.textStyles.body1, color = COUITheme.colorScheme.onSurface)
+                        Text(stringResource(R.string.term_needs_stepup), style = COUITheme.textStyles.body1, color = COUITheme.colorScheme.onSurface, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         SmallButton(stringResource(R.string.term_confirm), { vm.connect() }, tone = ActionTone.Primary, modifier = Modifier.padding(top = 12.dp))
                     }
                 }
@@ -273,7 +273,6 @@ fun TerminalPane(state: TerminalUiState, vm: TerminalViewModel, controller: Term
                 GroupCard {
                     EmptyState(
                         title = stringResource(R.string.term_empty),
-                        subtitle = stringResource(R.string.workspace_security),
                         actionText = stringResource(R.string.term_new),
                         onActionClick = { controller.showShells = true },
                         modifier = Modifier.padding(vertical = 24.dp),

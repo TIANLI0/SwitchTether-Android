@@ -77,6 +77,9 @@ interface SessionRepository {
      */
     fun peekList(): io.github.tianli0.switchtether.data.ListSnapshot? = null
 
+    suspend fun cachedPresentation(id: String): io.github.tianli0.switchtether.data.ConversationPresentation? = null
+    suspend fun rememberPresentation(detail: SessionDetail, options: io.github.tianli0.switchtether.remote.protocol.ModelOptions? = null) = Unit
+
     /** Offline snapshot: newest events of a conversation as last seen in this process, null if none. */
     suspend fun cachedEvents(id: String): io.github.tianli0.switchtether.data.EventsSnapshot? = null
 
@@ -348,6 +351,27 @@ class RemoteSessionRepository(
     override fun peekList(): io.github.tianli0.switchtether.data.ListSnapshot? {
         val sid = listServerId ?: return null
         return cache?.peekList(sid)
+    }
+
+    override suspend fun cachedPresentation(id: String): io.github.tianli0.switchtether.data.ConversationPresentation? {
+        val c = cache ?: return null
+        val sid = serverId() ?: return null
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { c.loadPresentation(sid, id) }
+    }
+
+    override suspend fun rememberPresentation(detail: SessionDetail, options: io.github.tianli0.switchtether.remote.protocol.ModelOptions?) {
+        val c = cache ?: return
+        val sid = serverId() ?: return
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            c.savePresentation(sid, detail.summary.id) { previous ->
+                io.github.tianli0.switchtether.data.ConversationPresentation(
+                    detail.summary,
+                    savedAtMs = 0L,
+                    permissionMode = detail.permissionMode,
+                    modelOptions = options ?: previous?.modelOptions,
+                )
+            }
+        }
     }
 
     override suspend fun cachedEvents(id: String): io.github.tianli0.switchtether.data.EventsSnapshot? {

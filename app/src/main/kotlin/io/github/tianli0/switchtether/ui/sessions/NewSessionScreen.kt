@@ -81,7 +81,7 @@ import io.github.tianli0.switchtether.remote.protocol.SessionSummary
 import io.github.tianli0.switchtether.ui.appContainer
 import io.github.tianli0.switchtether.ui.common.CommandPromptDialog
 import io.github.tianli0.switchtether.ui.common.CommandTracker
-import io.github.tianli0.coui17.patterns.ConfirmDialog
+import io.github.tianli0.switchtether.ui.common.ConfirmDialog
 import io.github.tianli0.switchtether.ui.common.ConnectionBanner
 import io.github.tianli0.switchtether.ui.common.Loadable
 import io.github.tianli0.coui17.patterns.TextInput

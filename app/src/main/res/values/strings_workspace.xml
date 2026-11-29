@@ -12,7 +12,7 @@
     <string name="term_cols_fixed">Width: %1$d columns, scroll sideways</string>
     <string name="term_kill_confirm">End this terminal and its running programs on the computer?</string>
     <string name="term_no_stepup">Terminals need biometric confirmation, but this phone was paired without a secure lock screen. Set a screen lock and pair again.</string>
-    <string name="term_needs_stepup">Confirm it is you to use the terminal.</string>
+    <string name="term_needs_stepup">Verify to use terminal</string>
     <string name="term_confirm">Confirm</string>
     <string name="term_empty">No terminal open</string>
     <string name="term_exited">Process exited (code %1$s)</string>

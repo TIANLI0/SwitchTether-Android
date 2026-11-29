@@ -233,7 +233,7 @@ fun PortForwardScreen(onBack: () -> Unit) {
     }
 
     notice?.let { text ->
-        io.github.tianli0.coui17.patterns.ConfirmDialog(
+        io.github.tianli0.switchtether.ui.common.ConfirmDialog(
             show = true,
             title = stringResource(R.string.forward_title),
             message = text,

@@ -130,7 +130,7 @@ fun sessionStatusLabel(session: SessionSummary, activeFallback: Int? = null): St
 
 @Composable
 fun statusLabel(status: String): String = when (status) {
-    "busy" -> stringResource(R.string.status_busy)
+    "busy", "running" -> stringResource(R.string.status_busy)
     "idle" -> stringResource(R.string.status_idle)
     "waiting" -> stringResource(R.string.status_waiting)
     "completed" -> stringResource(R.string.status_completed)
