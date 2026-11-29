@@ -151,7 +151,7 @@ class AgentEventLog private constructor(
         val questionRequestIds = HashSet<String>()
         val planIds = HashSet<String>()
         var hasPlan = false
-        val nonSubagentChildParents = HashSet<String>()
+        val nonDedicatedChildParents = HashSet<String>()
         for (e in events) {
             when (e.kind) {
                 EventKinds.SUBAGENT -> {
@@ -165,14 +165,16 @@ class AgentEventLog private constructor(
                     planIds += e.id
                 }
             }
-            if (e.kind != EventKinds.SUBAGENT && e.kind != EventKinds.TOOL_RESULT) {
-                e.parentId?.let { (byId[it] ?: callsByCallId[it])?.id }?.let(nonSubagentChildParents::add)
+            // Dedicated cards (`subagent`, `file_change`, `question`, `plan`) and `tool_result`
+            // supersede their wrapper `tool_call` even when linked via `parentId` (e.g. `agy`).
+            if (e.kind !in DEDICATED_CARD_KINDS) {
+                e.parentId?.let { (byId[it] ?: callsByCallId[it])?.id }?.let(nonDedicatedChildParents::add)
             }
         }
         val superseded = HashSet<String>()
         for (e in events) {
             if (e.kind != EventKinds.TOOL_CALL) continue
-            if (e.id in nonSubagentChildParents) continue
+            if (e.id in nonDedicatedChildParents) continue
             if (e.id in subagentToolIds) {
                 superseded += e.id
                 continue
@@ -228,6 +230,13 @@ class AgentEventLog private constructor(
     companion object {
         private val ORDER = compareBy<AgentEvent>({ it.seq }, { it.id })
         private val PLAN_CATEGORIES = setOf("plan", "todo")
+        private val DEDICATED_CARD_KINDS = setOf(
+            EventKinds.SUBAGENT,
+            EventKinds.TOOL_RESULT,
+            EventKinds.FILE_CHANGE,
+            EventKinds.QUESTION,
+            EventKinds.PLAN,
+        )
         val EMPTY = AgentEventLog(emptyMap(), emptyList())
 
         fun of(events: Collection<AgentEvent>): AgentEventLog = EMPTY.upsert(events)

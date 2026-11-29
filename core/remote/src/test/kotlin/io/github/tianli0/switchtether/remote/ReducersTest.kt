@@ -158,6 +158,17 @@ class AgentEventLogTest {
             ),
         ).renderItems()
         assertEquals(listOf("fc_edit", "tc_fail", "fc_fail", "q1", "plan"), items.map { it.key })
+
+        // Completed edit with file_change linked via parentId (agy) -> only file_change at depth 0.
+        val agyItems = AgentEventLog.of(
+            listOf(
+                e("tc:ce9", 1, "tool_call", """{"callId":"ce9","name":"edit_file","category":"edit","status":"completed"}"""),
+                e("res:ce9", 2, "tool_result", """{"callId":"ce9","isError":false,"text":"ok"}""", parent = "tc:ce9"),
+                e("fc:ce9:0", 3, "file_change", """{"callId":"ce9","path":"a.kt","change":"modify","diff":"+x"}""", parent = "tc:ce9"),
+            ),
+        ).renderItems()
+        assertEquals(listOf("fc:ce9:0"), agyItems.map { it.key })
+        assertEquals(0, agyItems[0].depth)
     }
 
     @Test
