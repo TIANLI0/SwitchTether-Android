@@ -1216,7 +1216,11 @@ private fun Composer(
     val draft = draftFlow?.collectAsStateWithLifecycle()?.value ?: state.draft
     val s = state.detail.valueOrNull?.summary
     Column(
-        Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 8.dp),
+        Modifier
+            .fillMaxWidth()
+            .widthIn(max = 600.dp)
+            .navigationBarsPadding()
+            .padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 8.dp),
     ) {
         // Full control (managed, or the user's own process attached via the wrapper) keeps the normal
         // composer; only observe/history sessions get the read-only bar.
