@@ -50,6 +50,14 @@ class AppContainer(private val context: Context) {
     val pairingStore: PairingStore = stores
     val settingsStore: SettingsStore = stores
     val draftStore: DraftStore = stores
+    val outgoingJournal = io.github.tianli0.switchtether.data.OutgoingJournal(
+        java.io.File(context.noBackupFilesDir, "outgoing"),
+        io.github.tianli0.switchtether.security.KeystoreBlobCipher("switchtether_outgoing"),
+    ) {
+        pairingStore.current()?.let {
+            io.github.tianli0.switchtether.data.OutgoingJournal.Pairing(it.serverId, it.deviceId)
+        }
+    }
 
     /** Shared base client: pools/dispatcher reused by every pinned client built from it. */
     private val baseClient = OkHttpClient()
@@ -105,6 +113,7 @@ class AppContainer(private val context: Context) {
             keys.delete(previous.stepUpAlias)
             // Its offline snapshot never shows under the new computer.
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { sessionCache.forget(previous.serverId) }
+            outgoingJournal.forget(previous.serverId)
         },
     )
 
@@ -376,6 +385,7 @@ class AppContainer(private val context: Context) {
     /** What this process keeps for a computer that is gone (also after the `:link` process saw the revocation). */
     private suspend fun wipeUiData() {
         draftStore.clearAll()
+        outgoingJournal.clear()
         money.clear()
         fileStore.onServerForgotten() // temporary copies of that computer's files; user downloads stay
         clearCaches()

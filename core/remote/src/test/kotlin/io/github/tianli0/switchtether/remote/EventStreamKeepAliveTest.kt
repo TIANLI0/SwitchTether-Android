@@ -4,6 +4,7 @@ import io.github.tianli0.switchtether.remote.api.Endpoint
 import io.github.tianli0.switchtether.remote.api.RemoteApi
 import io.github.tianli0.switchtether.remote.events.EventStreamClient
 import io.github.tianli0.switchtether.remote.events.StreamCursor
+import io.github.tianli0.switchtether.remote.events.StreamFrame
 import io.github.tianli0.switchtether.remote.events.StreamSignal
 import io.github.tianli0.switchtether.remote.tls.ClientIdentity
 import io.github.tianli0.switchtether.remote.tls.Fingerprints
@@ -11,7 +12,10 @@ import io.github.tianli0.switchtether.remote.tls.TlsClientFactory
 import java.security.PrivateKey
 import java.security.cert.X509Certificate
 import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.buffer
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -23,6 +27,7 @@ import okhttp3.WebSocketListener
 import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Before
@@ -84,6 +89,43 @@ class EventStreamKeepAliveTest {
                 }
                 .first() as StreamSignal.Failure
         }
+    }
+
+    @Test
+    fun aFullBufferClosesTheSocketAndOnlyDeliversTheContiguousPrefix() = runBlocking {
+        val closed = CompletableDeferred<Unit>()
+        val socket = CompletableDeferred<WebSocket>()
+        server.enqueue(MockResponse.Builder().webSocketUpgrade(object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: okhttp3.Response) {
+                socket.complete(webSocket)
+            }
+
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                webSocket.close(1000, null)
+                closed.complete(Unit)
+            }
+
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: okhttp3.Response?) {
+                closed.complete(Unit)
+            }
+        }).build())
+        val received = mutableListOf<Long>()
+        withTimeout(5_000) {
+            EventStreamClient(api()).connect(StreamCursor.INITIAL).buffer(4).collect { signal ->
+                when (signal) {
+                    StreamSignal.Opened -> {
+                        val serverSocket = socket.await()
+                        for (seq in 1..100) {
+                            serverSocket.send("""{"type":"event","seq":$seq,"epoch":"e","ts":"","topic":"test","data":{}}""")
+                        }
+                        closed.await()
+                    }
+                    is StreamSignal.Frame -> received += (signal.frame as StreamFrame.Event).seq
+                    else -> Unit
+                }
+            }
+        }
+        assertEquals(listOf(1L, 2L, 3L, 4L), received)
     }
 
     @Test

@@ -200,7 +200,16 @@ class SheetGalleryScreenshotTest {
         )
         var download: ReleaseInfo? = null
         page(ThemeMode.LIGHT) {
-            UpdateSheet(true, UpdateState.Available(release), { download = it }, {}, {}, {})
+            UpdateSheet(
+                show = true,
+                state = UpdateState.Available(release),
+                onDownload = { download = it },
+                onCancelDownload = {},
+                onInstall = {},
+                onRetry = {},
+                onGrant = {},
+                onDismiss = {},
+            )
         }
         rule.onNodeWithText("更新说明第 1 项。").assertIsDisplayed()
         rule.onNodeWithText("版本元数据").assertDoesNotExist()

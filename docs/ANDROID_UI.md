@@ -657,14 +657,17 @@ Updates only (no OPPO SDK).
   data must spell out arc flags (`VectorPathDataTest`: SystemUI's parser rejects `0 01-.1`).
 
 ### 13.9 Session chat: optimistic send, follow the latest message
-- **Send** inserts the user's bubble immediately ("发送中…", dimmed), clears the composer and jumps
-  to the bottom. After the POST: "已送达" + a "正在回复…" row until the agent's first output. The
+- **Send** records pending text with its command ID in the phone's Keystore-encrypted outbox
+  before clearing the composer, then inserts the user's bubble ("发送中…", dimmed) and jumps to the bottom. After the POST: "已送达" + a "正在回复…" row until the agent's first output. The
   desktop's `user_message` replaces the bubble in place: exact match on `data.clientId ==
   commandId`, else (older desktops) same normalized text from the phone, newer than the send.
 - Failures: "发送失败 · <reason>" with **重试** (same commandId, so it runs at most once) and **删除**.
   An unknown outcome is first checked with `GET /v1/commands/{id}` (read-only); no automatic resend.
   Offline (session usable when last seen): "等待连接", sent with the same commandId on reconnect, or
-  "会话已结束，未发送".
+  "会话已结束，未发送". Reopening a session after process death restores unconfirmed text and
+  queries its command record before offering a manual retry. The outbox belongs to the original
+  pairing and conversation and is cleared on unpair or revocation. Attachment payloads remain
+  in memory.
 - **Stick to bottom**: at the end of the list, new rows and growing rows keep it pinned (one scroll
   per frame, no animation per delta). Scrolling up stops following; a pill "N 条新消息 ↓" / "回到最新"
   jumps back. Opening a session lands at the bottom; older pages keep the position.
@@ -1543,9 +1546,10 @@ The second mode replaces the list with `GET /v1/sessions/search` results (PROTOC
 `ContentSearch` debounces 400 ms, cancels the request of an older query, follows the agent filter,
 and maps 404 to "computer too old". Each result is a row with the session title (else the agent),
 "agent · project folder · relative time · N matches", and up to three lines of the snippet with
-every match of the query in bold accent (`highlightMatches`, case-insensitive); tapping opens the
-session. Notes for "searching…", no match, partial scan ("older sessions were not searched") and
-errors. Leaving the search (cancel) returns to the list.
+every match of the query in bold accent (`highlightMatches`, case-insensitive). Tapping a result
+opens the session. Notes cover searching, empty and partial results, and errors. The Sessions
+search filters expand and collapse together under the animated search field. Cancelling restores
+the browse position.
 
 ### 28.3 Evidence and limits
 
@@ -2176,16 +2180,10 @@ dial after another on first show and glide to new values.
 **Long-press for the details, in COUI17's popup menu.** Tap opens the Usage page. Holding a dial (a
 haptic tick) thickens the arc under the finger (on the lower half, left or right picks the week or Fable) outward with a slight spring overshoot, fades the
 other one, and the middle cross-fades from the mark to that arc's percentage. The details open in
-the same component as the composer's permission modes — COUI17 `WindowListPopup` + `ListPopupColumn`
-+ `DropdownImpl`, so the blur, shadow, corner and open / close motion are COUI's own — placed above
-the dial (12dp, COUI's gap) so the finger does not cover it, below only when there is no room. One
-row per arc in dial order (upper, lower left, lower right), on COUI's popup row metrics: the dial in miniature
-with that arc coloured, the window's name over "3 小时后重置 · 今天 05:57", and the percentage left
-large and right-aligned at the end; COUI clamps a popup list to its max width, so like the permission
-menu it asks for a 312dp minimum. `DropdownImpl` rows were tried first and
-dropped: they always reserve the check's space and cap the hint at 40dp, which left the right side
-empty. There is no check either — the row of the arc under the finger is lit, and the light follows
-the finger (another tick per switch). The menu shows only while the finger is down: lifting it
-closes the menu and the arc settles back. While held the list does not scroll. Screen readers get one description
+COUI17's popup surface above the dial (12dp gap), moving below when there is no room. The popup has
+one read-only row per arc in dial order (upper, lower left, lower right). Each row shows a miniature
+dial, the window name, its reset time and the remaining percentage. All rows use the same presentation
+as the finger moves across arcs. The menu uses a 312dp minimum and closes when the finger lifts.
+While held, the list stays in place. Screen readers get one description
 per dial with both windows. Screenshots: `HomeQuotaDialTest` (build/outputs/screenshots/home-quota-*.png:
 at rest, held top / bottom, dark, and the menu rows without the blur, which Robolectric cannot draw).

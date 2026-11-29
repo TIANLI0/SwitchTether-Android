@@ -8,7 +8,7 @@ import io.github.tianli0.switchtether.remote.session.RenderItem
 /**
  * A message the user sent from this phone that the desktop has not echoed back yet (optimistic UI).
  * [commandId] is the idempotency key of `POST …/messages`; a retry reuses it, so the desktop runs
- * the message at most once. Kept in memory only (never written to disk).
+ * the message at most once. Unconfirmed text sends are kept in the encrypted outbox.
  */
 data class OutgoingMessage(
     val commandId: String,
@@ -32,6 +32,7 @@ data class OutgoingMessage(
      * (status `unknown`, §5; may or may not have arrived) is refused with 409 for good.
      */
     val retryAsNew: Boolean = false,
+    val restored: Boolean = false,
 )
 
 const val MAX_ATTACHMENTS = 10
@@ -65,6 +66,9 @@ enum class OutgoingStatus {
     /** POST in flight ("发送中"). */
     SENDING,
 
+    /** Checking a previously submitted command before offering a retry. */
+    VERIFYING,
+
     /** Accepted by the desktop, waiting for the agent's `user_message` echo ("已送达"). */
     DELIVERED,
 
@@ -97,7 +101,7 @@ fun reconcileOutgoing(outgoing: List<OutgoingMessage>, log: AgentEventLog): List
     /** Normalized text → seq of the newest event the fallback consumed for it. */
     val consumed = HashMap<String, Long>()
     for (m in outgoing) if (byClientId[m.commandId] != null) echoed += m.commandId
-    val candidates = outgoing.filter { it.commandId !in echoed && it.status != OutgoingStatus.WAITING_CONNECTION }
+    val candidates = outgoing.filter { it.commandId !in echoed && !it.restored && it.status != OutgoingStatus.WAITING_CONNECTION }
     for (m in candidates.filter { it.status != OutgoingStatus.FAILED } + candidates.filter { it.status == OutgoingStatus.FAILED }) {
         val norm = normalizeMessage(m.text)
         val fallback = users.firstOrNull { e ->
@@ -121,7 +125,7 @@ fun reconcileOutgoing(outgoing: List<OutgoingMessage>, log: AgentEventLog): List
  * output after it while the session is working on it.
  */
 fun showTypingRow(items: List<RenderItem>, outgoing: List<OutgoingMessage>, sessionBusy: Boolean): Boolean {
-    if (outgoing.any { it.status == OutgoingStatus.SENDING || it.status == OutgoingStatus.WAITING_CONNECTION || it.status == OutgoingStatus.FAILED }) return false
+    if (outgoing.any { it.status == OutgoingStatus.SENDING || it.status == OutgoingStatus.VERIFYING || it.status == OutgoingStatus.WAITING_CONNECTION || it.status == OutgoingStatus.FAILED }) return false
     if (outgoing.any { it.status == OutgoingStatus.DELIVERED }) return true
     if (!sessionBusy || items.none { it.event.kind == EventKinds.USER_MESSAGE }) return false
     return !agentRepliedAfterLastUser(items)

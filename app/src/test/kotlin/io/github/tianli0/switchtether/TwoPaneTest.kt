@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -110,9 +111,9 @@ class TwoPaneTest {
     )
 
     @Composable
-    private fun list() = SessionsContent(
+    private fun list(searchRequested: Boolean = false) = SessionsContent(
         SessionsState(items = Loadable.Ready(sessions), connection = ONLINE, knownAgents = listOf("claude_code", "codex"), knownProjects = listOf("app", "docs")),
-        onScope = {}, onAgent = {}, onProject = {}, onQuery = {}, onReload = {}, onLoadMore = {}, onRetryConnection = {}, onOpen = {},
+        onScope = {}, onAgent = {}, onProject = {}, onQuery = {}, onReload = {}, onLoadMore = {}, onRetryConnection = {}, onOpen = {}, searchRequested = searchRequested,
     )
 
     private fun panes(mode: ThemeMode, selected: String?, detail: @Composable () -> Unit) {
@@ -124,6 +125,28 @@ class TwoPaneTest {
                     }
                 }
             }
+        }
+    }
+
+    @Test
+    fun searchControlsGrowBetweenFrames() {
+        val requested = mutableStateOf(false)
+        rule.setContent { SwitchTetherTheme { list(searchRequested = requested.value) } }
+        rule.waitForIdle()
+        val tab = rule.onNodeWithTag("project-filter")
+        val before = tab.fetchSemanticsNode().boundsInRoot.top
+        rule.mainClock.autoAdvance = false
+        try {
+            rule.runOnIdle { requested.value = true }
+            val positions = List(30) {
+                rule.mainClock.advanceTimeByFrame()
+                tab.fetchSemanticsNode().boundsInRoot.top
+            }
+            val after = positions.last()
+            assertTrue("initial=$before, positions=$positions", positions.any { it > before && it < after })
+            rule.onNodeWithTag("search-mode").assertIsDisplayed()
+        } finally {
+            rule.mainClock.autoAdvance = true
         }
     }
 

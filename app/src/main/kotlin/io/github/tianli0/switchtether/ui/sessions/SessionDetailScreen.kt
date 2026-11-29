@@ -164,7 +164,7 @@ fun SessionDetailScreen(
     onOpenRoute: (io.github.tianli0.switchtether.ui.nav.Route) -> Unit = {},
 ) {
     val container = appContainer()
-    val vm = containerViewModel(key = "session:$sessionId") { SessionDetailViewModel(sessionId, it.connection, it.sessions, it.draftStore, it::noteLocalAction, liveDispatcher = kotlinx.coroutines.Dispatchers.Default, stepUp = { scope -> it.stepUpGate.ensure(scope).isSuccess }, transfers = it.transfers) }
+    val vm = containerViewModel(key = "session:$sessionId") { SessionDetailViewModel(sessionId, it.connection, it.sessions, it.draftStore, it::noteLocalAction, liveDispatcher = kotlinx.coroutines.Dispatchers.Default, stepUp = { scope -> it.stepUpGate.ensure(scope).isSuccess }, transfers = it.transfers, openJournal = it.outgoingJournal::bind) }
     val state by vm.state.collectAsStateWithLifecycle()
     // "Share to SwitchTether": a share sent to this session fills the input box (never sends).
     io.github.tianli0.switchtether.share.ShareIntoComposer(sessionId, vm, state)
@@ -395,6 +395,7 @@ fun SessionDetailScreen(
         ToolNotice.Withdrawn -> stringResource(R.string.tools_withdrawn)
         ToolNotice.WithdrawTooLate -> stringResource(R.string.tools_withdraw_too_late)
         ToolNotice.Backgrounded -> stringResource(R.string.tools_backgrounded)
+        ToolNotice.JournalFailed -> stringResource(R.string.outgoing_journal_failed)
         ToolNotice.NotBackgrounded -> stringResource(R.string.tools_not_backgrounded)
         is ToolNotice.Rewound -> pluralStringResource(R.plurals.rewind_done, n.files, n.files)
         is ToolNotice.Failed -> n.message

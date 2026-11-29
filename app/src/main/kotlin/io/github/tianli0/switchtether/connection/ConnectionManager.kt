@@ -27,7 +27,6 @@ import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
-import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -109,10 +108,10 @@ class ConnectionManager(
     private val _state = MutableStateFlow<ConnectionState>(ConnectionState.Unpaired)
     override val state: StateFlow<ConnectionState> = _state.asStateFlow()
 
-    private val _events = MutableSharedFlow<StreamFrame.Event>(extraBufferCapacity = 256, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    private val _events = MutableSharedFlow<StreamFrame.Event>(extraBufferCapacity = 256)
     override val events: SharedFlow<StreamFrame.Event> = _events.asSharedFlow()
 
-    private val _resyncs = MutableSharedFlow<String>(extraBufferCapacity = 8, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    private val _resyncs = MutableSharedFlow<String>(extraBufferCapacity = 8)
     override val resyncs: SharedFlow<String> = _resyncs.asSharedFlow()
 
     private val wake = Channel<Unit>(Channel.CONFLATED)
@@ -389,12 +388,13 @@ class ConnectionManager(
 
         // Epoch bookkeeping: a new epoch (desktop restart) or first connect → refetch everything.
         val serverEpoch = status?.epoch?.takeIf { it.isNotEmpty() } ?: hello.epoch
+        val epochChanged = cursor.epoch != null && cursor.epoch != serverEpoch
         if (cursor.epoch != serverEpoch) {
             cursor = StreamCursor(serverEpoch, status?.headSeq ?: 0)
         }
         api = remote
         _state.value = ConnectionState.Online(desktop, endpoint, status)
-        _resyncs.tryEmit("connected")
+        _resyncs.emit(if (epochChanged) "epoch_changed" else "connected")
 
         // Event stream; returns when the socket ends.
         var opened = false
@@ -406,18 +406,18 @@ class ConnectionManager(
                 StreamSignal.Opened -> opened = true
                 is StreamSignal.Frame -> {
                     val (next, decision) = EventStreamReducer.reduce(cursor, signal.frame)
-                    cursor = next
                     when (decision) {
                         is StreamDecision.Apply -> {
                             val ev = decision.event
                             if (ev.topic == "device.revoked" && (ev.data as? JsonObject)?.str("deviceId") == desktop.deviceId) {
                                 authFailure.compareAndSet(null, ApiException(403, ApiErrorBody(ErrorCodes.DEVICE_REVOKED, "revoked on the desktop"), null))
                             }
-                            _events.tryEmit(ev)
+                            _events.emit(ev)
                         }
-                        is StreamDecision.Resync -> _resyncs.tryEmit(decision.reason)
+                        is StreamDecision.Resync -> _resyncs.emit(decision.reason)
                         else -> Unit
                     }
+                    cursor = next
                 }
                 is StreamSignal.Closed -> when (signal.code) {
                     CloseCodes.UNPAIRED -> authFailure.compareAndSet(null, ApiException(401, ApiErrorBody(ErrorCodes.UNPAIRED, signal.reason), null))

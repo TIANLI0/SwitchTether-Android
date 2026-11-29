@@ -107,7 +107,10 @@ fun SwitchTetherRoot() {
         val pending by container.pendingVerification.collectAsStateWithLifecycle()
         when {
             desktop === LOADING_SENTINEL -> Unit // first DataStore read (a few ms): draw background only
-            desktop == null || pending != null -> OnboardingScreen(revokedReason = (conn as? ConnectionState.Revoked)?.let { it.reason to it.desktopName })
+            desktop == null || pending != null -> {
+                androidx.activity.compose.ReportDrawn()
+                OnboardingScreen(revokedReason = (conn as? ConnectionState.Revoked)?.let { it.reason to it.desktopName })
+            }
             else -> MainShell()
         }
         // "Share to SwitchTether": the pair-first explanation and keeping a waiting share readable.

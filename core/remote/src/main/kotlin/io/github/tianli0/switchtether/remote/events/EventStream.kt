@@ -137,14 +137,19 @@ class EventStreamClient(
      */
     fun connect(cursor: StreamCursor, checks: ReceiveChannel<Unit>? = null): Flow<StreamSignal> = callbackFlow {
         val lastRx = java.util.concurrent.atomic.AtomicLong(nowMs())
+        // Stop at the first undeliverable frame. Drain what is already queued, then reconnect
+        // from the consumer's last cursor so the server can replay the rest or request a resync.
+        fun offer(signal: StreamSignal) {
+            if (trySend(signal).isFailure) channel.close()
+        }
         val ws = api.openEvents(cursor.lastSeq, cursor.epoch, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
-                trySend(StreamSignal.Opened)
+                offer(StreamSignal.Opened)
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
                 lastRx.set(nowMs())
-                trySend(StreamSignal.Frame(StreamFrame.parse(text)))
+                offer(StreamSignal.Frame(StreamFrame.parse(text)))
             }
 
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {

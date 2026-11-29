@@ -38,7 +38,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -98,8 +97,8 @@ import kotlinx.coroutines.launch
  *
  * Tap a dial to open the Usage page. Long-press it to read it: the arc under the finger swells
  * and the other one fades, the middle shows that arc's percentage, and a bubble above the finger
- * lists both windows (upper arc on top, lower arc below, the held one emphasised) with when each
- * resets; slide up or down to switch arcs, lift to dismiss.
+ * lists each window and its reset time in dial order. Slide to change the arc shown on the dial,
+ * or lift to dismiss the details.
  */
 @Composable
 fun QuotaGlance(quotas: List<QuotaView>, onOpen: () -> Unit) {
@@ -293,7 +292,7 @@ private fun QuotaDialCell(q: QuotaView, index: Int, onOpen: () -> Unit) {
                         val first = arcAt(down.position, size.width) ?: return@awaitEachGesture
                         held = first
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        // Held: follow the finger between the arcs (the menu follows), keep the list still.
+                        // Update the dial as the finger moves and keep the list still.
                         while (true) {
                             val event = awaitPointerEvent()
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
@@ -326,7 +325,7 @@ private fun QuotaDialCell(q: QuotaView, index: Int, onOpen: () -> Unit) {
         ) {
             QuotaDial(tiers, focus, index)
             DialCenter(q.tool, tiers, focus)
-            QuotaDialMenu(tiers = tiers, focus = held, onDismiss = { held = null })
+            QuotaDialMenu(tiers = tiers, show = held != null, onDismiss = { held = null })
         }
     }
 }
@@ -441,19 +440,16 @@ private fun DialCenter(tool: String, tiers: DialTiers, held: DialArc?) {
  * finger does not cover it, and shows only while the finger is down: lifting it closes the menu.
  */
 @Composable
-private fun QuotaDialMenu(tiers: DialTiers, focus: DialArc?, onDismiss: () -> Unit) {
-    // Kept while the menu closes, so its highlight does not jump during the exit animation.
-    var shown by remember { mutableStateOf(DialArc.Top) }
-    if (focus != null) shown = focus
+private fun QuotaDialMenu(tiers: DialTiers, show: Boolean, onDismiss: () -> Unit) {
     WindowListPopup(
-        show = focus != null,
+        show = show,
         popupPositionProvider = AboveAnchorProvider,
         onDismissRequest = onDismiss,
     ) {
         // COUI clamps a popup list to its max width unless the parent asks for more (as the
         // permission menu does): the name, the reset time and the percentage need about 312dp.
         Box(Modifier.widthIn(min = QuotaMenuWidth), propagateMinConstraints = true) {
-            ListPopupColumn { QuotaMenuRows(tiers, shown) }
+            ListPopupColumn { QuotaMenuRows(tiers) }
         }
     }
 }
@@ -462,28 +458,25 @@ private fun QuotaDialMenu(tiers: DialTiers, focus: DialArc?, onDismiss: () -> Un
  * The menu's rows, on COUI's popup row metrics (20dp sides, 8dp + 8dp vertical padding, 15sp title,
  * 12sp description, a 24dp icon with 12dp after it): the dial in miniature with this arc coloured,
  * the window's name over "3 小时后重置 · 今天 05:57", and the percentage left large at the end, so
- * the menu is as wide as its content. Rows follow the dial: upper, lower left, lower right. No check: the row of the arc under the finger is lit instead,
- * and the light follows the finger. Also rendered on their own by the screenshot test.
+ * the menu is as wide as its content. All rows use the same presentation in dial order:
+ * upper, lower left, lower right.
  */
 @Composable
-internal fun QuotaMenuRows(tiers: DialTiers, focus: DialArc) {
+internal fun QuotaMenuRows(tiers: DialTiers) {
     Column(Modifier.width(IntrinsicSize.Max).padding(vertical = 4.dp)) {
         tiers.arcs.forEach { arc ->
-            tiers.of(arc)?.let { QuotaMenuRow(it, arc, tiers.split, arc == focus) }
+            tiers.of(arc)?.let { QuotaMenuRow(it, arc, tiers.split) }
         }
     }
 }
 
 @Composable
-private fun QuotaMenuRow(t: QuotaTier, arc: DialArc, split: Boolean, focused: Boolean) {
+private fun QuotaMenuRow(t: QuotaTier, arc: DialArc, split: Boolean) {
     val left = t.leftPercent()
     val color = leftColor(left)
-    val lit by animateFloatAsState(if (focused) 1f else 0f, tween(160), label = "quota-menu-row")
-    val light = COUITheme.colorScheme.onSurface.copy(alpha = if (LocalDevColors.current.isDark) 0.10f else 0.05f)
     Row(
         Modifier
             .fillMaxWidth()
-            .drawBehind { drawRect(light.copy(alpha = light.alpha * lit)) }
             .heightIn(min = 56.dp)
             .padding(horizontal = 20.dp, vertical = 8.dp)
             .testTag("home-quota-menu-${arc.name.lowercase()}"),

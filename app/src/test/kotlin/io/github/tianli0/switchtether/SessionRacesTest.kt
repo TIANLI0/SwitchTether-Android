@@ -70,6 +70,23 @@ class SessionRacesTest {
     }
 
     @Test
+    fun replayedUpdatesWinOverAnOlderCatchUpPage() = runTest(dispatcher) {
+        val repo = sendable().apply {
+            events = listOf(event("a", 1, "assistant_message", """{"text":"Before"}"""))
+        }
+        val vm = detailVm(repo)
+        advanceUntilIdle()
+        val gate = CompletableDeferred<Unit>()
+        repo.eventsGate = gate
+        repo.refetchFlow.emit("connected")
+        advanceUntilIdle()
+        repo.changeFlow.emit(SessionChange.Event(event("a", 1, "assistant_message", """{"text":"After"}""")))
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertTrue(vm.state.value.log["a"]!!.data.toString().contains("After"))
+    }
+
+    @Test
     fun anOlderPageFetchedForAReplacedLogIsDiscarded() = runTest(dispatcher) {
         val repo = FakeSessionRepository().apply {
             detail = SessionDetail(summary(), caps(), emptyList())

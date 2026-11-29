@@ -2,6 +2,7 @@ package io.github.tianli0.switchtether.ui.sessions
 
 import io.github.suqi8.coui.kmp.basic.preciseClickAnchor
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import io.github.tianli0.coui17.patterns.LinkButton
 import androidx.compose.foundation.layout.PaddingValues
@@ -9,7 +10,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -40,7 +48,7 @@ import io.github.tianli0.switchtether.R
 import io.github.tianli0.switchtether.ui.appContainer
 import io.github.tianli0.switchtether.ui.common.ConnectionBanner
 import io.github.tianli0.switchtether.ui.common.Formatters
-import io.github.tianli0.coui17.patterns.GroupCard
+import io.github.tianli0.coui17.patterns.LazyGroupRow
 import io.github.tianli0.switchtether.ui.common.Loadable
 import io.github.tianli0.switchtether.ui.common.LoadableContent
 import io.github.suqi8.coui.kmp.blur.LocalBackdrop
@@ -117,27 +125,24 @@ fun SessionsContent(
     val agentTabs = agents?.map { ChipTabData(if (it == null) stringResource(R.string.sessions_all_agents) else Formatters.agentLabel(it)) }
     val touch = io.github.suqi8.coui.kmp.basic.rememberPreciseClickState()
     PinMenu(menuFor, menuFor?.id in pins, touch) { menuFor = null }
-    // The agent chips are the search's filter strip: SearchFilterTopAppBar only shows them while
-    // its search row is expanded, but it learns that from the row after the first frame, so a strip
-    // handed over while the search is closed flashes in and collapses the bar on every tab switch.
-    // Hand it over only while searching, and keep it a moment after the search closes so the bar's
-    // own fade-out still plays.
     val searchOpen = searchExpanded || state.query.isNotEmpty()
-    var filtersShown by androidx.compose.runtime.remember { mutableStateOf(searchOpen) }
-    androidx.compose.runtime.LaunchedEffect(searchOpen) {
-        if (searchOpen) {
-            filtersShown = true
-        } else {
-            kotlinx.coroutines.delay(150)
-            filtersShown = false
-        }
-    }
-    val browseList = rememberLazyListState()
-    val searchList = rememberLazyListState()
-    val list = if (searchOpen) searchList else browseList
+    val list = rememberLazyListState()
     val searchContent = searchOpen && contentSearch.enabled
+    var browseIndex by rememberSaveable { mutableStateOf(0) }
+    var browseOffset by rememberSaveable { mutableStateOf(0) }
+    var searchMovedList by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(searchOpen, state.query, state.agent, searchContent) {
-        if (searchOpen) searchList.scrollToItem(0)
+        if (searchOpen && (state.query.isNotBlank() || state.agent != null || searchContent)) {
+            if (!searchMovedList) {
+                browseIndex = list.firstVisibleItemIndex
+                browseOffset = list.firstVisibleItemScrollOffset
+                searchMovedList = true
+            }
+            list.scrollToItem(0)
+        } else if (!searchOpen && searchMovedList) {
+            list.requestScrollToItem(browseIndex, browseOffset)
+            searchMovedList = false
+        }
     }
     val shortcuts = io.github.tianli0.switchtether.ui.keys.LocalShortcuts.current
     val keyOrder = remember(state.visible, expanded, state.scope, searchContent) {
@@ -161,37 +166,60 @@ fun SessionsContent(
         containerColor = containerColor,
         edgeToEdge = true,
         topBar = {
-            SearchFilterTopAppBar(
-                backdrop = backdrop,
-                scrollFraction = {
-                    if (list.firstVisibleItemIndex > 0) 1f
-                    else (list.firstVisibleItemScrollOffset / fadeDistance).coerceIn(0f, 1f)
-                },
-                filters = agentTabs?.takeIf { filtersShown },
-                selectedFilter = agents?.indexOf(state.agent)?.coerceAtLeast(0) ?: 0,
-                onFilterSelected = { idx -> agents?.getOrNull(idx)?.let(onAgent) ?: onAgent(null) },
-                modifier = Modifier.fillMaxWidth(),
-                containerColor = containerColor,
-                searchRow = {
-                    TopAppBarSearchBar(
-                        query = state.query,
-                        onQueryChange = onQuery,
-                        expanded = searchOpen,
-                        onExpandedChange = { searchExpanded = it },
-                        modifier = Modifier.fillMaxWidth().testTag("session-search"),
-                        title = title,
-                        placeholder = stringResource(R.string.sessions_search),
-                        cancelText = stringResource(R.string.action_cancel),
-                        searchButtonContentDescription = stringResource(R.string.sessions_search),
-                        onCancel = {
-                            onCloseSearch()
-                            searchExpanded = false
-                        },
-                        gradientColor = Color.Transparent,
-                        extraActions = { io.github.tianli0.switchtether.ui.common.RefreshToolbarIcon(onReload, refreshing = refreshing) },
-                    )
-                },
-            )
+            androidx.compose.foundation.layout.Column {
+                SearchFilterTopAppBar(
+                    backdrop = backdrop,
+                    scrollFraction = {
+                        if (list.firstVisibleItemIndex > 0) 1f
+                        else (list.firstVisibleItemScrollOffset / fadeDistance).coerceIn(0f, 1f)
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    containerColor = containerColor,
+                    searchRow = {
+                        TopAppBarSearchBar(
+                            query = state.query,
+                            onQueryChange = onQuery,
+                            expanded = searchOpen,
+                            onExpandedChange = { searchExpanded = it },
+                            modifier = Modifier.fillMaxWidth().testTag("session-search"),
+                            title = title,
+                            placeholder = stringResource(R.string.sessions_search),
+                            cancelText = stringResource(R.string.action_cancel),
+                            searchButtonContentDescription = stringResource(R.string.sessions_search),
+                            onCancel = {
+                                onCloseSearch()
+                                searchExpanded = false
+                            },
+                            gradientColor = Color.Transparent,
+                            extraActions = { io.github.tianli0.switchtether.ui.common.RefreshToolbarIcon(onReload, refreshing = refreshing) },
+                        )
+                    },
+                )
+                AnimatedVisibility(
+                    visible = searchOpen,
+                    enter = expandVertically(tween(260), expandFrom = androidx.compose.ui.Alignment.Top) + fadeIn(tween(220)),
+                    exit = shrinkVertically(tween(220), shrinkTowards = androidx.compose.ui.Alignment.Top) + fadeOut(tween(160)),
+                ) {
+                    androidx.compose.foundation.layout.Column(Modifier.fillMaxWidth().background(containerColor)) {
+                        io.github.suqi8.coui.kmp.basic.ChipTabGroup(
+                            tabs = listOf(ChipTabData(stringResource(R.string.tab_sessions)), ChipTabData(stringResource(R.string.search_content_mode))),
+                            selectedIndex = if (searchContent) 1 else 0,
+                            onSelectedChange = { onContentSearch(it == 1) },
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            modifier = Modifier.padding(bottom = 4.dp).testTag("search-mode"),
+                        )
+                        if (agentTabs != null && agents != null) {
+                            io.github.suqi8.coui.kmp.basic.ChipTabGroup(
+                                tabs = agentTabs,
+                                selectedIndex = agents.indexOf(state.agent).coerceAtLeast(0),
+                                onSelectedChange = { onAgent(agents.getOrNull(it)) },
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                modifier = Modifier.padding(bottom = 4.dp).testTag("agent-filter"),
+                            )
+                        }
+                    }
+                }
+            }
         },
     ) { inner ->
         BindScrollToTop(list)
@@ -207,15 +235,6 @@ fun SessionsContent(
                 item(key = "filters") {
                     ConnectionBanner(state.connection, onRetryConnection)
                     io.github.tianli0.switchtether.ui.common.OfflineSnapshotNotice(state.snapshotAtMs)
-                    if (searchOpen) {
-                        io.github.suqi8.coui.kmp.basic.ChipTabGroup(
-                            tabs = listOf(ChipTabData(stringResource(R.string.tab_sessions)), ChipTabData(stringResource(R.string.search_content_mode))),
-                            selectedIndex = if (searchContent) 1 else 0,
-                            onSelectedChange = { onContentSearch(it == 1) },
-                            contentPadding = PaddingValues(horizontal = 16.dp),
-                            modifier = Modifier.padding(bottom = 4.dp).testTag("search-mode"),
-                        )
-                    }
                     if (!searchContent) {
                         TabRowWithContour(
                             tabs = listOf(stringResource(R.string.sessions_tab_live), stringResource(R.string.sessions_history), stringResource(R.string.sessions_all)),
@@ -285,8 +304,6 @@ fun SessionsContent(
                 val showHeaders = groups.count { it.second.isNotEmpty() } > 1 || state.scope != SessionScope.HISTORY
                 groups.forEach { (groupKey, list) ->
                     if (list.isEmpty()) return@forEach
-                    // A group (its title, its card) is one item: it fades in and out with the
-                    // scope and glides when the group above it grows or empties.
                     if (showHeaders) item(key = "h-$groupKey") {
                         val groupTitle = when (groupKey) {
                             "running" -> stringResource(R.string.home_running, list.size)
@@ -295,31 +312,33 @@ fun SessionsContent(
                         }
                         SmallTitle(groupTitle, Modifier.animateItem())
                     }
-                    item(key = "g-$groupKey") {
-                        // One row per conversation: resumed / continued sessions fold under the newest one.
-                        val grouped = androidx.compose.runtime.remember(list) { io.github.tianli0.switchtether.domain.SessionGrouping.group(list) }
-                        GroupCard(Modifier.animateItem()) {
-                            val rows = androidx.compose.runtime.remember(grouped, expanded) {
-                                buildList<Pair<io.github.tianli0.switchtether.remote.protocol.SessionSummary?, io.github.tianli0.switchtether.domain.SessionGroup>> {
-                                    grouped.forEach { g ->
-                                        add(g.primary to g)
-                                        if (g.others.isNotEmpty()) add(null to g) // fold toggle
-                                        if (g.primary.id in expanded) g.others.forEach { add(it to g) }
-                                    }
-                                }
-                            }
-                            rows.forEachIndexed { i, (s, g) ->
-                                val pos = cardListPositionOf(i, rows.size)
-                                if (s == null) {
-                                    val open = g.primary.id in expanded
-                                    io.github.suqi8.coui.kmp.basic.BasicComponent(
-                                        title = stringResource(if (open) R.string.sessions_related_hide else R.string.sessions_related, g.others.size),
-                                        cardListPosition = pos,
-                                        onClick = { expanded = if (open) expanded - g.primary.id else expanded + g.primary.id },
-                                    )
-                                } else {
-                                    SessionRow(s, onClick = { onOpen(Route.SessionDetail(s.id, s.title)) }, position = pos, pinned = s.id in pins, onLongClick = { menuFor = s }, holdDown = menuFor?.id == s.id)
-                                }
+                    val rows = io.github.tianli0.switchtether.domain.SessionGrouping.group(list).flatMap { group ->
+                        buildList {
+                            add(group.primary to group)
+                            if (group.others.isNotEmpty()) add(null to group)
+                            if (group.primary.id in expanded) group.others.forEach { add(it to group) }
+                        }
+                    }
+                    itemsIndexed(
+                        rows,
+                        key = { _, (session, group) -> session?.let { "session/" + it.id } ?: ("fold/" + group.primary.id) },
+                        contentType = { _, (session, _) -> if (session == null) "session-fold" else "session" },
+                    ) { i, (session, group) ->
+                        val position = cardListPositionOf(i, rows.size)
+                        LazyGroupRow(position, modifier = Modifier.animateItem(placementSpec = null)) {
+                            if (session == null) {
+                                val open = group.primary.id in expanded
+                                io.github.suqi8.coui.kmp.basic.BasicComponent(
+                                    title = stringResource(if (open) R.string.sessions_related_hide else R.string.sessions_related, group.others.size),
+                                    cardListPosition = position,
+                                    onClick = { expanded = if (open) expanded - group.primary.id else expanded + group.primary.id },
+                                )
+                            } else {
+                                SessionRow(
+                                    session, onClick = { onOpen(Route.SessionDetail(session.id, session.title)) },
+                                    position = position, pinned = session.id in pins, onLongClick = { menuFor = session },
+                                    holdDown = menuFor?.id == session.id,
+                                )
                             }
                         }
                     }

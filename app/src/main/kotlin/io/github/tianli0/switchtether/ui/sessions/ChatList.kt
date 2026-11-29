@@ -320,7 +320,7 @@ fun OutgoingBubble(
     onWithdraw: ((String) -> Unit)? = null,
 ) {
     val dev = LocalDevColors.current
-    val pending = m.status == OutgoingStatus.SENDING || m.status == OutgoingStatus.WAITING_CONNECTION
+    val pending = m.status == OutgoingStatus.SENDING || m.status == OutgoingStatus.VERIFYING || m.status == OutgoingStatus.WAITING_CONNECTION
     // Deleting an unsent message drops its text for good (no undo): ask first when there is text.
     var confirmDelete by remember(m.commandId) { mutableStateOf(false) }
     io.github.tianli0.coui17.patterns.ConfirmDialog(
@@ -379,6 +379,7 @@ fun OutgoingBubble(
                     Spacer(Modifier.size(4.dp))
                     Meta(stringResource(R.string.outgoing_sending))
                 }
+                OutgoingStatus.VERIFYING -> Meta(stringResource(R.string.outgoing_verifying))
                 OutgoingStatus.DELIVERED -> if (m.messageUuid != null && onWithdraw != null) {
                     // Queued behind the running turn: it can still be taken back until the agent reads it.
                     Meta(stringResource(R.string.outgoing_delivered) + " · " + stringResource(R.string.outgoing_queued))

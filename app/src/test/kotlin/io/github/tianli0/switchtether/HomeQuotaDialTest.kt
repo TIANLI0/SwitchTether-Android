@@ -165,10 +165,10 @@ class HomeQuotaDialTest {
                 Column(Modifier.fillMaxSize().background(pageContainerColor()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
                     // The rows as the popup menu lays them out, on its surface colour (no blur here).
                     Box(Modifier.widthIn(min = QuotaMenuWidth).background(COUITheme.colorScheme.surfaceContainer, RoundedCornerShape(16.dp)), propagateMinConstraints = true) {
-                        ListPopupColumn { QuotaMenuRows(dialTiers(claude), DialArc.Top) }
+                        ListPopupColumn { QuotaMenuRows(dialTiers(claude)) }
                     }
                     Box(Modifier.widthIn(min = QuotaMenuWidth).background(COUITheme.colorScheme.surfaceContainer, RoundedCornerShape(16.dp)), propagateMinConstraints = true) {
-                        ListPopupColumn { QuotaMenuRows(dialTiers(agy), DialArc.Bottom) }
+                        ListPopupColumn { QuotaMenuRows(dialTiers(agy)) }
                     }
                 }
             }

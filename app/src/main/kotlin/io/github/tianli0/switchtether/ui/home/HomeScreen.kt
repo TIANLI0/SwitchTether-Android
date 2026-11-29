@@ -82,6 +82,11 @@ fun HomeScreen(onOpen: (Route) -> Unit, onSelectTab: (Tab) -> Unit) {
     androidx.compose.runtime.LaunchedEffect(vm, lifecycle) {
         lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) { vm.followActivity() }
     }
+    androidx.activity.compose.ReportDrawnWhen {
+        state.sessions !is Loadable.Loading ||
+            state.connection is ConnectionState.Offline ||
+            state.connection is ConnectionState.Incompatible
+    }
     FollowQuotaRefresh()
     HomeContent(state, onOpen, onSelectTab, onRetry = vm::retryConnection, onRefresh = vm::pullRefresh)
 }

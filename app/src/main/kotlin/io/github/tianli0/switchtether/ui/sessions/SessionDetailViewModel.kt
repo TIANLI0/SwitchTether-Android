@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import io.github.tianli0.switchtether.connection.ConnectionController
 import io.github.tianli0.switchtether.connection.ConnectionState
 import io.github.tianli0.switchtether.data.DraftStore
+import io.github.tianli0.switchtether.data.OutgoingJournal
+import io.github.tianli0.switchtether.remote.command.CommandStatus
 import io.github.tianli0.switchtether.domain.SessionChange
 import io.github.tianli0.switchtether.domain.SessionRepository
 import io.github.tianli0.switchtether.domain.createdSession
@@ -30,6 +32,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
@@ -71,6 +74,7 @@ sealed interface ToolNotice {
     data object WithdrawTooLate : ToolNotice
     data object Backgrounded : ToolNotice
     data object NotBackgrounded : ToolNotice
+    data object JournalFailed : ToolNotice
     data class Rewound(val files: Int) : ToolNotice
     data class Failed(val message: String) : ToolNotice
 }
@@ -260,6 +264,7 @@ class SessionDetailViewModel(
     private val stepUp: (suspend (String) -> Boolean)? = null,
     /** Attachment uploads run as user-initiated data transfer jobs in the app (docs/ANDROID_UI.md §36). */
     private val transfers: io.github.tianli0.switchtether.transfer.TransferRunner = io.github.tianli0.switchtether.transfer.DirectTransfers,
+    private val openJournal: (suspend (String) -> OutgoingJournal.Conversation?)? = null,
 ) : ViewModel() {
     /** Streamed events waiting for the next batch (see [liveDispatcher]). */
     private val liveInbox = kotlinx.coroutines.channels.Channel<AgentEvent>(kotlinx.coroutines.channels.Channel.UNLIMITED)
@@ -395,6 +400,10 @@ class SessionDetailViewModel(
     private var loadJob: Job? = null
     /** Tail of the FIFO send chain so slash commands and consecutive messages always reach the desktop in order. */
     private var lastDeliverJob: Job? = null
+    private val journalReady = kotlinx.coroutines.CompletableDeferred<OutgoingJournal.Conversation?>()
+    private val journalIds = mutableSetOf<String>()
+    private var lastEnqueueJob: Job? = null
+    private var savingComposer = false
 
     /** Live events that arrive while [load] fetches the newest page: re-applied over that page. */
     private var liveDuringLoad: MutableList<AgentEvent>? = null
@@ -403,6 +412,7 @@ class SessionDetailViewModel(
     private var logGeneration = 0
 
     init {
+        if (openJournal != null) restoreOutgoing(openJournal)
         // Where the conversation stood last time, at once (replaced by the first successful load).
         viewModelScope.launch {
             val cachedList = runCatching { repo.cachedList() }.getOrNull()
@@ -586,22 +596,25 @@ class SessionDetailViewModel(
         val max = _state.value.log.maxSeq ?: return load()
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
-            val d = loadable { repo.detail(sessionId) }
-            if (d is Loadable.Ready) _state.update { it.copy(detail = d) }
+            val live = ArrayList<AgentEvent>()
+            liveDuringLoad = live
             try {
+                val d = loadable { repo.detail(sessionId) }
+                if (d is Loadable.Ready) _state.update { it.copy(detail = d) }
                 val latest = repo.events(sessionId, limit = PAGE)
-                applyEvents(latest.events)
+                val fetched = ArrayList<AgentEvent>()
                 var after = max
                 var pages = 0
                 while (pages < CATCH_UP_MAX_PAGES) {
                     val page = repo.events(sessionId, after = after, limit = PAGE)
-                    applyEvents(page.events)
+                    fetched.addAll(page.events)
                     pages++
                     val newMax = page.events.maxOfOrNull { it.seq } ?: break
                     if (!page.hasMoreBefore || newMax <= after) break // with after=, hasMore means "more newer"
                     after = newMax
                 }
-                d.valueOrNull?.pendingRequests?.let { applyEvents(it) }
+                // Stream updates that arrived while waiting on REST take precedence over its snapshots.
+                applyEvents(latest.events + d.valueOrNull?.pendingRequests.orEmpty() + fetched + live)
                 endStaleWait(d)
                 _state.update { it.liveAgain() }
                 // This catch-up usually cancelled the load() of the same reconnect: queued messages go out here.
@@ -610,6 +623,8 @@ class SessionDetailViewModel(
                 throw e
             } catch (e: Exception) {
                 load()
+            } finally {
+                if (liveDuringLoad === live) liveDuringLoad = null
             }
         }
     }
@@ -778,34 +793,131 @@ class SessionDetailViewModel(
      */
     fun send(directText: String? = null) {
         val st = _state.value
-        val text = (directText ?: _draft.value).trim()
+        val composer = _draft.value
+        val text = (directText ?: composer).trim()
         val useAttachments = directText == null
         val imgs = if (useAttachments) st.attachedImages else emptyList()
         val files = if (useAttachments) st.draftAttachments else emptyList()
-        // Every picked file must be on the computer first; a failed one is removed by the user.
-        if (files.any { !it.ready }) return
+        if ((useAttachments && savingComposer) || files.any { !it.ready }) return
         if ((text.isEmpty() && imgs.isEmpty() && files.isEmpty()) || !(st.canSend || st.canQueue)) return
-        val cmdId = newCommandId()
-        if (imgs.isNotEmpty()) outgoingImages[cmdId] = imgs
-        if (files.isNotEmpty()) outgoingAttachments[cmdId] = files.mapNotNull { it.attachmentId }
         val msg = OutgoingMessage(
-            commandId = cmdId,
+            commandId = newCommandId(),
             text = text.ifEmpty { if (files.isNotEmpty()) "" else "[image]" },
             attachmentNames = files.map { it.name },
-            status = if (st.canSend) OutgoingStatus.SENDING else OutgoingStatus.WAITING_CONNECTION,
+            status = OutgoingStatus.WAITING_CONNECTION,
             afterSeq = st.log.maxSeq ?: 0,
         )
-        _draft.value = ""
+        if (openJournal == null) {
+            enqueue(msg, composer, useAttachments, imgs, files)
+            return
+        }
+        if (useAttachments) savingComposer = true
+        val before = lastEnqueueJob
+        lastEnqueueJob = viewModelScope.launch {
+            try {
+                before?.join()
+                if (imgs.isEmpty() && files.isEmpty() && !saveOutgoing(msg)) return@launch
+                enqueue(msg, composer, useAttachments, imgs, files)
+            } finally {
+                if (useAttachments) savingComposer = false
+            }
+        }
+    }
+
+    private fun enqueue(
+        msg: OutgoingMessage,
+        composer: String,
+        useAttachments: Boolean,
+        imgs: List<io.github.tianli0.switchtether.remote.protocol.ImageInput>,
+        files: List<DraftAttachment>,
+    ) {
+        val id = msg.commandId
+        if (imgs.isNotEmpty()) outgoingImages[id] = imgs
+        if (files.isNotEmpty()) outgoingAttachments[id] = files.mapNotNull { it.attachmentId }
+        val canSend = _state.value.canSend
         _state.update {
-            it.derive(outgoing = it.outgoing + msg).copy(
-                attachedImages = if (useAttachments) emptyList() else it.attachedImages,
-                draftAttachments = if (useAttachments) emptyList() else it.draftAttachments,
+            it.derive(outgoing = it.outgoing + msg.copy(status = if (canSend) OutgoingStatus.SENDING else msg.status)).copy(
+                attachedImages = if (useAttachments) it.attachedImages - imgs.toSet() else it.attachedImages,
+                draftAttachments = if (useAttachments) it.draftAttachments.filterNot { a -> files.any { f -> f.localId == a.localId } } else it.draftAttachments,
                 sendTick = it.sendTick + 1,
             )
         }
-        draftFlow.value = ""
-        viewModelScope.launch { drafts.setDraft(sessionId, "") }
-        if (st.canSend) deliver(msg.commandId)
+        if (_draft.value == composer) {
+            _draft.value = ""
+            draftFlow.value = ""
+            viewModelScope.launch { drafts.setDraft(sessionId, "") }
+        }
+        if (canSend) deliver(id)
+    }
+
+    private fun restoreOutgoing(bind: suspend (String) -> OutgoingJournal.Conversation?) {
+        viewModelScope.launch {
+            val journal = journalOperation { bind(sessionId) }
+            val entries = journal?.let { journalOperation { it.load() } }.orEmpty()
+            journalIds.addAll(entries.map { it.commandId })
+            _state.update { st ->
+                st.derive(outgoing = entries.map {
+                    OutgoingMessage(it.commandId, it.text, OutgoingStatus.VERIFYING, it.afterSeq, restored = true)
+                } + st.outgoing)
+            }
+            journalReady.complete(journal)
+            if (journal == null) return@launch
+            launch {
+                _state.map { it.online && it.outgoing.any { msg -> msg.status == OutgoingStatus.VERIFYING } }
+                    .distinctUntilChanged().collectLatest { checking ->
+                        if (checking) verifyOutgoing()
+                    }
+            }
+            _state.map { st -> st.outgoing.filter { it.status != OutgoingStatus.DELIVERED }.map { it.commandId }.toSet() }
+                .distinctUntilChanged().collect { unsettled ->
+                    val completed = (journalIds - unsettled).filter { id ->
+                        _state.value.outgoing.none { it.commandId == id && it.status != OutgoingStatus.DELIVERED }
+                    }.toSet()
+                    if (completed.isNotEmpty() && journalOperation { journal.remove(completed); true } == true) {
+                        journalIds.removeAll(completed)
+                    }
+                }
+        }
+    }
+
+    private suspend fun verifyOutgoing() {
+        while (true) {
+            val pending = _state.value.outgoing.filter { it.status == OutgoingStatus.VERIFYING }
+            if (pending.isEmpty()) return
+            for (msg in pending) {
+                when (val status = repo.commandStatus(msg.commandId)) {
+                    is CommandStatus.Pending, is CommandStatus.Unreachable -> Unit
+                    else -> applyCommandStatus(msg.commandId, status) {
+                        setOutgoing(msg.commandId, OutgoingStatus.FAILED, OUTCOME_UNKNOWN)
+                    }
+                }
+            }
+            kotlinx.coroutines.delay(3_000)
+        }
+    }
+
+    private suspend fun saveOutgoing(msg: OutgoingMessage, replacing: String = msg.commandId): Boolean {
+        val journal = journalReady.await()
+        val saved = journal != null && journalOperation {
+            journal.put(OutgoingJournal.Text(msg.commandId, msg.text, msg.afterSeq), replacing)
+            true
+        } == true
+        if (!saved) {
+            _state.update { it.copy(notice = ToolNotice.JournalFailed) }
+            return false
+        }
+        journalIds.remove(replacing)
+        journalIds.add(msg.commandId)
+        return true
+    }
+
+    private suspend fun <T> journalOperation(block: suspend () -> T): T? = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        _state.update { it.copy(notice = ToolNotice.JournalFailed) }
+        null
     }
 
     /**
@@ -817,9 +929,35 @@ class SessionDetailViewModel(
         val st = _state.value
         val bubble = st.outgoing.firstOrNull { it.commandId == commandId } ?: return
         // A second tap while the first POST is in flight must not start another one for the same id.
-        if (bubble.status == OutgoingStatus.SENDING) return
+        if (bubble.status != OutgoingStatus.FAILED) return
+        if (commandId in journalIds) {
+            if (st.canSend) {
+                setOutgoing(commandId, OutgoingStatus.SENDING, null)
+                viewModelScope.launch { retryJournaled(bubble) }
+            }
+            return
+        }
         val id = if (bubble.retryAsNew) renewCommandId(commandId) else commandId
         if (st.canSend) deliver(id) else setOutgoing(id, OutgoingStatus.WAITING_CONNECTION, null)
+    }
+
+    private suspend fun retryJournaled(msg: OutgoingMessage) {
+        val id = msg.commandId
+        when (val status = repo.commandStatus(id)) {
+            is CommandStatus.Succeeded -> markDelivered(id)
+            is CommandStatus.Pending -> setOutgoing(id, OutgoingStatus.VERIFYING, null)
+            is CommandStatus.Unreachable -> setOutgoing(id, OutgoingStatus.FAILED, OUTCOME_UNKNOWN)
+            is CommandStatus.Failed, is CommandStatus.Interrupted, CommandStatus.NotFound -> {
+                val retryId = if (status == CommandStatus.NotFound) id else newCommandId()
+                if (retryId == id || saveOutgoing(msg.copy(commandId = retryId), replacing = id)) {
+                    if (retryId != id) updateOutgoing(id) { it.copy(commandId = retryId, retryAsNew = false) }
+                    if (_state.value.canSend) deliver(retryId)
+                    else setOutgoing(retryId, OutgoingStatus.FAILED, OUTCOME_UNKNOWN)
+                } else {
+                    setOutgoing(id, OutgoingStatus.FAILED, OUTCOME_UNKNOWN)
+                }
+            }
+        }
     }
 
     /** Gives a bubble a new command id (its pending images / files move with it); returns the new id. */
@@ -836,12 +974,39 @@ class SessionDetailViewModel(
     /** A failed message goes back into the composer (files sent with it have to be picked again). */
     fun editOutgoing(commandId: String) {
         val m = _state.value.outgoing.firstOrNull { it.commandId == commandId } ?: return
-        deleteOutgoing(commandId)
         val current = _draft.value
-        setDraft(if (current.isBlank()) m.text else current.trimEnd() + "\n" + m.text)
+        val text = if (current.isBlank()) m.text else current.trimEnd() + "\n" + m.text
+        if (commandId in journalIds) {
+            viewModelScope.launch {
+                if (journalOperation { drafts.setDraft(sessionId, text); true } != true) return@launch
+                if (removeJournaled(commandId)) {
+                    setDraft(text)
+                    dropOutgoing(commandId)
+                }
+            }
+        } else {
+            dropOutgoing(commandId)
+            setDraft(text)
+        }
     }
 
     fun deleteOutgoing(commandId: String) {
+        if (commandId in journalIds) {
+            viewModelScope.launch { if (removeJournaled(commandId)) dropOutgoing(commandId) }
+        } else {
+            dropOutgoing(commandId)
+        }
+    }
+
+    private suspend fun removeJournaled(commandId: String): Boolean {
+        val journal = journalReady.await() ?: return false
+        return (journalOperation { journal.remove(setOf(commandId)); true } == true)
+            .also { removed -> if (removed) journalIds.remove(commandId) }
+    }
+
+    private fun dropOutgoing(commandId: String) {
+        outgoingImages.remove(commandId)
+        outgoingAttachments.remove(commandId)
         _state.update { st -> st.derive(outgoing = st.outgoing.filterNot { it.commandId == commandId }) }
     }
 
@@ -859,8 +1024,11 @@ class SessionDetailViewModel(
      */
     private fun applyCommandStatus(commandId: String, st: io.github.tianli0.switchtether.remote.command.CommandStatus?, otherwise: () -> Unit) {
         when (st) {
-            is io.github.tianli0.switchtether.remote.command.CommandStatus.Succeeded,
-            is io.github.tianli0.switchtether.remote.command.CommandStatus.Pending -> markDelivered(commandId)
+            is CommandStatus.Succeeded -> markDelivered(commandId)
+            is CommandStatus.Pending -> {
+                if (commandId in journalIds) setOutgoing(commandId, OutgoingStatus.VERIFYING, null)
+                else markDelivered(commandId)
+            }
             is io.github.tianli0.switchtether.remote.command.CommandStatus.Interrupted ->
                 setOutgoing(commandId, OutgoingStatus.FAILED, OUTCOME_UNKNOWN, retryAsNew = true)
             is io.github.tianli0.switchtether.remote.command.CommandStatus.Failed ->
@@ -892,7 +1060,10 @@ class SessionDetailViewModel(
                 // 409 for this id: the desktop has it running — or lost it in a restart (`unknown`
                 // records answer 409 for good), which only its command record tells apart.
                 is CommandOutcome.InProgress ->
-                    applyCommandStatus(commandId, runCatching { repo.commandStatus(commandId) }.getOrNull()) { markDelivered(commandId) }
+                    applyCommandStatus(commandId, runCatching { repo.commandStatus(commandId) }.getOrNull()) {
+                        if (commandId in journalIds) setOutgoing(commandId, OutgoingStatus.VERIFYING, null)
+                        else markDelivered(commandId)
+                    }
                 is CommandOutcome.Succeeded -> {
                     markDelivered(commandId)
                     // Claude Code queues a message sent while it works: keep its id so it can be withdrawn.
