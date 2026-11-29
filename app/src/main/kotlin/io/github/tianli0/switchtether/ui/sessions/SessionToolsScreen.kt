@@ -5,7 +5,9 @@ import io.github.tianli0.coui17.patterns.PageDefaults
 import io.github.tianli0.coui17.patterns.ActionTone
 import io.github.tianli0.coui17.patterns.LinkButton
 import io.github.tianli0.coui17.patterns.SmallButton
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -37,6 +40,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -45,6 +51,8 @@ import androidx.lifecycle.viewModelScope
 import io.github.suqi8.coui.kmp.basic.BasicComponent
 import io.github.suqi8.coui.kmp.basic.Button
 import io.github.suqi8.coui.kmp.basic.ButtonDefaults
+import io.github.suqi8.coui.kmp.basic.Icon
+import io.github.suqi8.coui.kmp.basic.LinearProgressIndicator
 import io.github.suqi8.coui.kmp.basic.RotatingProgressIndicator
 import io.github.suqi8.coui.kmp.basic.SmallTitle
 import io.github.suqi8.coui.kmp.basic.Text
@@ -352,11 +360,11 @@ fun SessionToolsScreen(sessionId: String, onBack: () -> Unit) {
                 SectionTitle(stringResource(R.string.tools_plan), onRefresh = vm::loadPlan)
                 GroupCard {
                     ToolLoadable(st.plan, vm::loadPlan) { p ->
-                        Box(Modifier.fillMaxWidth().padding(16.dp)) {
-                            val content = p.content
-                            if (p.exists && content != null) {
-                                MarkdownView(content)
-                            } else {
+                        val content = p.content
+                        if (p.exists && !content.isNullOrBlank()) {
+                            PlanContentView(content)
+                        } else {
+                            Box(Modifier.fillMaxWidth().padding(16.dp)) {
                                 Text(stringResource(R.string.tools_plan_none), style = COUITheme.textStyles.body2, color = COUITheme.colorScheme.onSurfaceVariantSummary)
                             }
                         }
@@ -919,6 +927,208 @@ private fun RenameSession(current: String, st: SessionToolsState, enabled: Boole
                 tone = ActionTone.Primary,
                 modifier = Modifier.testTag("rename-save"),
             )
+        }
+    }
+}
+
+// ---- Plan card ---------------------------------------------------------------------------------
+
+private enum class PlanStepStatus { Done, InProgress, Pending }
+
+private sealed interface PlanEntry {
+    data class Heading(val text: String, val level: Int) : PlanEntry
+    data class Step(val text: String, val status: PlanStepStatus, val indented: Boolean) : PlanEntry
+}
+
+private data class ParsedPlan(
+    val entries: List<PlanEntry>,
+    val pureChecklist: Boolean,
+    val doneCount: Int,
+    val totalCount: Int,
+)
+
+private val MD_CHECKBOX_RE = Regex("""^(\s*)[-*+]\s*\[([ xX/\-~])]\s+(.+)$""")
+private val UNICODE_CHECKBOX_RE = Regex("""^(\s*)([☑✅☐⬜])\s+(.+)$""")
+private val HEADING_RE = Regex("""^\s*(#{1,6})\s+(.+)$""")
+
+private fun parsePlanMarkdown(content: String): ParsedPlan {
+    val entries = mutableListOf<PlanEntry>()
+    var hasProse = false
+    var done = 0
+    var total = 0
+    for (raw in content.lines()) {
+        if (raw.isBlank()) continue
+        val md = MD_CHECKBOX_RE.matchEntire(raw)
+        if (md != null) {
+            val indent = md.groupValues[1].length >= 2
+            val status = when (md.groupValues[2]) {
+                "x", "X" -> PlanStepStatus.Done
+                "/", "-", "~" -> PlanStepStatus.InProgress
+                else -> PlanStepStatus.Pending
+            }
+            if (status == PlanStepStatus.Done) done++
+            total++
+            entries += PlanEntry.Step(md.groupValues[3].trim(), status, indent)
+            continue
+        }
+        val uni = UNICODE_CHECKBOX_RE.matchEntire(raw)
+        if (uni != null) {
+            val indent = uni.groupValues[1].length >= 2
+            val status = if (uni.groupValues[2] == "☑" || uni.groupValues[2] == "✅") PlanStepStatus.Done else PlanStepStatus.Pending
+            if (status == PlanStepStatus.Done) done++
+            total++
+            entries += PlanEntry.Step(uni.groupValues[3].trim(), status, indent)
+            continue
+        }
+        val heading = HEADING_RE.matchEntire(raw)
+        if (heading != null) {
+            entries += PlanEntry.Heading(heading.groupValues[2].trim(), heading.groupValues[1].length)
+            continue
+        }
+        hasProse = true
+    }
+    return ParsedPlan(
+        entries = entries,
+        pureChecklist = total > 0 && !hasProse,
+        doneCount = done,
+        totalCount = total,
+    )
+}
+
+@Composable
+private fun PlanContentView(content: String) {
+    val parsed = remember(content) { parsePlanMarkdown(content) }
+    if (parsed.totalCount == 0) {
+        Box(Modifier.fillMaxWidth().padding(16.dp)) {
+            MarkdownView(content)
+        }
+        return
+    }
+    val dev = LocalDevColors.current
+    val allDone = parsed.doneCount == parsed.totalCount
+    val accent = if (allDone) dev.ok else COUITheme.colorScheme.primary
+    val progress by animateFloatAsState(
+        targetValue = parsed.doneCount.toFloat() / parsed.totalCount.coerceAtLeast(1),
+        label = "tools-plan-progress",
+    )
+    // If the checklist starts with a single top-level heading, promote it to the card header.
+    val leadHeading = (parsed.entries.firstOrNull() as? PlanEntry.Heading)?.takeIf { parsed.pureChecklist && it.level <= 2 }
+    val bodyEntries = if (leadHeading != null) parsed.entries.drop(1) else parsed.entries
+
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(28.dp).clip(SquircleShape(9.dp)).background(accent.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = if (allDone) io.github.tianli0.switchtether.ui.icons.AppIcons.Done else io.github.tianli0.switchtether.ui.icons.AppIcons.Plan,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+            Spacer(Modifier.size(10.dp))
+            Text(
+                text = leadHeading?.text ?: stringResource(R.string.render_plan_title),
+                style = COUITheme.textStyles.body2,
+                fontWeight = FontWeight.SemiBold,
+                color = COUITheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.size(8.dp))
+            Box(
+                Modifier.clip(SquircleShape(999.dp)).background(accent.copy(alpha = 0.12f)).padding(horizontal = 8.dp, vertical = 3.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.render_plan_progress, parsed.doneCount, parsed.totalCount),
+                    style = COUITheme.textStyles.footnote2,
+                    fontWeight = FontWeight.Medium,
+                    color = accent,
+                )
+            }
+        }
+        LinearProgressIndicator(
+            progress = progress,
+            modifier = Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 10.dp),
+        )
+        Box(Modifier.fillMaxWidth().height(0.5.dp).background(COUITheme.colorScheme.onSurface.copy(alpha = 0.08f)))
+
+        if (parsed.pureChecklist) {
+            Spacer(Modifier.height(4.dp))
+            bodyEntries.forEachIndexed { idx, entry ->
+                when (entry) {
+                    is PlanEntry.Heading -> {
+                        Text(
+                            text = entry.text,
+                            style = COUITheme.textStyles.footnote1,
+                            fontWeight = FontWeight.SemiBold,
+                            color = COUITheme.colorScheme.onSurfaceVariantSummary,
+                            modifier = Modifier.padding(top = if (idx == 0) 6.dp else 12.dp, bottom = 4.dp),
+                        )
+                    }
+                    is PlanEntry.Step -> {
+                        val isDone = entry.status == PlanStepStatus.Done
+                        val isRunning = entry.status == PlanStepStatus.InProgress
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .padding(start = if (entry.indented) 16.dp else 0.dp, top = 8.dp, bottom = 8.dp),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            Box(Modifier.padding(top = 2.dp).size(20.dp), contentAlignment = Alignment.Center) {
+                                when (entry.status) {
+                                    PlanStepStatus.Done -> Box(
+                                        Modifier.size(18.dp).clip(CircleShape).background(dev.ok),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            io.github.tianli0.switchtether.ui.icons.AppIcons.Done,
+                                            contentDescription = stringResource(R.string.step_completed),
+                                            tint = Color.White,
+                                            modifier = Modifier.size(12.dp),
+                                        )
+                                    }
+                                    PlanStepStatus.InProgress -> {
+                                        val runningLabel = stringResource(R.string.step_running)
+                                        RotatingProgressIndicator(
+                                            color = COUITheme.colorScheme.primary,
+                                            size = 18.dp,
+                                            ringDiameter = 14.4.dp,
+                                            strokeWidth = 2.dp,
+                                            modifier = Modifier.semantics { contentDescription = runningLabel },
+                                        )
+                                    }
+                                    PlanStepStatus.Pending -> Box(
+                                        Modifier.size(16.dp).clip(CircleShape)
+                                            .border(1.5.dp, COUITheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.45f), CircleShape),
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.size(12.dp))
+                            Text(
+                                text = entry.text,
+                                style = COUITheme.textStyles.body2,
+                                color = if (isDone) COUITheme.colorScheme.onSurfaceVariantSummary else COUITheme.colorScheme.onSurface,
+                                fontWeight = if (isRunning) FontWeight.Medium else null,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        if (bodyEntries.getOrNull(idx + 1) is PlanEntry.Step) {
+                            Box(
+                                Modifier.fillMaxWidth()
+                                    .padding(start = if (entry.indented) 48.dp else 32.dp)
+                                    .height(0.5.dp)
+                                    .background(COUITheme.colorScheme.onSurface.copy(alpha = 0.06f)),
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
+            Spacer(Modifier.height(10.dp))
+            MarkdownView(content)
         }
     }
 }

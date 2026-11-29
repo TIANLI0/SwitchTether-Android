@@ -87,10 +87,43 @@ class FollowState {
 private fun listContains(listState: LazyListState, key: Any): Boolean =
     listState.layoutInfo.visibleItemsInfo.any { it.key == key }
 
+/**
+ * True when the viewport is at (or within [tolerancePx] of) the true bottom edge of the last item.
+ * Using a small pixel tolerance avoids 1–2px subpixel / padding jitter from falsely showing the
+ * "back to latest" pill when the user is already at the bottom.
+ */
+private fun LazyListState.isAtBottom(tolerancePx: Int = 24): Boolean {
+    if (!canScrollForward) return true
+    val info = layoutInfo
+    if (info.totalItemsCount == 0) return true
+    val last = info.visibleItemsInfo.lastOrNull() ?: return false
+    if (last.index < info.totalItemsCount - 1) return false
+    val bottomEdge = info.viewportEndOffset - info.afterContentPadding
+    return (last.offset + last.size) <= bottomEdge + tolerancePx
+}
+
 /** Scrolls to the very end of the list (the last row's bottom edge), clamped by the list itself. */
 suspend fun LazyListState.scrollToEnd() {
     val last = layoutInfo.totalItemsCount - 1
     if (last >= 0) scrollToItem(last, scrollOffset = 1_000_000)
+}
+
+/**
+ * Smoothly returns to the bottom of the list: if far away, jumps near the end first so we don't
+ * crawl through dozens of unmeasured items, animates to the last row, then settles at the true
+ * bottom edge on the next frame in case the last row is tall or grew mid-animation.
+ */
+suspend fun LazyListState.smoothScrollToEnd() {
+    val total = layoutInfo.totalItemsCount
+    if (total <= 0) return
+    val last = total - 1
+    val farStart = (last - 10).coerceAtLeast(0)
+    if (firstVisibleItemIndex < farStart) {
+        scrollToItem(farStart)
+    }
+    animateScrollToItem(last, scrollOffset = 1_000_000)
+    androidx.compose.runtime.withFrameNanos { }
+    scrollToEnd()
 }
 
 /** Saveable: returning to the page keeps "not following" while the user was reading further up. */
@@ -115,7 +148,7 @@ fun FollowBottomEffects(
     val isSettling by rememberUpdatedState(settling)
     val messages = remember(rows) { rows.count { it.isMessage() } }
     val messagesNow by rememberUpdatedState(messages)
-    val atEnd by remember { derivedStateOf { !listState.canScrollForward } }
+    val atEnd by remember { derivedStateOf { listState.isAtBottom() } }
     // Moving the viewport UP (finger, fling, TalkBack / programmatic scroll) stops following;
     // reaching the end resumes it. Content growing below does not move the first visible item,
     // and prepended pages only raise its index, so neither counts as "the user left".
@@ -124,14 +157,18 @@ fun FollowBottomEffects(
         fun top() = Top(listState.layoutInfo.visibleItemsInfo.firstOrNull()?.key, listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
         var last = top()
         snapshotFlow { top() to atEnd }.collect { (now, end) ->
-            // The same row moved down, or an earlier row came to the top. A reloaded page keeps the
-            // same row at the top under a smaller index (rows above it went away): that is the
-            // content changing, not the user scrolling, and must not stop following.
-            val movedUp = if (now.key != null && now.key == last.key) now.offset < last.offset
+            // The same row moved down by a meaningful amount, or an earlier row came to the top.
+            // A small threshold avoids 1–2px layout/animation jitter falsely unfollowing.
+            // A reloaded page keeps the same row at the top under a smaller index (rows above it
+            // went away): that is the content changing, not the user scrolling, and must not stop following.
+            val movedUp = if (now.key != null && now.key == last.key) (last.offset - now.offset) >= 8
             else now.key != last.key && now.index < last.index && last.key.let { k -> k == null || listContains(listState, k) }
             last = now
             if (end) {
-                follow.following = true
+                if (!follow.following) {
+                    follow.following = true
+                }
+                follow.baseMessages = messagesNow
             } else if (movedUp && !follow.autoScrolling && follow.following) {
                 follow.following = false
                 follow.baseMessages = messagesNow
@@ -230,10 +267,12 @@ private const val SEND_SETTLE_FRAMES = 15
 @Composable
 fun BoxScope.NewMessagesPill(listState: LazyListState, follow: FollowState, rows: List<TimelineRow>, bottomInset: androidx.compose.ui.unit.Dp = 0.dp) {
     val scope = rememberCoroutineScope()
+    var jumpJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val messages = remember(rows) { rows.count { it.isMessage() } }
     val newCount = (messages - follow.baseMessages).coerceAtLeast(0)
+    val awayFromBottom by remember { derivedStateOf { !listState.isAtBottom() } }
     AnimatedVisibility(
-        visible = !follow.following,
+        visible = !follow.following && awayFromBottom,
         enter = fadeIn() + scaleIn(initialScale = 0.9f),
         exit = fadeOut() + scaleOut(targetScale = 0.9f),
         modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp + bottomInset),
@@ -245,9 +284,20 @@ fun BoxScope.NewMessagesPill(listState: LazyListState, follow: FollowState, rows
         io.github.tianli0.switchtether.ui.common.GlassCapsule(
             onClick = {
                 follow.following = true
-                scope.launch {
+                follow.baseMessages = messages
+                jumpJob?.cancel()
+                jumpJob = scope.launch {
                     follow.autoScrolling = true
-                    try { listState.animateScrollToItem((listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0), 1_000_000) } finally { follow.autoScrolling = false }
+                    try {
+                        listState.smoothScrollToEnd()
+                    } finally {
+                        follow.autoScrolling = false
+                        // If the user grabbed the list mid-flight and stopped away from the bottom,
+                        // don't pretend we are following.
+                        if (!listState.isAtBottom()) {
+                            follow.following = false
+                        }
+                    }
                 }
             },
             modifier = Modifier.heightIn(min = 36.dp).padding(horizontal = 4.dp).testTag("new-messages-pill"),
