@@ -168,6 +168,8 @@ data class UsageState(
     val models: Loadable<List<UsageBreakdownRow>> = Loadable.Loading,
     val providers: Loadable<List<UsageBreakdownRow>> = Loadable.Loading,
     val quotas: List<Pair<String, Loadable<QuotaView>>> = emptyList(),
+    /** Change in utilization percentage per tool and tier since the last cached reading. */
+    val quotaDeltas: Map<String, Map<String, Double>> = emptyMap(),
     /** Request log rows loaded so far (pages appended); null = the desktop has no log API. */
     val logs: List<io.github.tianli0.switchtether.remote.protocol.RequestLog>? = emptyList(),
     val logsTotal: Long = 0,
@@ -206,13 +208,26 @@ class UsageViewModel(
     private var rangeGen = 0
 
     init {
+        viewModelScope.launch { runCatching { repo.warmCache() } }
         onOnline(conn) { load() }
         viewModelScope.launch { repo.changes.collect { if (it == "usage.updated") load() } }
         viewModelScope.launch {
             repo.quotas.collect { quotas ->
                 _state.update { st ->
-                    st.copy(quotas = st.quotas.map { (tool, old) -> tool to (quotas[tool]?.let { Loadable.Ready(it) } ?: old) })
+                    val next = if (st.quotas.isEmpty() && quotas.isNotEmpty()) {
+                        io.github.tianli0.switchtether.domain.QUOTA_TOOLS.map { tool ->
+                            tool to (quotas[tool]?.let { Loadable.Ready(it) } ?: Loadable.Loading)
+                        }
+                    } else {
+                        st.quotas.map { (tool, old) -> tool to (quotas[tool]?.let { Loadable.Ready(it) } ?: old) }
+                    }
+                    st.copy(quotas = next)
                 }
+            }
+        }
+        viewModelScope.launch {
+            repo.quotaDeltas.collect { deltas ->
+                _state.update { it.copy(quotaDeltas = deltas) }
             }
         }
     }
@@ -269,7 +284,14 @@ class UsageViewModel(
         repo.summaries.value[io.github.tianli0.switchtether.domain.UsageSummaryKey(from, app)]?.let { cached ->
             _state.update { if (gen == rangeGen) it.copy(summary = Loadable.Ready(cached)) else it }
         }
-        viewModelScope.launch { val r = loadable { repo.usageSummary(from, to, app) }; _state.update { if (gen == rangeGen) it.copy(summary = r) else it } }
+        viewModelScope.launch {
+            val r = loadable { repo.usageSummary(from, to, app) }
+            _state.update { st ->
+                if (gen != rangeGen) st
+                else if (r is Loadable.Failed && st.summary is Loadable.Ready) st
+                else st.copy(summary = r)
+            }
+        }
         viewModelScope.launch { val r = loadable { repo.usageTrend(from, to, app) }; _state.update { if (gen == rangeGen) it.copy(trend = r) else it } }
         // The desktop sorts both tables by request count (descending) by default.
         viewModelScope.launch { val r = loadable { repo.usageModels(from, to, app).sortedByDescending { it.requests } }; _state.update { if (gen == rangeGen) it.copy(models = r) else it } }

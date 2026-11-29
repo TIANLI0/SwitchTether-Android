@@ -219,6 +219,8 @@ data class UsageSummaryKey(val fromSec: Long, val app: String?)
 
 private val NO_QUOTAS: StateFlow<Map<String, QuotaView>> = MutableStateFlow(emptyMap())
 private val NO_SUMMARIES: StateFlow<Map<UsageSummaryKey, UsageSummary>> = MutableStateFlow(emptyMap())
+private val NO_QUOTA_DELTAS: StateFlow<Map<String, Map<String, Double>>> = MutableStateFlow(emptyMap())
+private val NO_SUMMARY_DELTAS: StateFlow<Map<UsageSummaryKey, Double>> = MutableStateFlow(emptyMap())
 
 interface ManagementRepository {
     val changes: Flow<String>
@@ -229,8 +231,17 @@ interface ManagementRepository {
      */
     val quotas: StateFlow<Map<String, QuotaView>> get() = NO_QUOTAS
 
+    /** Change in utilization percentage per tool and tier since the last cached reading (e.g. +3.0). */
+    val quotaDeltas: StateFlow<Map<String, Map<String, Double>>> get() = NO_QUOTA_DELTAS
+
     /** Last [usageSummary] answer per range start and app (same sharing as [quotas]). */
     val summaries: StateFlow<Map<UsageSummaryKey, UsageSummary>> get() = NO_SUMMARIES
+
+    /** Change in cost (USD) per summary key since the last cached reading. */
+    val summaryDeltas: StateFlow<Map<UsageSummaryKey, Double>> get() = NO_SUMMARY_DELTAS
+
+    /** Loads persisted quotas and usage summaries from encrypted disk cache before network loads. */
+    suspend fun warmCache() = Unit
     suspend fun apps(): List<String>
     suspend fun providers(app: String): ProvidersView
     suspend fun switchProvider(app: String, id: String, commandId: String = newCommandId()): CommandOutcome
@@ -289,6 +300,7 @@ private suspend fun ConnectionController.command(commandId: String, block: suspe
 class RemoteSessionRepository(
     private val conn: ConnectionController,
     private val cache: io.github.tianli0.switchtether.data.SessionCache? = null,
+    private val ioScope: kotlinx.coroutines.CoroutineScope? = null,
     /** Server id of the paired desktop (cache key). */
     private val serverId: suspend () -> String? = { null },
 ) : SessionRepository {
@@ -341,7 +353,8 @@ class RemoteSessionRepository(
     override suspend fun cachedEvents(id: String): io.github.tianli0.switchtether.data.EventsSnapshot? {
         val c = cache ?: return null
         val sid = serverId() ?: return null
-        return c.loadEvents(sid, id)
+        lastServerId = sid
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { c.loadEvents(sid, id) }
     }
 
     /** Server id of the last [list] / [events] answer: [rememberEvents] is not suspending. */
@@ -350,7 +363,11 @@ class RemoteSessionRepository(
     override fun rememberEvents(id: String, events: List<AgentEvent>, hasMoreBefore: Boolean) {
         val c = cache ?: return
         val sid = lastServerId ?: return
-        c.saveEvents(sid, id, events, hasMoreBefore)
+        if (ioScope != null) {
+            ioScope.launch(kotlinx.coroutines.Dispatchers.IO) { c.saveEvents(sid, id, events, hasMoreBefore) }
+        } else {
+            c.saveEvents(sid, id, events, hasMoreBefore)
+        }
     }
 
     override suspend fun detail(id: String) = conn.withApi { it.session(id) }
@@ -360,7 +377,9 @@ class RemoteSessionRepository(
         if (cache != null && before == null && after == null) {
             serverId()?.let { sid ->
                 lastServerId = sid
-                cache.saveEvents(sid, id, page.events, page.hasMoreBefore) // memory only
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    cache.saveEvents(sid, id, page.events, page.hasMoreBefore)
+                }
             }
         }
         return page
@@ -463,6 +482,8 @@ fun CommandOutcome.Succeeded.createdSession(): SessionSummary? =
 class RemoteManagementRepository(
     private val conn: ConnectionController,
     private val nowMs: () -> Long = System::currentTimeMillis,
+    private val cache: io.github.tianli0.switchtether.data.SessionCache? = null,
+    private val serverId: suspend () -> String? = { null },
 ) : ManagementRepository {
     override val changes: Flow<String> = conn.events
         .filter { it.topic == "provider.switched" || it.topic == "usage.updated" }
@@ -476,18 +497,79 @@ class RemoteManagementRepository(
         conn.command(commandId) { api, c -> api.setProviderCredential(app, id, field, value, c) }
     private val _quotas = MutableStateFlow<Map<String, QuotaView>>(emptyMap())
     override val quotas: StateFlow<Map<String, QuotaView>> = _quotas.asStateFlow()
+    private val _quotaDeltas = MutableStateFlow<Map<String, Map<String, Double>>>(emptyMap())
+    override val quotaDeltas: StateFlow<Map<String, Map<String, Double>>> = _quotaDeltas.asStateFlow()
     private val _summaries = MutableStateFlow<Map<UsageSummaryKey, UsageSummary>>(emptyMap())
     override val summaries: StateFlow<Map<UsageSummaryKey, UsageSummary>> = _summaries.asStateFlow()
+    private val _summaryDeltas = MutableStateFlow<Map<UsageSummaryKey, Double>>(emptyMap())
+    override val summaryDeltas: StateFlow<Map<UsageSummaryKey, Double>> = _summaryDeltas.asStateFlow()
 
     /** Range end of each kept summary: an answer for an earlier "now" never replaces a later one. */
     private val summaryTo = HashMap<UsageSummaryKey, Long>()
+    @Volatile private var cacheWarmedFor: String? = null
+
+    override suspend fun warmCache() {
+        val c = cache ?: return
+        val sid = serverId() ?: return
+        if (cacheWarmedFor == sid) return
+        val snap = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { c.loadManagement(sid) } ?: return
+        cacheWarmedFor = sid
+        if (snap.quotas.isNotEmpty()) {
+            _quotas.update { current -> snap.quotas + current }
+        }
+        if (snap.summaries.isNotEmpty()) {
+            synchronized(summaryTo) {
+                val restored = LinkedHashMap<UsageSummaryKey, UsageSummary>()
+                for (entry in snap.summaries) {
+                    val key = UsageSummaryKey(entry.fromSec, entry.app)
+                    if (key !in summaryTo) {
+                        summaryTo[key] = entry.toSec
+                        restored[key] = entry.summary
+                    }
+                }
+                if (restored.isNotEmpty()) {
+                    _summaries.update { current -> restored + current }
+                }
+            }
+        }
+    }
+
+    private suspend fun persistManagement() {
+        val c = cache ?: return
+        val sid = serverId() ?: return
+        val qSnapshot = _quotas.value
+        val sSnapshot = synchronized(summaryTo) {
+            _summaries.value.entries.map { (k, v) ->
+                io.github.tianli0.switchtether.data.StoredSummaryEntry(
+                    fromSec = k.fromSec,
+                    app = k.app,
+                    toSec = summaryTo[k] ?: 0L,
+                    summary = v,
+                )
+            }
+        }
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            c.saveManagement(sid, qSnapshot, sSnapshot)
+        }
+    }
 
     override suspend fun usageSummary(fromSec: Long, toSec: Long, app: String?): UsageSummary {
         val summary = conn.withApi { UsageSummary.parse(it.usage("summary", fromSec, toSec, app)) }
         val key = UsageSummaryKey(fromSec, app)
+        var changed = false
         synchronized(summaryTo) {
+            val prev = _summaries.value[key]
             if ((summaryTo[key] ?: Long.MIN_VALUE) <= toSec) {
                 summaryTo[key] = toSec
+                changed = true
+                val oldCost = prev?.totalCostUsd
+                val newCost = summary.totalCostUsd
+                if (oldCost != null && newCost != null) {
+                    val delta = newCost - oldCost
+                    if (kotlin.math.abs(delta) >= 0.005) {
+                        _summaryDeltas.update { it + (key to delta) }
+                    }
+                }
                 _summaries.update { old ->
                     // A handful of keys (ranges × apps); keep the newest few so it cannot grow.
                     val kept = if (old.size >= MAX_SHARED_SUMMARIES && key !in old) old.entries.drop(1).associate { it.key to it.value } else old
@@ -496,6 +578,7 @@ class RemoteManagementRepository(
                 }
             }
         }
+        if (changed) persistManagement()
         return summary
     }
     override suspend fun usageTrend(fromSec: Long, toSec: Long, app: String?) = conn.withApi { DailyUsage.parseList(it.usage("trends", fromSec, toSec, app)) }
@@ -549,8 +632,23 @@ class RemoteManagementRepository(
             val reset = kept?.nextResetAfter(kept.cachedAtMs ?: at ?: now)
             val remoteAge = if (reset != null && reset <= now) QUOTA_REFRESH_MIN_MS else maxAgeMs
             val q = conn.withApi { QuotaView.parse(it.quota(tool, remoteAge / 1000), tool) }
+            if (kept != null && kept.available && q.available && kept.cachedAtMs != q.cachedAtMs) {
+                val oldByName = kept.tiers.associateBy { it.name }
+                val deltas = buildMap<String, Double> {
+                    for (t in q.tiers) {
+                        val newPct = t.utilizationPercent ?: continue
+                        val oldPct = oldByName[t.name]?.utilizationPercent ?: continue
+                        val diff = newPct - oldPct
+                        if (kotlin.math.abs(diff) >= 0.5) put(t.name, diff)
+                    }
+                }
+                if (deltas.isNotEmpty()) {
+                    _quotaDeltas.update { it + (tool to deltas) }
+                }
+            }
             quotaAt[tool] = nowMs()
             _quotas.update { it + (tool to q) }
+            persistManagement()
             q
         }
     override suspend fun usageLogs(fromSec: Long, toSec: Long, app: String?, page: Int, pageSize: Int) =

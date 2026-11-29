@@ -84,14 +84,14 @@ class AppContainer(private val context: Context) {
         relaySecrets = io.github.tianli0.switchtether.connection.KeystoreRelaySecrets,
     )
 
-    /** Offline snapshot: sealed session list on disk, conversations in memory only (see SessionCache). */
+    /** Offline snapshot: sealed session list, recent events and quota/usage on disk (see SessionCache). */
     val sessionCache = io.github.tianli0.switchtether.data.SessionCache(
         java.io.File(context.filesDir, "session-cache"),
         io.github.tianli0.switchtether.security.KeystoreBlobCipher("switchtether_session_snapshot"),
     )
 
-    val sessions: SessionRepository = RemoteSessionRepository(connection, sessionCache) { pairingStore.current()?.serverId }
-    val management: ManagementRepository = RemoteManagementRepository(connection)
+    val sessions: SessionRepository = RemoteSessionRepository(connection, sessionCache, appScope) { pairingStore.current()?.serverId }
+    val management: ManagementRepository = RemoteManagementRepository(connection, cache = sessionCache, serverId = { pairingStore.current()?.serverId })
 
     val pairing: PairingRepository = DefaultPairingRepository(
         keys = keyProvider,

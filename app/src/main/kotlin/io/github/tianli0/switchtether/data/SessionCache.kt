@@ -2,7 +2,9 @@ package io.github.tianli0.switchtether.data
 
 import io.github.tianli0.switchtether.remote.protocol.AgentEvent
 import io.github.tianli0.switchtether.remote.protocol.ProtocolJson
+import io.github.tianli0.switchtether.remote.protocol.QuotaView
 import io.github.tianli0.switchtether.remote.protocol.SessionSummary
+import io.github.tianli0.switchtether.remote.protocol.UsageSummary
 import io.github.tianli0.switchtether.security.BlobCipher
 import java.io.File
 import kotlinx.serialization.Serializable
@@ -13,23 +15,37 @@ data class ListSnapshot(val items: List<SessionSummary>, val savedAtMs: Long)
 /** The newest events of one conversation as last seen, and whether older ones exist on the computer. */
 data class EventsSnapshot(val events: List<AgentEvent>, val hasMoreBefore: Boolean, val savedAtMs: Long)
 
+/** One persisted usage summary entry keyed by (fromSec, app). */
+@Serializable
+data class StoredSummaryEntry(
+    val fromSec: Long,
+    val app: String? = null,
+    val toSec: Long = 0L,
+    val summary: UsageSummary,
+)
+
+/** Last-known quotas and usage summaries seen from one computer. */
+data class ManagementSnapshot(
+    val quotas: Map<String, QuotaView>,
+    val summaries: List<StoredSummaryEntry>,
+    val savedAtMs: Long,
+)
+
 /**
  * Offline snapshot of what the phone last saw from a paired computer, shown while the computer is
  * asleep / unreachable and before the first connection of a fresh start ("离线快照 · 10:42"). The
  * computer stays the source of truth: the first successful load replaces everything here.
  *
- * What is kept where (SECURITY.md §5: the app stores no transcripts persistently):
- * - **Session list metadata** (ids, titles, folders, state, times; at most [maxListItems] rows and
- *   [MAX_LIST_BYTES]) is persisted per computer in `filesDir/session-cache/<server>/sessions.bin`,
- *   sealed with [cipher] (a non-exportable Keystore AES-GCM key in the app) and bound to the
- *   computer's id. Without a cipher nothing is written.
- * - **Conversation events** (transcripts, tool output) live in memory only, for the life of the
- *   process: at most [maxConversations] conversations, [maxEventsPerConversation] events each and
- *   [maxBytes] in total (JSON size), least recently used evicted first.
+ * Everything persisted to disk is sealed with [cipher] (a non-exportable Android Keystore AES-GCM
+ * key) and bound to the computer's id via AAD. Without a cipher nothing is written to disk:
+ * - **Session list metadata**: `filesDir/session-cache/<server>/sessions.bin`
+ * - **Conversation events**: `filesDir/session-cache/<server>/events/<session>.bin` (bounded by
+ *   [maxConversations], [maxEventsPerConversation], and [maxBytes], LRU evicted from memory + disk)
+ * - **Quota & usage summaries**: `filesDir/session-cache/<server>/management.bin`
  *
  * Everything is keyed by the computer's server id, so two computers never mix. [clear] (unpair,
  * revoke, "clear caches") drops memory, deletes the files and destroys the key. Earlier versions
- * wrote conversations to disk in plain text; those files are deleted on first use.
+ * wrote plain-text `.json` files; those are deleted on first use.
  */
 class SessionCache(
     private val dir: File,
@@ -43,6 +59,20 @@ class SessionCache(
     @Serializable
     private data class StoredList(val savedAtMs: Long, val items: List<SessionSummary>)
 
+    @Serializable
+    private data class StoredEvents(
+        val savedAtMs: Long,
+        val hasMoreBefore: Boolean,
+        val events: List<AgentEvent>,
+    )
+
+    @Serializable
+    private data class StoredManagement(
+        val savedAtMs: Long,
+        val quotas: Map<String, QuotaView> = emptyMap(),
+        val summaries: List<StoredSummaryEntry> = emptyList(),
+    )
+
     private data class Key(val serverId: String, val sessionId: String)
 
     private class Entry(val snapshot: EventsSnapshot, val bytes: Long)
@@ -50,6 +80,7 @@ class SessionCache(
     private val lock = Any()
     private var legacyChecked = false
     private val lists = HashMap<String, ListSnapshot>()
+    private val managementMap = HashMap<String, ManagementSnapshot>()
 
     /** Access-ordered: iteration starts at the least recently used conversation. */
     private val conversations = LinkedHashMap<Key, Entry>(16, 0.75f, true)
@@ -57,7 +88,15 @@ class SessionCache(
 
     private fun serverDir(serverId: String) = File(dir, safe(serverId))
     private fun listFile(serverId: String) = File(serverDir(serverId), "sessions.bin")
-    private fun aad(serverId: String) = "switchtether-session-list:v1:$serverId".toByteArray(Charsets.UTF_8)
+    private fun eventsDir(serverId: String) = File(serverDir(serverId), "events")
+    private fun eventFile(serverId: String, sessionId: String) = File(eventsDir(serverId), safe(sessionId) + ".bin")
+    private fun managementFile(serverId: String) = File(serverDir(serverId), "management.bin")
+
+    private fun listAad(serverId: String) = "switchtether-session-list:v1:$serverId".toByteArray(Charsets.UTF_8)
+    private fun eventsAad(serverId: String, sessionId: String) =
+        "switchtether-session-events:v1:$serverId:$sessionId".toByteArray(Charsets.UTF_8)
+    private fun managementAad(serverId: String) =
+        "switchtether-management:v1:$serverId".toByteArray(Charsets.UTF_8)
 
     fun loadList(serverId: String): ListSnapshot? = synchronized(lock) {
         dropLegacy()
@@ -65,7 +104,7 @@ class SessionCache(
         val c = cipher ?: return null
         val snap = runCatching {
             val sealed = listFile(serverId).takeIf { it.isFile }?.readBytes() ?: return null
-            val plain = c.open(sealed, aad(serverId)) ?: return null
+            val plain = c.open(sealed, listAad(serverId)) ?: return null
             ProtocolJson.decodeFromString(StoredList.serializer(), plain.toString(Charsets.UTF_8))
         }.getOrNull()?.let { ListSnapshot(it.items, it.savedAtMs) }
         snap?.also { lists[serverId] = it }
@@ -91,39 +130,118 @@ class SessionCache(
         lists[serverId] = snap
         val c = cipher ?: return@synchronized
         runCatching {
-            val sealed = c.seal(encoded.toByteArray(Charsets.UTF_8), aad(serverId))
+            val sealed = c.seal(encoded.toByteArray(Charsets.UTF_8), listAad(serverId))
             if (sealed != null) write(listFile(serverId), sealed) else listFile(serverId).delete()
         }
         Unit
     }
 
-    /** Newest events of a conversation as last seen (memory only). */
+    /** Newest events of a conversation as last seen (memory first, then encrypted disk snapshot). */
     fun loadEvents(serverId: String, sessionId: String): EventsSnapshot? = synchronized(lock) {
-        conversations[Key(serverId, sessionId)]?.snapshot
+        dropLegacy()
+        val key = Key(serverId, sessionId)
+        conversations[key]?.let { return it.snapshot }
+        val c = cipher ?: return null
+        val file = eventFile(serverId, sessionId).takeIf { it.isFile } ?: return null
+        val stored = runCatching {
+            val sealed = file.readBytes()
+            val plain = c.open(sealed, eventsAad(serverId, sessionId)) ?: return null
+            ProtocolJson.decodeFromString(StoredEvents.serializer(), plain.toString(Charsets.UTF_8))
+        }.getOrNull() ?: return null
+        val snap = EventsSnapshot(stored.events, stored.hasMoreBefore, stored.savedAtMs)
+        val bytes = file.length().coerceAtLeast(1L)
+        conversations[key] = Entry(snap, bytes)
+        totalBytes += bytes
+        evict(deleteDisk = false)
+        snap
     }
 
-    fun saveEvents(serverId: String, sessionId: String, events: List<AgentEvent>, hasMoreBefore: Boolean) = synchronized(lock) {
-        val key = Key(serverId, sessionId)
-        conversations.remove(key)?.let { totalBytes -= it.bytes }
-        if (events.isEmpty() || maxConversations <= 0) return@synchronized
-        // The newest page is enough to show where the conversation stands.
-        var keep = events.sortedBy { it.seq }.takeLast(maxEventsPerConversation)
-        val sizes = keep.map { sizeOf(it) }.toMutableList()
-        var bytes = sizes.sum()
-        // One conversation alone may not take more than the whole budget: its oldest events go.
-        var dropped = 0
-        while (bytes > maxBytes && dropped < keep.size) bytes -= sizes[dropped++]
-        if (dropped > 0) keep = keep.drop(dropped)
-        if (keep.isEmpty()) return@synchronized
-        val more = hasMoreBefore || keep.size < events.size
-        conversations[key] = Entry(EventsSnapshot(keep, more, now()), bytes)
-        totalBytes += bytes
-        evict()
+    fun saveEvents(serverId: String, sessionId: String, events: List<AgentEvent>, hasMoreBefore: Boolean) {
+        val toPersist: Pair<String, Long>? = synchronized(lock) {
+            dropLegacy()
+            val key = Key(serverId, sessionId)
+            conversations.remove(key)?.let { totalBytes -= it.bytes }
+            if (events.isEmpty() || maxConversations <= 0) {
+                eventFile(serverId, sessionId).delete()
+                return@synchronized null
+            }
+            // The newest page is enough to show where the conversation stands.
+            var keep = events.sortedBy { it.seq }.takeLast(maxEventsPerConversation)
+            val sizes = keep.map { sizeOf(it) }.toMutableList()
+            var bytes = sizes.sum()
+            // One conversation alone may not take more than the whole budget: its oldest events go.
+            var dropped = 0
+            while (bytes > maxBytes && dropped < keep.size) bytes -= sizes[dropped++]
+            if (dropped > 0) keep = keep.drop(dropped)
+            if (keep.isEmpty()) {
+                eventFile(serverId, sessionId).delete()
+                return@synchronized null
+            }
+            val more = hasMoreBefore || keep.size < events.size
+            val savedAtMs = now()
+            conversations[key] = Entry(EventsSnapshot(keep, more, savedAtMs), bytes)
+            totalBytes += bytes
+            evict(deleteDisk = true)
+            val encoded = runCatching {
+                ProtocolJson.encodeToString(StoredEvents.serializer(), StoredEvents(savedAtMs, more, keep))
+            }.getOrNull()
+            encoded?.let { it to bytes }
+        }
+        val (encoded, _) = toPersist ?: return
+        val c = cipher ?: return
+        synchronized(lock) {
+            runCatching {
+                val f = eventFile(serverId, sessionId)
+                val sealed = c.seal(encoded.toByteArray(Charsets.UTF_8), eventsAad(serverId, sessionId))
+                if (sealed != null) {
+                    write(f, sealed)
+                    pruneDiskEvents(serverId)
+                } else {
+                    f.delete()
+                }
+            }
+        }
+    }
+
+    /** Last-known quotas and usage summaries for [serverId] (memory first, then encrypted disk). */
+    fun loadManagement(serverId: String): ManagementSnapshot? = synchronized(lock) {
+        dropLegacy()
+        managementMap[serverId]?.let { return it }
+        val c = cipher ?: return null
+        val snap = runCatching {
+            val sealed = managementFile(serverId).takeIf { it.isFile }?.readBytes() ?: return null
+            val plain = c.open(sealed, managementAad(serverId)) ?: return null
+            ProtocolJson.decodeFromString(StoredManagement.serializer(), plain.toString(Charsets.UTF_8))
+        }.getOrNull()?.let { ManagementSnapshot(it.quotas, it.summaries, it.savedAtMs) }
+        snap?.also { managementMap[serverId] = it }
+    }
+
+    /** Persists last-known quotas and usage summaries for [serverId] (sealed with Keystore key). */
+    fun saveManagement(
+        serverId: String,
+        quotas: Map<String, QuotaView>,
+        summaries: List<StoredSummaryEntry>,
+    ) = synchronized(lock) {
+        dropLegacy()
+        val savedAtMs = now()
+        val snap = ManagementSnapshot(quotas, summaries, savedAtMs)
+        managementMap[serverId] = snap
+        val c = cipher ?: return@synchronized
+        runCatching {
+            val encoded = ProtocolJson.encodeToString(
+                StoredManagement.serializer(),
+                StoredManagement(savedAtMs, quotas, summaries),
+            )
+            val sealed = c.seal(encoded.toByteArray(Charsets.UTF_8), managementAad(serverId))
+            if (sealed != null) write(managementFile(serverId), sealed) else managementFile(serverId).delete()
+        }
+        Unit
     }
 
     /** Drops everything kept for one computer (it was replaced by another pairing). */
     fun forget(serverId: String) = synchronized(lock) {
         lists.remove(serverId)
+        managementMap.remove(serverId)
         val it = conversations.entries.iterator()
         while (it.hasNext()) {
             val e = it.next()
@@ -139,6 +257,7 @@ class SessionCache(
     /** Unpair / revoke / "clear caches": memory, files and the key. */
     fun clear() = synchronized(lock) {
         lists.clear()
+        managementMap.clear()
         conversations.clear()
         totalBytes = 0
         dir.deleteRecursively()
@@ -151,22 +270,40 @@ class SessionCache(
 
     internal fun bytesInMemory(): Long = synchronized(lock) { totalBytes }
 
-    private fun evict() {
+    private fun evict(deleteDisk: Boolean) {
         val it = conversations.entries.iterator()
         while ((conversations.size > maxConversations || totalBytes > maxBytes) && it.hasNext()) {
             val e = it.next()
             totalBytes -= e.value.bytes
+            if (deleteDisk) {
+                runCatching { eventFile(e.key.serverId, e.key.sessionId).delete() }
+            }
             it.remove()
         }
     }
 
-    /** Plain-text files of earlier versions (`sessions.json`, `events/`): transcripts must not stay on disk. */
+    /** Keeps encrypted event files on disk within [maxConversations] and [maxBytes] (oldest first). */
+    private fun pruneDiskEvents(serverId: String) {
+        val files = eventsDir(serverId).listFiles { f -> f.isFile && f.name.endsWith(".bin") }?.toMutableList() ?: return
+        var diskBytes = files.sumOf { it.length() }
+        if (files.size <= maxConversations && diskBytes <= maxBytes) return
+        files.sortBy { it.lastModified() }
+        var remaining = files.size
+        for (f in files) {
+            if (remaining <= maxConversations && diskBytes <= maxBytes) break
+            diskBytes -= f.length()
+            remaining -= 1
+            f.delete()
+        }
+    }
+
+    /** Plain-text files of earlier versions (`sessions.json`, legacy `.json` under `events/`): remove if present. */
     private fun dropLegacy() {
         if (legacyChecked) return
         legacyChecked = true
         dir.listFiles()?.filter { it.isDirectory }?.forEach { server ->
-            File(server, "events").deleteRecursively()
             File(server, "sessions.json").delete()
+            File(server, "events").listFiles { f -> f.isFile && f.name.endsWith(".json") }?.forEach { it.delete() }
         }
     }
 

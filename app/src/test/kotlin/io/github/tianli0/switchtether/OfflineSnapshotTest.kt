@@ -60,7 +60,12 @@ class OfflineSnapshotTest {
     private val noManagement = java.lang.reflect.Proxy.newProxyInstance(
         ManagementRepository::class.java.classLoader, arrayOf(ManagementRepository::class.java),
     ) { _, m, _ ->
-        when (m.name) { "getChanges" -> kotlinx.coroutines.flow.emptyFlow<String>(); "getQuotas", "getSummaries" -> kotlinx.coroutines.flow.MutableStateFlow(emptyMap<Any, Any>()); else -> throw IllegalStateException("backend unavailable") }
+        when (m.name) {
+            "getChanges" -> kotlinx.coroutines.flow.emptyFlow<String>()
+            "getQuotas", "getSummaries", "getQuotaDeltas", "getSummaryDeltas" -> kotlinx.coroutines.flow.MutableStateFlow(emptyMap<Any, Any>())
+            "warmCache" -> Unit
+            else -> throw IllegalStateException("backend unavailable")
+        }
     } as ManagementRepository
 
     @Before
@@ -110,13 +115,20 @@ class OfflineSnapshotTest {
     }
 
     @Test
-    fun conversationsNeverTouchTheDisk() {
+    fun conversationsAreSealedOnDiskAndSurviveARestart() {
         val dir = tempDir()
-        val cache = SessionCache(dir, testCipher())
+        val cipher = testCipher()
+        val cache = SessionCache(dir, cipher)
         cache.saveEvents("srv", "claude:a", listOf(event("e1", 1, "assistant_message", """{"text":"transcript-text"}""", session = "claude:a")), false)
         assertNotNull(cache.loadEvents("srv", "claude:a"))
-        assertFalse(allBytesUnder(dir).contains("transcript-text"))
-        // A new process has no conversations.
+        val raw = allBytesUnder(dir)
+        assertTrue(raw.isNotEmpty())
+        assertFalse(raw.contains("transcript-text"))
+        // A new process with the same Keystore cipher reads the sealed snapshot back.
+        val restored = SessionCache(dir, cipher).loadEvents("srv", "claude:a")
+        assertNotNull(restored)
+        assertEquals(1, restored!!.events.size)
+        // A different key cannot open it.
         assertNull(SessionCache(dir, testCipher()).loadEvents("srv", "claude:a"))
     }
 
@@ -138,7 +150,7 @@ class OfflineSnapshotTest {
         File(server, "events/x.json").writeText("""{"events":[]}""")
         SessionCache(dir, testCipher()).loadList("srv")
         assertFalse(File(server, "sessions.json").exists())
-        assertFalse(File(server, "events").exists())
+        assertFalse(File(server, "events/x.json").exists())
     }
 
     @Test

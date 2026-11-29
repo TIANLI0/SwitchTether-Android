@@ -1,5 +1,7 @@
 package io.github.tianli0.switchtether.remote.protocol
 
+import kotlinx.serialization.Serializable
+
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -89,6 +91,7 @@ data class OperationResult(val ok: Boolean, val message: String?, val latencyMs:
 
 // ---- Usage --------------------------------------------------------------------------------------
 
+@Serializable
 data class UsageSummary(
     val totalRequests: Long,
     val totalCostUsd: Double?,
@@ -213,9 +216,11 @@ data class UsageBreakdownRow(
     }
 }
 
+@Serializable
 data class QuotaTier(val name: String, val utilizationPercent: Double?, val resetsAt: String?)
 
 /** Subscription quota. `available == false` carries the server's honest reason (§7.3). */
+@Serializable
 data class QuotaView(
     val tool: String,
     val available: Boolean,

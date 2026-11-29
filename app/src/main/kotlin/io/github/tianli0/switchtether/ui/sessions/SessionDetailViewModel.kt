@@ -393,6 +393,8 @@ class SessionDetailViewModel(
     val draft: StateFlow<String> = _draft.asStateFlow()
     private val draftFlow = MutableStateFlow<String?>(null)
     private var loadJob: Job? = null
+    /** Tail of the FIFO send chain so slash commands and consecutive messages always reach the desktop in order. */
+    private var lastDeliverJob: Job? = null
 
     /** Live events that arrive while [load] fetches the newest page: re-applied over that page. */
     private var liveDuringLoad: MutableList<AgentEvent>? = null
@@ -774,11 +776,12 @@ class SessionDetailViewModel(
      * to the bottom. The desktop's `user_message` echo replaces the bubble ([reconcileOutgoing]).
      * Offline (session usable when last seen) it waits for the connection with the same commandId.
      */
-    fun send() {
+    fun send(directText: String? = null) {
         val st = _state.value
-        val text = _draft.value.trim()
-        val imgs = st.attachedImages
-        val files = st.draftAttachments
+        val text = (directText ?: _draft.value).trim()
+        val useAttachments = directText == null
+        val imgs = if (useAttachments) st.attachedImages else emptyList()
+        val files = if (useAttachments) st.draftAttachments else emptyList()
         // Every picked file must be on the computer first; a failed one is removed by the user.
         if (files.any { !it.ready }) return
         if ((text.isEmpty() && imgs.isEmpty() && files.isEmpty()) || !(st.canSend || st.canQueue)) return
@@ -793,7 +796,13 @@ class SessionDetailViewModel(
             afterSeq = st.log.maxSeq ?: 0,
         )
         _draft.value = ""
-        _state.update { it.derive(outgoing = it.outgoing + msg).copy(attachedImages = emptyList(), draftAttachments = emptyList(), sendTick = it.sendTick + 1) }
+        _state.update {
+            it.derive(outgoing = it.outgoing + msg).copy(
+                attachedImages = if (useAttachments) emptyList() else it.attachedImages,
+                draftAttachments = if (useAttachments) emptyList() else it.draftAttachments,
+                sendTick = it.sendTick + 1,
+            )
+        }
         draftFlow.value = ""
         viewModelScope.launch { drafts.setDraft(sessionId, "") }
         if (st.canSend) deliver(msg.commandId)
@@ -872,12 +881,13 @@ class SessionDetailViewModel(
     }
 
     private fun deliver(commandId: String, after: Job? = null): Job? {
-        val msg = _state.value.outgoing.firstOrNull { it.commandId == commandId } ?: return after
+        val prev = after ?: lastDeliverJob
+        val msg = _state.value.outgoing.firstOrNull { it.commandId == commandId } ?: return prev
         val imgs = outgoingImages[commandId].orEmpty()
         val files = outgoingAttachments[commandId].orEmpty()
         setOutgoing(commandId, OutgoingStatus.SENDING, null)
-        return viewModelScope.launch {
-            after?.join() // queued messages reach the agent in the order they were written
+        val job = viewModelScope.launch {
+            prev?.join() // every send (including slash commands) reaches the agent in strict FIFO order
             when (val out = repo.sendMessage(sessionId, if (msg.text == "[image]" && imgs.isNotEmpty()) "" else msg.text, commandId, imgs, files)) {
                 // 409 for this id: the desktop has it running — or lost it in a restart (`unknown`
                 // records answer 409 for good), which only its command record tells apart.
@@ -907,6 +917,8 @@ class SessionDetailViewModel(
                 }
             }
         }
+        lastDeliverJob = job
+        return job
     }
 
     /** Back online with a fresh detail: send what the user queued, or say why it cannot go. */
@@ -1157,10 +1169,7 @@ class SessionDetailViewModel(
     fun pickSlashCommand(entry: SlashEntry): SlashAction {
         val action = slashActionFor(entry)
         when (action) {
-            SlashAction.SEND -> {
-                setDraft("/${entry.name}")
-                send()
-            }
+            SlashAction.SEND -> send(directText = "/${entry.name}")
             SlashAction.INSERT -> setDraft("/${entry.name} ")
             else -> setDraft("")
         }

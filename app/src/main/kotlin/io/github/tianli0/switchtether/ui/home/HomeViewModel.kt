@@ -32,6 +32,10 @@ data class HomeState(
     val statsToday: io.github.tianli0.switchtether.remote.protocol.StatsCounters? = null,
     /** Subscription quotas the desktop could read (Claude, Codex); unavailable ones are left out. */
     val quotas: List<io.github.tianli0.switchtether.remote.protocol.QuotaView> = emptyList(),
+    /** Change in utilization percentage per tool and tier since the last cached reading. */
+    val quotaDeltas: Map<String, Map<String, Double>> = emptyMap(),
+    /** Change in today's cost (USD) since the last cached reading, when positive. */
+    val usageTodayDeltaUsd: Double? = null,
     /** A pull-to-refresh is in flight (the list stays visible). */
     val refreshing: Boolean = false,
     /** What runs inside each live session (sub-agents, background tasks), by session id. */
@@ -120,6 +124,8 @@ class HomeViewModel(
     private val changedDuringFetch = ArrayList<MutableMap<String, SessionSummary?>>()
 
     init {
+        // Warm persisted quota & usage cache immediately so Home never flashes blank on cold start.
+        viewModelScope.launch { runCatching { management.warmCache() } }
         // Last list seen from this desktop, at once (replaced by the first successful load).
         viewModelScope.launch {
             val cached = runCatching { sessions.cachedList() }.getOrNull()
@@ -145,10 +151,20 @@ class HomeViewModel(
                         changedDuringFetch.forEach { it[ch.session.id] = ch.session }
                         _state.update { st ->
                             val list = st.sessions.valueOrNull ?: return@update st
-                            st.copy(sessions = Loadable.Ready(listOf(ch.session) + list.filter { it.id != ch.session.id }))
+                            val nextActivity = if (!ch.session.isLive || ch.session.activeTasks == 0) {
+                                st.activity - ch.session.id
+                            } else {
+                                st.activity
+                            }
+                            st.copy(
+                                sessions = Loadable.Ready(listOf(ch.session) + list.filter { it.id != ch.session.id }),
+                                activity = nextActivity,
+                            )
                         }
                         // A turn started or ended (agents and tasks start and finish with turns).
-                        if (ch.session.isLive && (before == null || before.status != ch.session.status || before.activeTasks != ch.session.activeTasks)) {
+                        if (ch.session.isLive && ch.session.activeTasks != 0 &&
+                            (before == null || before.status != ch.session.status || before.activeTasks != ch.session.activeTasks)
+                        ) {
                             activityFetchedAt.remove(ch.session.id)
                             refreshActivity(only = ch.session.id)
                         }
@@ -157,7 +173,10 @@ class HomeViewModel(
                         changedDuringFetch.forEach { it[ch.id] = null }
                         _state.update { st ->
                             val list = st.sessions.valueOrNull ?: return@update st
-                            st.copy(sessions = Loadable.Ready(list.filter { it.id != ch.id }))
+                            st.copy(
+                                sessions = Loadable.Ready(list.filter { it.id != ch.id }),
+                                activity = st.activity - ch.id,
+                            )
                         }
                     }
                     SessionChange.ApprovalsChanged -> refreshSessions()
@@ -170,6 +189,16 @@ class HomeViewModel(
         viewModelScope.launch {
             management.quotas.collect { m ->
                 _state.update { it.copy(quotas = QUOTA_TOOLS.mapNotNull { t -> m[t]?.takeIf { q -> q.available && q.tiers.isNotEmpty() } }) }
+            }
+        }
+        viewModelScope.launch {
+            management.quotaDeltas.collect { deltas ->
+                _state.update { it.copy(quotaDeltas = deltas) }
+            }
+        }
+        viewModelScope.launch {
+            management.summaryDeltas.collect { deltas ->
+                _state.update { s -> s.copy(usageTodayDeltaUsd = todayKey?.let { deltas[it] } ?: s.usageTodayDeltaUsd) }
             }
         }
         viewModelScope.launch {
@@ -257,7 +286,10 @@ class HomeViewModel(
         _state.update {
             when {
                 r is Loadable.Failed && it.sessions is Loadable.Ready -> it
-                r is Loadable.Ready -> it.copy(sessions = r, snapshotAtMs = null).markedOffline()
+                r is Loadable.Ready -> {
+                    val clearIds = r.value.filter { s -> !s.isLive || s.activeTasks == 0 }.map { s -> s.id }.toSet()
+                    it.copy(sessions = r, activity = it.activity - clearIds, snapshotAtMs = null).markedOffline()
+                }
                 else -> it.copy(sessions = r)
             }
         }
@@ -300,7 +332,13 @@ class HomeViewModel(
             monthKey = UsageSummaryKey(startMonth, null)
             val t = loadable { management.usageSummary(startToday, now) }
             val m = loadable { management.usageSummary(startMonth, now) }
-            _state.update { it.copy(usageToday = t, usageMonth = m) }
+            _state.update { st ->
+                st.copy(
+                    usageToday = if (t is Loadable.Failed && st.usageToday is Loadable.Ready) st.usageToday else t,
+                    usageMonth = if (m is Loadable.Failed && st.usageMonth is Loadable.Ready) st.usageMonth else m,
+                    usageTodayDeltaUsd = management.summaryDeltas.value[todayKey] ?: st.usageTodayDeltaUsd,
+                )
+            }
         }
         viewModelScope.launch {
             val status = (conn.state.value as? ConnectionState.Online)?.status

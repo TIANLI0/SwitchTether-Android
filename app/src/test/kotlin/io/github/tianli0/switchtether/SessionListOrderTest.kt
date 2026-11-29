@@ -41,7 +41,12 @@ class SessionListOrderTest {
     private val noManagement = java.lang.reflect.Proxy.newProxyInstance(
         ManagementRepository::class.java.classLoader, arrayOf(ManagementRepository::class.java),
     ) { _, m, _ ->
-        when (m.name) { "getChanges" -> kotlinx.coroutines.flow.emptyFlow<String>(); "getQuotas", "getSummaries" -> kotlinx.coroutines.flow.MutableStateFlow(emptyMap<Any, Any>()); else -> throw IllegalStateException("backend unavailable") }
+        when (m.name) {
+            "getChanges" -> kotlinx.coroutines.flow.emptyFlow<String>()
+            "getQuotas", "getSummaries", "getQuotaDeltas", "getSummaryDeltas" -> kotlinx.coroutines.flow.MutableStateFlow(emptyMap<Any, Any>())
+            "warmCache" -> Unit
+            else -> throw IllegalStateException("backend unavailable")
+        }
     } as ManagementRepository
 
     @Test
