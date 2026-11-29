@@ -181,6 +181,7 @@ private fun AppWindow(content: @Composable () -> Unit) {
         io.github.tianli0.switchtether.ui.common.LocalPredictiveBack provides predictiveBack,
       ) {
         io.github.tianli0.switchtether.ui.common.LocalNetworkPermissionHost()
+        io.github.tianli0.switchtether.ui.settings.UpdateHost()
         // Performs step-up requests from ViewModels with this activity (BiometricPrompt). Only the
         // window in front asks: the ones under a page are stopped.
         val activity = LocalContext.current as? androidx.fragment.app.FragmentActivity
@@ -209,7 +210,6 @@ fun MainShell() {
     val context = LocalContext.current
     // Pages open as their own activities; on a tablet, rows chosen from a list open beside it instead.
     val pages = remember(context) { mainNavigator(context, nav) }
-    io.github.tianli0.switchtether.ui.settings.UpdateHost()
     io.github.tianli0.switchtether.ui.common.PinExplainSheet()
     // First LAN connect on Android 17: explain and ask once for the local network permission.
     androidx.compose.runtime.LaunchedEffect(Unit) {

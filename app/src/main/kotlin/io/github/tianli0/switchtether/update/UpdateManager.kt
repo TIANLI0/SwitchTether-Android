@@ -8,6 +8,7 @@ import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.provider.Settings
 import io.github.tianli0.switchtether.BuildConfig
 import io.github.tianli0.switchtether.remote.update.GithubReleases
@@ -20,12 +21,15 @@ import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -58,9 +62,11 @@ sealed interface UpdateState {
  */
 class UpdateManager(private val context: Context) {
     private val prefs = context.getSharedPreferences("updates", Context.MODE_PRIVATE)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .writeTimeout(30, TimeUnit.SECONDS)
         .build()
     private val github = GithubReleases(
         client,
@@ -71,6 +77,20 @@ class UpdateManager(private val context: Context) {
     private val _state = MutableStateFlow<UpdateState>(UpdateState.Idle)
     val state: StateFlow<UpdateState> = _state.asStateFlow()
 
+    /**
+     * System confirmation intent from [PackageInstaller.STATUS_PENDING_USER_ACTION]. Delivered to
+     * the foreground Activity (in `UpdateHost`) instead of calling `startActivity` from the
+     * `BroadcastReceiver`, which Android 14+ blocks under Background Activity Launch restrictions.
+     */
+    private val _confirmIntent = MutableStateFlow<Intent?>(null)
+    val confirmIntent: StateFlow<Intent?> = _confirmIntent.asStateFlow()
+
+    private var downloadJob: Job? = null
+    private var installJob: Job? = null
+    private var pendingApk: File? = null
+    private var pendingReleaseTag: String? = null
+    private var installPromptLaunchedAtMs: Long = 0L
+
     val currentVersion: SemVer = SemVer.parse(BuildConfig.VERSION_NAME) ?: SemVer(0, 0, 0)
 
     var includePrerelease: Boolean
@@ -78,6 +98,9 @@ class UpdateManager(private val context: Context) {
         set(v) {
             // The cached response belongs to the other endpoint (/latest vs /releases).
             prefs.edit().putBoolean(KEY_BETA, v).remove(KEY_ETAG).remove(KEY_BODY).apply()
+            if (_state.value !is UpdateState.Downloading && _state.value !is UpdateState.Verifying && _state.value !is UpdateState.Installing) {
+                _state.value = UpdateState.Idle
+            }
         }
 
     val lastCheckMs: Long get() = prefs.getLong(KEY_LAST_CHECK, 0)
@@ -118,37 +141,56 @@ class UpdateManager(private val context: Context) {
         return result
     }
 
-    /** Downloads, then verifies checksum and signature. Ends in ReadyToInstall / NeedsInstallPermission / Failed. */
+    /** Starts a single-flight download in the manager's own scope (survives sheet dismissal). */
+    fun startDownload(release: ReleaseInfo) {
+        if (downloadJob?.isActive == true && (_state.value as? UpdateState.Downloading)?.release?.tag == release.tag) return
+        downloadJob?.cancel()
+        downloadJob = scope.launch { download(release) }
+    }
+
+    /** Cancels an active download and returns to [UpdateState.Available]. */
+    fun cancelDownload() {
+        downloadJob?.cancel()
+        downloadJob = null
+    }
+
+    /** Downloads, then verifies checksum and signature. Ends in Installing / ReadyToInstall / NeedsInstallPermission / Failed. */
     suspend fun download(release: ReleaseInfo) {
         val apkAsset = release.apk ?: return fail(UpdateState.Reason.NO_APK_ASSET, null, release)
         val sumsAsset = release.checksums ?: return fail(UpdateState.Reason.NO_CHECKSUM, null, release)
         val dir = File(context.cacheDir, "updates").apply { deleteRecursively(); mkdirs() }
         val apk = File(dir, apkAsset.name)
+        // Enter Downloading immediately so the user gets instant feedback while SHA256SUMS.txt is fetched.
+        _state.value = UpdateState.Downloading(release, 0, apkAsset.size)
         try {
             val expected = withContext(Dispatchers.IO) {
                 val text = get(sumsAsset.url) { it.body.string() }
                 Sha256Sums.parse(text)[apkAsset.name]
             } ?: return fail(UpdateState.Reason.NO_CHECKSUM, apkAsset.name, release)
-            _state.value = UpdateState.Downloading(release, 0, apkAsset.size)
             withContext(Dispatchers.IO) {
                 get(apkAsset.url) { resp ->
                     val total = resp.body.contentLength().takeIf { it > 0 } ?: apkAsset.size
+                    _state.value = UpdateState.Downloading(release, 0, total)
                     resp.body.byteStream().use { input ->
                         apk.outputStream().use { out ->
                             val buf = ByteArray(64 * 1024)
                             var done = 0L
                             var lastEmit = 0L
+                            var lastEmitMs = SystemClock.elapsedRealtime()
                             while (true) {
                                 if (!kotlin.coroutines.coroutineContext.isActive) throw CancellationException()
                                 val n = input.read(buf)
                                 if (n < 0) break
                                 out.write(buf, 0, n)
                                 done += n
-                                if (done - lastEmit > 256 * 1024) {
+                                val now = SystemClock.elapsedRealtime()
+                                if (done - lastEmit >= 64 * 1024 || now - lastEmitMs >= 150L) {
                                     lastEmit = done
+                                    lastEmitMs = now
                                     _state.value = UpdateState.Downloading(release, done, total)
                                 }
                             }
+                            _state.value = UpdateState.Downloading(release, done, total.coerceAtLeast(done))
                         }
                     }
                 }
@@ -159,7 +201,14 @@ class UpdateManager(private val context: Context) {
                 apk.delete()
                 return fail(failure.first, failure.second, release)
             }
-            _state.value = if (canInstall()) UpdateState.ReadyToInstall(release, apk) else UpdateState.NeedsInstallPermission(release, apk)
+            pendingApk = apk
+            pendingReleaseTag = release.tag
+            if (canInstall()) {
+                _state.value = UpdateState.ReadyToInstall(release, apk)
+                install(release, apk)
+            } else {
+                _state.value = UpdateState.NeedsInstallPermission(release, apk)
+            }
         } catch (e: CancellationException) {
             apk.delete()
             _state.value = UpdateState.Available(release)
@@ -195,52 +244,105 @@ class UpdateManager(private val context: Context) {
         Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
-    /** Re-evaluates the permission after the user returns from system settings. */
+    /** Re-evaluates permission and recovers from an abandoned system installer prompt on resume. */
     fun refreshPermission() {
         val s = _state.value
-        if (s is UpdateState.NeedsInstallPermission && canInstall()) _state.value = UpdateState.ReadyToInstall(s.release, s.apk)
+        when {
+            s is UpdateState.NeedsInstallPermission && canInstall() -> {
+                _state.value = UpdateState.ReadyToInstall(s.release, s.apk)
+            }
+            s is UpdateState.Installing && _confirmIntent.value == null &&
+                installPromptLaunchedAtMs > 0L && SystemClock.elapsedRealtime() - installPromptLaunchedAtMs > 1500L -> {
+                // Some OEM installers (e.g. ColorOS) drop the STATUS_FAILURE_ABORTED broadcast when
+                // the user backs out of the confirmation dialog. Recover cleanly instead of staying stuck.
+                val apk = pendingApk?.takeIf { it.isFile && pendingReleaseTag == s.release.tag }
+                _state.value = if (apk != null) UpdateState.ReadyToInstall(s.release, apk) else UpdateState.Available(s.release)
+                installPromptLaunchedAtMs = 0L
+            }
+        }
     }
 
-    /** Hands a verified APK to PackageInstaller (the system asks the user to confirm). */
+    /** Retries installation if the verified APK is still cached; otherwise starts a fresh download. */
+    fun retry(release: ReleaseInfo) {
+        val apk = pendingApk?.takeIf { it.isFile && pendingReleaseTag == release.tag }
+        if (apk != null) install(release, apk) else startDownload(release)
+    }
+
+    /** Hands a verified APK to PackageInstaller on a background thread (the system asks the user to confirm). */
     fun install(release: ReleaseInfo, apk: File) {
+        if (!apk.isFile) {
+            startDownload(release)
+            return
+        }
         if (!canInstall()) {
             _state.value = UpdateState.NeedsInstallPermission(release, apk)
             return
         }
+        if (installJob?.isActive == true) return
+        _confirmIntent.value = null
+        installPromptLaunchedAtMs = 0L
         _state.value = UpdateState.Installing(release)
-        try {
-            val installer = context.packageManager.packageInstaller
-            val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
-                setAppPackageName(context.packageName)
-                setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
-            }
-            val id = installer.createSession(params)
-            installer.openSession(id).use { session ->
-                session.openWrite("base.apk", 0, apk.length()).use { out ->
-                    apk.inputStream().use { it.copyTo(out) }
-                    session.fsync(out)
+        installJob = scope.launch(Dispatchers.IO) {
+            var sessionId = -1
+            try {
+                val installer = context.packageManager.packageInstaller
+                val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+                    setAppPackageName(context.packageName)
+                    setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
                 }
-                val pi = PendingIntent.getBroadcast(
-                    context,
-                    id,
-                    Intent(context, InstallResultReceiver::class.java).setPackage(context.packageName),
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
-                )
-                session.commit(pi.intentSender)
+                sessionId = installer.createSession(params)
+                installer.openSession(sessionId).use { session ->
+                    session.openWrite("base.apk", 0, apk.length()).use { out ->
+                        apk.inputStream().use { it.copyTo(out) }
+                        session.fsync(out)
+                    }
+                    val pi = PendingIntent.getBroadcast(
+                        context,
+                        sessionId,
+                        Intent(context, InstallResultReceiver::class.java).setPackage(context.packageName),
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
+                    )
+                    session.commit(pi.intentSender)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (sessionId >= 0) runCatching { context.packageManager.packageInstaller.abandonSession(sessionId) }
+                fail(UpdateState.Reason.INSTALL_FAILED, e.message ?: e.javaClass.simpleName, release)
             }
-        } catch (e: IOException) {
-            fail(UpdateState.Reason.INSTALL_FAILED, e.message, release)
-        } catch (e: SecurityException) {
-            fail(UpdateState.Reason.INSTALL_FAILED, e.message, release)
         }
+    }
+
+    /** Called by [InstallResultReceiver] when PackageInstaller asks for user confirmation. */
+    internal fun onInstallPendingAction(confirm: Intent) {
+        _confirmIntent.value = confirm
+    }
+
+    /** Consumes the pending confirmation intent when the foreground Activity launches it. */
+    fun consumeConfirmIntent(): Intent? {
+        val i = _confirmIntent.value ?: return null
+        _confirmIntent.value = null
+        installPromptLaunchedAtMs = SystemClock.elapsedRealtime()
+        return i
     }
 
     /** Called by [InstallResultReceiver] with the session's final status. */
     internal fun onInstallResult(status: Int, message: String?) {
+        _confirmIntent.value = null
+        installPromptLaunchedAtMs = 0L
         val s = _state.value
         val release = (s as? UpdateState.Installing)?.release
-        if (status != PackageInstaller.STATUS_SUCCESS) {
-            _state.value = UpdateState.Failed(UpdateState.Reason.INSTALL_FAILED, message ?: "status $status", release)
+        when (status) {
+            PackageInstaller.STATUS_SUCCESS -> Unit
+            PackageInstaller.STATUS_FAILURE_ABORTED -> {
+                val apk = pendingApk?.takeIf { it.isFile && release != null && pendingReleaseTag == release.tag }
+                if (release != null && apk != null) {
+                    _state.value = UpdateState.ReadyToInstall(release, apk)
+                } else if (release != null) {
+                    _state.value = UpdateState.Available(release)
+                }
+            }
+            else -> _state.value = UpdateState.Failed(UpdateState.Reason.INSTALL_FAILED, message ?: "status $status", release)
         }
     }
 

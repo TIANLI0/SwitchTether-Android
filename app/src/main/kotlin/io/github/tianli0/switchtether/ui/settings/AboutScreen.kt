@@ -65,8 +65,12 @@ fun AboutScreen(onBack: () -> Unit, onOpen: (Route) -> Unit) {
                         summary = updateSummary(updState, BuildConfig.VERSION_NAME),
                         cardListPosition = CardListPosition.Head,
                         onClick = {
-                            scope.launch {
-                                if (container.updates.check() is UpdateState.Available) container.showUpdateRequest.value = true
+                            when {
+                                updState is UpdateState.Checking -> Unit
+                                updState.release() != null -> container.showUpdateRequest.value = true
+                                else -> scope.launch {
+                                    if (container.updates.check() is UpdateState.Available) container.showUpdateRequest.value = true
+                                }
                             }
                         },
                         modifier = Modifier.testTag("update-check"),

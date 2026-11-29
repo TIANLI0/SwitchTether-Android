@@ -1,34 +1,38 @@
 package io.github.tianli0.switchtether.ui.settings
 
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.Spacer
-import io.github.suqi8.coui.kmp.layout.DialogButtonBarAction
-import io.github.tianli0.coui17.patterns.PageDefaults
-import io.github.tianli0.coui17.patterns.SheetButtons
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.lifecycle.compose.LifecycleResumeEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.launch
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.suqi8.coui.kmp.basic.LinearProgressIndicator
+import io.github.suqi8.coui.kmp.basic.RotatingProgressIndicator
 import io.github.suqi8.coui.kmp.basic.Text
+import io.github.suqi8.coui.kmp.layout.DialogButtonBarAction
 import io.github.suqi8.coui.kmp.theme.COUITheme
+import io.github.tianli0.coui17.patterns.PageDefaults
 import io.github.tianli0.coui17.patterns.PanelSheet
+import io.github.tianli0.coui17.patterns.SheetButtons
 import io.github.tianli0.switchtether.R
 import io.github.tianli0.switchtether.remote.update.ReleaseInfo
 import io.github.tianli0.switchtether.ui.common.Formatters
@@ -65,7 +69,7 @@ private fun failureText(f: UpdateState.Failed): String = stringResource(
     },
 )
 
-private fun UpdateState.release(): ReleaseInfo? = when (this) {
+internal fun UpdateState.release(): ReleaseInfo? = when (this) {
     is UpdateState.Available -> release
     is UpdateState.Downloading -> release
     is UpdateState.Verifying -> release
@@ -85,7 +89,9 @@ fun UpdateSheet(
     show: Boolean,
     state: UpdateState,
     onDownload: (ReleaseInfo) -> Unit,
+    onCancelDownload: () -> Unit,
     onInstall: () -> Unit,
+    onRetry: (ReleaseInfo) -> Unit,
     onGrant: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -99,9 +105,14 @@ fun UpdateSheet(
         val dev = LocalDevColors.current
         val (label, action) = when (state) {
             is UpdateState.Available -> stringResource(R.string.update_download) to { onDownload(r) }
+            is UpdateState.Downloading -> stringResource(R.string.action_cancel) to onCancelDownload
             is UpdateState.ReadyToInstall -> stringResource(R.string.update_install) to onInstall
             is UpdateState.NeedsInstallPermission -> stringResource(R.string.update_grant) to onGrant
-            is UpdateState.Failed -> if (state.reason == UpdateState.Reason.NETWORK) stringResource(R.string.update_retry) to { onDownload(r) } else null to null
+            is UpdateState.Failed -> if (state.reason == UpdateState.Reason.NETWORK || state.reason == UpdateState.Reason.INSTALL_FAILED) {
+                stringResource(R.string.update_retry) to { onRetry(r) }
+            } else {
+                null to null
+            }
             else -> null to null
         }
         Column(Modifier.fillMaxWidth()) {
@@ -119,14 +130,43 @@ fun UpdateSheet(
             ) {
                 when (state) {
                     is UpdateState.Downloading -> {
-                        LinearProgressIndicator(
-                            progress = androidx.compose.animation.core.animateFloatAsState(if (state.total > 0) (state.done.toFloat() / state.total).coerceIn(0f, 1f) else 0f, label = "download").value,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        Text(stringResource(R.string.update_progress, Formatters.bytes(state.done), Formatters.bytes(state.total)), style = COUITheme.textStyles.body2, color = COUITheme.colorScheme.onSurface)
+                        if (state.done > 0L && state.total > 0L) {
+                            LinearProgressIndicator(
+                                progress = androidx.compose.animation.core.animateFloatAsState(
+                                    (state.done.toFloat() / state.total).coerceIn(0f, 1f),
+                                    label = "download",
+                                ).value,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Text(
+                                stringResource(R.string.update_progress, Formatters.bytes(state.done), Formatters.bytes(state.total)),
+                                style = COUITheme.textStyles.body2,
+                                color = COUITheme.colorScheme.onSurface,
+                            )
+                        } else {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                RotatingProgressIndicator(color = COUITheme.colorScheme.primary, size = 18.dp, ringDiameter = 14.4.dp, strokeWidth = 2.dp)
+                                Spacer(Modifier.size(10.dp))
+                                Text(stringResource(R.string.update_downloading), style = COUITheme.textStyles.body2, color = COUITheme.colorScheme.onSurface)
+                            }
+                        }
                     }
-                    is UpdateState.Verifying -> Text(stringResource(R.string.update_verifying), style = COUITheme.textStyles.body2, color = COUITheme.colorScheme.onSurface)
-                    is UpdateState.Failed -> Text(failureText(state), style = COUITheme.textStyles.body2, fontWeight = FontWeight.Medium, color = dev.danger)
+                    is UpdateState.Verifying -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        RotatingProgressIndicator(color = COUITheme.colorScheme.primary, size = 18.dp, ringDiameter = 14.4.dp, strokeWidth = 2.dp)
+                        Spacer(Modifier.size(10.dp))
+                        Text(stringResource(R.string.update_verifying), style = COUITheme.textStyles.body2, color = COUITheme.colorScheme.onSurface)
+                    }
+                    is UpdateState.Installing -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        RotatingProgressIndicator(color = COUITheme.colorScheme.primary, size = 18.dp, ringDiameter = 14.4.dp, strokeWidth = 2.dp)
+                        Spacer(Modifier.size(10.dp))
+                        Text(stringResource(R.string.update_installing), style = COUITheme.textStyles.body2, color = COUITheme.colorScheme.onSurface)
+                    }
+                    is UpdateState.Failed -> {
+                        Text(failureText(state), style = COUITheme.textStyles.body2, fontWeight = FontWeight.Medium, color = dev.danger)
+                        state.detail?.takeIf { it.isNotBlank() }?.let { detail ->
+                            Text(detail, style = COUITheme.textStyles.footnote2, color = COUITheme.colorScheme.onSurfaceVariantSummary)
+                        }
+                    }
                     is UpdateState.NeedsInstallPermission -> Text(stringResource(R.string.update_grant_hint), style = COUITheme.textStyles.body2, color = COUITheme.colorScheme.onSurface)
                     else -> Unit
                 }
@@ -134,15 +174,17 @@ fun UpdateSheet(
             if (label != null && action != null) {
                 SheetButtons(primary = DialogButtonBarAction(text = label, onClick = action), modifier = Modifier.testTag("update-action"))
             } else {
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(16.dp))
             }
         }
     }
 }
 
 /**
- * Hosts the update sheet for the whole app: opened from Settings → 检查更新 or from the
- * "new version" notification; re-checks the install permission when the user comes back.
+ * Hosts the update sheet for whichever window is currently resumed (MainActivity or PageActivity):
+ * opened from Settings → About → 检查更新 or from the "new version" notification; re-checks the
+ * install permission on resume and launches PackageInstaller's user-confirmation intent from the
+ * foreground Activity (avoiding Android 14+ background-activity-launch blocks).
  */
 @Composable
 fun UpdateHost() {
@@ -150,26 +192,42 @@ fun UpdateHost() {
     val updates = container.updates
     val state by updates.state.collectAsStateWithLifecycle()
     val show by container.showUpdateRequest.collectAsStateWithLifecycle()
-    val scope = rememberCoroutineScope()
-    LaunchedEffect(show) {
-        if (show && state.release() == null) {
+    val confirm by updates.confirmIntent.collectAsStateWithLifecycle()
+    var windowResumed by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+
+    LifecycleResumeEffect(Unit) {
+        windowResumed = true
+        updates.refreshPermission()
+        onPauseOrDispose { windowResumed = false }
+    }
+    LaunchedEffect(show, windowResumed) {
+        if (show && windowResumed && state.release() == null) {
             val r = updates.check()
             if (r !is UpdateState.Available) container.showUpdateRequest.value = false
         }
     }
-    LifecycleResumeEffect(Unit) {
-        updates.refreshPermission()
-        onPauseOrDispose { }
+    LaunchedEffect(confirm, windowResumed) {
+        if (confirm != null && windowResumed) {
+            val intent = updates.consumeConfirmIntent() ?: return@LaunchedEffect
+            runCatching { context.startActivity(intent) }.onFailure { err ->
+                updates.onInstallResult(
+                    android.content.pm.PackageInstaller.STATUS_FAILURE,
+                    err.message ?: err.javaClass.simpleName,
+                )
+            }
+        }
     }
-    val context = LocalContext.current
     UpdateSheet(
-        show = show,
+        show = show && windowResumed,
         state = state,
-        onDownload = { r -> scope.launch { updates.download(r) } },
+        onDownload = { r -> updates.startDownload(r) },
+        onCancelDownload = { updates.cancelDownload() },
         onInstall = {
             val s = updates.state.value
             if (s is UpdateState.ReadyToInstall) updates.install(s.release, s.apk)
         },
+        onRetry = { r -> updates.retry(r) },
         onGrant = { runCatching { context.startActivity(updates.installPermissionIntent()) } },
         onDismiss = { container.showUpdateRequest.value = false },
     )
