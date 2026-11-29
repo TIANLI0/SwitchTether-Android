@@ -36,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import io.github.tianli0.coui17.patterns.glassSurface
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource

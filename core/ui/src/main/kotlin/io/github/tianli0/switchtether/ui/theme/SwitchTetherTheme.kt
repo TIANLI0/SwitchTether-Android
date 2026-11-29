@@ -62,11 +62,12 @@ data class DevColors(
             string = Color(0xFF0A7A3F),
             comment = Color(0xFF7A808A),
             number = Color(0xFF0B5CAD),
-            ok = Color(0xFF1E8E3E),
-            warn = Color(0xFFB26A00),
-            danger = Color(0xFFD93025),
-            info = Color(0xFF1F6BFF),
-            neutral = Color(0xFF6B7280),
+            // Aligned with COUI-Kit CouiColor.Day semantic tokens for crisp legibility on capsules & cards.
+            ok = Color(0xFF00BD13),
+            warn = Color(0xFFFF7700),
+            danger = Color(0xFFEB3B2F),
+            info = Color(0xFF0080FF),
+            neutral = Color(0xFF474747),
         )
         val Dark = DevColors(
             isDark = true,
@@ -84,11 +85,12 @@ data class DevColors(
             string = Color(0xFF8BD8A8),
             comment = Color(0xFF8A9099),
             number = Color(0xFF8CC4FF),
-            ok = Color(0xFF5CCB7D),
-            warn = Color(0xFFF2B24C),
-            danger = Color(0xFFFF7A70),
-            info = Color(0xFF4D9AFF),
-            neutral = Color(0xFF9AA1AB),
+            // Aligned with COUI-Kit CouiColor.Night semantic tokens.
+            ok = Color(0xFF24B232),
+            warn = Color(0xFFF08222),
+            danger = Color(0xFFEB493D),
+            info = Color(0xFF1A8CFF),
+            neutral = Color(0xFF9E9E9E),
         )
     }
 }
