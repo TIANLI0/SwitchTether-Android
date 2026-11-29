@@ -1,11 +1,12 @@
 package io.github.tianli0.switchtether.ui.common
 
+import android.os.Build
+import android.view.RoundedCorner
 import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -15,7 +16,11 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.suqi8.coui.kmp.squircle.SquircleShape
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.launch
 
@@ -61,6 +66,7 @@ fun rememberPredictiveBack(enabled: Boolean = true, onBack: () -> Unit): Modifie
             throw c
         }
     }
+    val deviceCorner = rememberDeviceCornerRadius()
     return Modifier.graphicsLayer {
         val p = backEase(progress.value)
         if (p <= 0f) return@graphicsLayer
@@ -69,8 +75,26 @@ fun rememberPredictiveBack(enabled: Boolean = true, onBack: () -> Unit): Modifie
         scaleY = scale
         val shift = MAX_SHIFT.toPx() * p
         translationX = if (edge == BackEventCompat.EDGE_RIGHT) -shift else shift
-        shape = RoundedCornerShape(MAX_CORNER * p)
+        shape = SquircleShape(deviceCorner * p)
         clip = true
+    }
+}
+
+/**
+ * Reads the device's physical top-left display corner radius on API 31+ (COUI-Kit `AOSP`
+ * predictive-back preset), falling back to [MAX_CORNER] when unavailable.
+ */
+@Composable
+private fun rememberDeviceCornerRadius(): Dp {
+    val view = LocalView.current
+    val density = LocalDensity.current
+    return remember(view, density) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val px = view.rootWindowInsets?.getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT)?.radius ?: 0
+            if (px > 0) with(density) { px.toDp() } else MAX_CORNER
+        } else {
+            MAX_CORNER
+        }
     }
 }
 

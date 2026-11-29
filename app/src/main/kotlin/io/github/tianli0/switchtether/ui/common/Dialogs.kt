@@ -1,7 +1,12 @@
 package io.github.tianli0.switchtether.ui.common
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
+import io.github.suqi8.coui.kmp.layout.AlertDialogStyle
 import io.github.suqi8.coui.kmp.window.WindowAlertDialog
 import io.github.tianli0.switchtether.R
 import io.github.tianli0.switchtether.remote.command.CommandStatus
@@ -15,56 +20,62 @@ import io.github.tianli0.switchtether.remote.command.CommandStatus
  */
 @Composable
 fun CommandPromptDialog(prompt: CommandPrompt?, onCheckStatus: () -> Unit, onRetry: () -> Unit, onDismiss: () -> Unit) {
-    if (prompt == null) {
-        WindowAlertDialog(show = false, onConfirm = {}, onCancel = {})
-        return
+    // Keep one resident WindowAlertDialog and remember the last non-null prompt so the exit
+    // animation plays with the dialog's content intact instead of snapping away on dismiss.
+    var lastPrompt by remember { mutableStateOf(prompt) }
+    if (prompt != null) lastPrompt = prompt
+    val shown = prompt ?: lastPrompt
+    val title = shown?.let { p ->
+        when (p.kind) {
+            CommandPrompt.Kind.UNKNOWN -> stringResource(R.string.cmd_unknown_title, p.label)
+            CommandPrompt.Kind.NOT_SENT -> stringResource(R.string.cmd_not_sent_title, p.label)
+            CommandPrompt.Kind.IN_PROGRESS -> stringResource(R.string.cmd_in_progress_title, p.label)
+            CommandPrompt.Kind.REJECTED -> stringResource(R.string.cmd_rejected_title, p.label)
+            CommandPrompt.Kind.BLOCKED -> stringResource(R.string.cmd_blocked_title, p.label)
+            CommandPrompt.Kind.STEP_UP_REQUIRED -> stringResource(R.string.cmd_step_up_title, p.label)
+        }
     }
-    val title = when (prompt.kind) {
-        CommandPrompt.Kind.UNKNOWN -> stringResource(R.string.cmd_unknown_title, prompt.label)
-        CommandPrompt.Kind.NOT_SENT -> stringResource(R.string.cmd_not_sent_title, prompt.label)
-        CommandPrompt.Kind.IN_PROGRESS -> stringResource(R.string.cmd_in_progress_title, prompt.label)
-        CommandPrompt.Kind.REJECTED -> stringResource(R.string.cmd_rejected_title, prompt.label)
-        CommandPrompt.Kind.BLOCKED -> stringResource(R.string.cmd_blocked_title, prompt.label)
-        CommandPrompt.Kind.STEP_UP_REQUIRED -> stringResource(R.string.cmd_step_up_title, prompt.label)
+    val statusLine = shown?.status?.let { s ->
+        when (s) {
+            is CommandStatus.Succeeded -> stringResource(R.string.cmd_status_succeeded)
+            is CommandStatus.Failed -> stringResource(R.string.cmd_status_failed)
+            is CommandStatus.Pending -> stringResource(R.string.cmd_status_pending)
+            is CommandStatus.Interrupted -> stringResource(R.string.cmd_status_interrupted)
+            CommandStatus.NotFound -> stringResource(R.string.cmd_status_not_found)
+            is CommandStatus.Unreachable -> stringResource(R.string.cmd_status_unreachable)
+        }
     }
-    val statusLine = when (val s = prompt.status) {
-        null -> null
-        is CommandStatus.Succeeded -> stringResource(R.string.cmd_status_succeeded)
-        is CommandStatus.Failed -> stringResource(R.string.cmd_status_failed)
-        is CommandStatus.Pending -> stringResource(R.string.cmd_status_pending)
-        is CommandStatus.Interrupted -> stringResource(R.string.cmd_status_interrupted)
-        CommandStatus.NotFound -> stringResource(R.string.cmd_status_not_found)
-        is CommandStatus.Unreachable -> stringResource(R.string.cmd_status_unreachable)
+    val body = shown?.let { p ->
+        buildString {
+            append(
+                when (p.kind) {
+                    CommandPrompt.Kind.UNKNOWN -> stringResource(R.string.cmd_unknown_body)
+                    CommandPrompt.Kind.NOT_SENT -> stringResource(R.string.cmd_not_sent_body)
+                    CommandPrompt.Kind.IN_PROGRESS -> stringResource(R.string.cmd_in_progress_body)
+                    CommandPrompt.Kind.REJECTED -> stringResource(R.string.cmd_rejected_body)
+                    CommandPrompt.Kind.BLOCKED -> stringResource(R.string.cmd_blocked_body)
+                    CommandPrompt.Kind.STEP_UP_REQUIRED -> stringResource(R.string.cmd_step_up_body)
+                },
+            )
+            statusLine?.let { append("\n\n").append(it) }
+            p.detail?.takeIf { it.isNotBlank() }?.let { append("\n\n").append(it) }
+        }
     }
-    val body = buildString {
-        append(
-            when (prompt.kind) {
-                CommandPrompt.Kind.UNKNOWN -> stringResource(R.string.cmd_unknown_body)
-                CommandPrompt.Kind.NOT_SENT -> stringResource(R.string.cmd_not_sent_body)
-                CommandPrompt.Kind.IN_PROGRESS -> stringResource(R.string.cmd_in_progress_body)
-                CommandPrompt.Kind.REJECTED -> stringResource(R.string.cmd_rejected_body)
-                CommandPrompt.Kind.BLOCKED -> stringResource(R.string.cmd_blocked_body)
-                CommandPrompt.Kind.STEP_UP_REQUIRED -> stringResource(R.string.cmd_step_up_body)
-            },
-        )
-        statusLine?.let { append("\n\n").append(it) }
-        prompt.detail?.takeIf { it.isNotBlank() }?.let { append("\n\n").append(it) }
-    }
-    val canCheck = prompt.canCheckStatus
-    val retryId = prompt.retryId
     val (confirmText, onConfirm) = when {
-        prompt.busy -> stringResource(R.string.cmd_checking) to {}
-        canCheck -> stringResource(R.string.cmd_check_status) to onCheckStatus
-        retryId != null -> stringResource(R.string.action_retry) to onRetry
+        shown == null -> stringResource(R.string.action_ok) to onDismiss
+        shown.busy -> stringResource(R.string.cmd_checking) to {}
+        shown.canCheckStatus -> stringResource(R.string.cmd_check_status) to onCheckStatus
+        shown.retryId != null -> stringResource(R.string.action_retry) to onRetry
         else -> stringResource(R.string.action_ok) to onDismiss
     }
     WindowAlertDialog(
-        show = true,
+        show = prompt != null,
         onConfirm = onConfirm,
         onCancel = onDismiss,
         title = title,
         summary = body,
         confirmText = confirmText,
         cancelText = stringResource(R.string.action_close),
+        style = AlertDialogStyle.Bottom,
     )
 }

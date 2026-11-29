@@ -391,7 +391,8 @@ fun MainShell() {
                                 startAccessoryVisible = listTab,
                                 endAccessoryVisible = listTab,
                                 startAccessory = { BarAccessory(AppIcons.Search, searchLabel, enabled = listTab) { nav.openSessionsSearch() } },
-                                endAccessory = { BarAccessory(AppIcons.Add, newSessionLabel, enabled = listTab) { showNewSession = true } },
+                                // COUI-Kit coloredActionStyle(): accent fill + white glyph for the primary creation action.
+                                endAccessory = { BarAccessory(AppIcons.Add, newSessionLabel, enabled = listTab, accent = true) { showNewSession = true } },
                             ) {
                                 items.forEach { item ->
                                     val selected = nav.tab == item.tab
@@ -477,16 +478,19 @@ private fun detailNavigator(nav: NavViewModel, pages: io.github.tianli0.switchte
  * the bar draws the glass ball, its press light and spring; this is the icon and the click.
  */
 @Composable
-private fun BarAccessory(icon: ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
+private fun BarAccessory(icon: ImageVector, label: String, enabled: Boolean, accent: Boolean = false, onClick: () -> Unit) {
+    val bg = if (accent) Modifier.background(COUITheme.colorScheme.primary) else Modifier
+    val tint = if (accent) COUITheme.colorScheme.onPrimary else COUITheme.colorScheme.onSurface
     Box(
         Modifier
             .fillMaxSize()
             .clip(androidx.compose.foundation.shape.CircleShape)
+            .then(bg)
             .clickable(enabled = enabled, role = Role.Button, onClickLabel = label, interactionSource = null, indication = null, onClick = onClick)
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription = null, tint = COUITheme.colorScheme.onSurface)
+        Icon(icon, contentDescription = null, tint = tint)
     }
 }
 
@@ -518,7 +522,7 @@ private fun Destination(
             SessionDetailScreen(top.sessionId, top.title, onBack, onOpenSession = { id, title -> nav.replace(Route.SessionDetail(id, title)) }, onOpenRoute = nav::open)
         }
         is Route.Subagent -> io.github.tianli0.switchtether.ui.sessions.SubagentScreen(top.sessionId, top.agentId, top.title, onBack, onOpen = nav::open, agent = top.agent)
-        is Route.SubagentTree -> io.github.tianli0.switchtether.ui.sessions.SubagentTreeScreen(top.sessionId, onBack, onOpen = nav::open, agent = top.agent)
+        is Route.SubagentTree -> io.github.tianli0.switchtether.ui.sessions.SubagentTreeScreen(top.sessionId, onBack, onOpen = nav::open, agent = top.agent, focusAgentId = top.focusAgentId, focusTaskId = top.focusTaskId)
         is Route.SessionTools -> io.github.tianli0.switchtether.ui.sessions.SessionToolsScreen(top.sessionId, onBack)
         // Every entry point opens the one launcher sheet (the folder picker returns to it).
         Route.NewSession -> {

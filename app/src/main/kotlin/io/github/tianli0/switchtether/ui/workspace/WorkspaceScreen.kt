@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import io.github.tianli0.coui17.patterns.focusedImePadding
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -48,6 +49,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.suqi8.coui.kmp.basic.BasicComponent
 import io.github.suqi8.coui.kmp.basic.ChipTabData
 import io.github.suqi8.coui.kmp.basic.ChipTabGroup
+import io.github.suqi8.coui.kmp.basic.DropdownArrowEndAction
 import io.github.suqi8.coui.kmp.basic.EmptyState
 import io.github.suqi8.coui.kmp.basic.SmallTitle
 import io.github.suqi8.coui.kmp.basic.TabRowWithContour
@@ -160,7 +162,13 @@ fun WorkspaceScreen(onOpen: (Route) -> Unit) {
                                 else -> null
                             },
                             startAction = { RowIcon(AppIcons.Add) },
+                            endActions = {
+                                DropdownArrowEndAction(
+                                    actionColor = if (term.online && !term.busy) COUITheme.colorScheme.onSurfaceVariantSummary else COUITheme.colorScheme.disabledOnSecondaryVariant,
+                                )
+                            },
                             enabled = term.online && !term.busy,
+                            holdDownState = showShells,
                             onClick = { showShells = true },
                             cardListPosition = cardListPositionOf(term.terminals.size, term.terminals.size + 1),
                         )
@@ -284,10 +292,10 @@ fun FilesPage(onBack: () -> Unit, onOpenDownloads: () -> Unit = {}) {
         if (ownHeader) {
             Box(
                 Modifier.fillMaxSize().background(io.github.tianli0.coui17.patterns.pageContainerColor())
-                    .statusBarsPadding().navigationBarsPadding().imePadding(),
+                    .statusBarsPadding().navigationBarsPadding().focusedImePadding(),
             ) { FilesPane(st, vm, onOpenDownloads, onBack = onBack) }
         } else {
-            Page(title = stringResource(R.string.ws_files), onBack = back, large = false, modifier = Modifier.imePadding()) {
+            Page(title = stringResource(R.string.ws_files), onBack = back, large = false, modifier = Modifier.focusedImePadding()) {
                 FilesPane(st, vm, onOpenDownloads)
             }
         }

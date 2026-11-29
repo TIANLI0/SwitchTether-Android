@@ -660,21 +660,26 @@ fun SessionDetailContent(
     var showCost by rememberSaveable { mutableStateOf(false) }
     val usageBreakdown = remember(state.log, summary?.agent) { sessionUsageBreakdown(state.log.events, summary?.agent) }
     // Scans of the whole log, redone only when the log changes (not on every recomposition).
-    val hasAgents = summary?.agent in SUBAGENT_AGENTS && remember(state.log) {
+    val sessionLive = summary?.isLive == true
+    val reportedActive = if (sessionLive) (summary?.activeTasks ?: 0) else 0
+    val hasAgents = summary?.agent in SUBAGENT_AGENTS && (reportedActive > 0 || remember(state.log) {
         state.log.events.any {
             it.kind == io.github.tianli0.switchtether.remote.protocol.EventKinds.SUBAGENT ||
                 (it.kind == io.github.tianli0.switchtether.remote.protocol.EventKinds.TOOL_CALL && it.data.bool("background") == true)
         }
-    }
+    })
     val agentsDot = remember(state.log, summary?.waitingFor) { agentsPillState(state) }
     // What runs right now: nothing does once the session has ended (a row left "running" by an
     // interrupted turn or a closed process is not shown as running).
-    val sessionLive = summary?.isLive == true
-    val backgroundTasks = remember(state.log, sessionLive) { backgroundTaskCounts(state).let { (all, running) -> all to if (sessionLive) running else 0 } }
+    val logBgTasks = remember(state.log, sessionLive) { backgroundTaskCounts(state).let { (all, running) -> all to if (sessionLive) running else 0 } }
     val subagentCount = remember(state.log) { state.log.events.count { it.kind == io.github.tianli0.switchtether.remote.protocol.EventKinds.SUBAGENT } }
     val subagentRunning = remember(state.log, sessionLive) {
         if (!sessionLive) 0 else state.log.events.count { it.kind == io.github.tianli0.switchtether.remote.protocol.EventKinds.SUBAGENT && it.data.str("status") == "running" }
     }
+    // If the desktop reports active background work (e.g. Antigravity subagents/tasks outside the
+    // newest 300 events), surface a capsule so the Agent map is always reachable.
+    val extraRunning = (reportedActive - subagentRunning - logBgTasks.second).coerceAtLeast(0)
+    val backgroundTasks = (logBgTasks.first + extraRunning) to (logBgTasks.second + extraRunning)
     // The read-only tip explains once; the read-only composer bar keeps saying it afterwards.
     val appCtx = androidx.compose.ui.platform.LocalContext.current.applicationContext
     val hints = remember(appCtx) { (appCtx as? io.github.tianli0.switchtether.SwitchTetherApp)?.container?.hintPrefs }
@@ -919,11 +924,11 @@ private fun StatusChipRow(
     val bg = io.github.tianli0.coui17.patterns.pageContainerColor().compositeOver(COUITheme.colorScheme.background)
     Column(
         modifier.padding(horizontal = 8.dp, vertical = 2.dp).clip(SquircleShape(18.dp))
-            .clickable(role = Role.Button, onClickLabel = stringResource(R.string.session_info), onClick = onInfo).padding(vertical = 4.dp)
+            .clickable(role = Role.Button, onClickLabel = stringResource(R.string.session_info), onClick = onInfo).padding(vertical = 6.dp)
             .testTag("session-info-row"),
     ) {
         val chipScroll = rememberScrollState()
-        Row(Modifier.edgeFade(chipScroll).horizontalScroll(chipScroll).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.edgeFade(chipScroll).horizontalScroll(chipScroll).padding(horizontal = 8.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             // A finished turn with sub-agents / background tasks still running is not idle: it says
             // so (the desktop's `activeTasks`, else what this page's log shows running).
             val activeFallback = subagentRunning + backgroundTasks.second

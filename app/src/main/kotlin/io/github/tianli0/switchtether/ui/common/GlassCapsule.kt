@@ -1,5 +1,7 @@
 package io.github.tianli0.switchtether.ui.common
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Row
@@ -11,29 +13,42 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import io.github.suqi8.coui.kmp.basic.SpotLightDefaults
 import io.github.suqi8.coui.kmp.basic.couiTouchMotion
 import io.github.suqi8.coui.kmp.theme.COUITheme
-import io.github.tianli0.coui17.patterns.glassSurface
+import io.github.tianli0.coui17.patterns.floatingHalo
+import io.github.tianli0.coui17.patterns.pageContainerColor
 
 /**
- * A 30dp capsule floating over the conversation (the run-settings chip, "stop"): frosted glass
- * like the composer under it, with COUI's touch motion — the capsule gives under the finger and
- * the press spotlight follows it, as `COUIButton` does.
+ * A 36dp floating pill over the conversation (e.g. "back to latest" / "N new messages"): opaque
+ * elevated COUI surface with a crisp hairline rim and soft floating shadow so it stays clearly
+ * legible over scrolling text and code blocks, paired with COUI's touch motion — it gives under
+ * the finger and the press spotlight follows it.
  */
 @Composable
 fun GlassCapsule(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable RowScope.() -> Unit) {
     val shape = RoundedCornerShape(50)
-    val dark = COUITheme.colorScheme.background.luminance() < 0.5f
+    val scheme = COUITheme.colorScheme
+    val dark = scheme.background.luminance() < 0.5f
+    val fill = if (dark) {
+        Color(0xFF2C2C2E)
+    } else {
+        scheme.surfaceContainer.compositeOver(pageContainerColor().compositeOver(scheme.background))
+    }
+    val rim = if (dark) Color.White.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.08f)
     val interaction = remember { MutableInteractionSource() }
     Row(
         modifier
-            .heightIn(min = 30.dp)
+            .heightIn(min = 36.dp)
+            .floatingHalo(shape)
             .couiTouchMotion(
-                surface = Modifier.glassSurface(shape),
+                surface = Modifier.clip(shape).background(fill).border(0.5.dp, rim, shape),
                 enabled = enabled,
                 shape = shape,
                 lightParams = SpotLightDefaults.capsuleParams2(dark),
@@ -43,7 +58,7 @@ fun GlassCapsule(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Bo
                 consumeDrag = true,
             )
             .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 11.dp),
+            .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         content = content,
     )

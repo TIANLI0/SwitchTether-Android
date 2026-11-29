@@ -250,7 +250,16 @@ private fun SessionGroup(
                 pinned = s.id in pins,
                 onLongClick = { menuFor = s },
                 holdDown = menuFor?.id == s.id,
-                bottom = running?.let { a -> { ActivityLines(a) { onOpen(Route.SubagentTree(s.id, s.agent)) } } },
+                bottom = running?.let { a ->
+                    {
+                        ActivityLines(
+                            a = a,
+                            onOpenAgent = { n -> onOpen(Route.Subagent(s.id, n.agentId, n.description ?: n.agentType, s.agent)) },
+                            onOpenTask = { t -> onOpen(Route.SubagentTree(s.id, s.agent, focusTaskId = t.taskId ?: t.callId)) },
+                            onOpenMap = { onOpen(Route.SubagentTree(s.id, s.agent)) },
+                        )
+                    }
+                },
                 // Older desktops send no `activeTasks`: what Home's Agent map poll saw running.
                 activeFallback = activity[s.id]?.let { a -> a.agents.size + a.tasks.size },
             )
@@ -304,7 +313,12 @@ fun RowIcon(icon: androidx.compose.ui.graphics.vector.ImageVector) {
  * the session's Agent map.
  */
 @Composable
-private fun ActivityLines(a: SessionActivity, onOpenMap: () -> Unit) {
+private fun ActivityLines(
+    a: SessionActivity,
+    onOpenAgent: (io.github.tianli0.switchtether.remote.session.SubagentNode) -> Unit,
+    onOpenTask: (io.github.tianli0.switchtether.remote.session.BackgroundTaskNode) -> Unit,
+    onOpenMap: () -> Unit,
+) {
     val dev = LocalDevColors.current
     val now = io.github.tianli0.switchtether.ui.common.MinuteClock.now.longValue
     val lines = buildList<@Composable () -> Unit> {
@@ -320,7 +334,7 @@ private fun ActivityLines(a: SessionActivity, onOpenMap: () -> Unit) {
                     detail = if (waiting) stringResource(R.string.agent_map_waiting_permission) else n.activity?.takeIf { it.isNotBlank() },
                     detailColor = if (waiting) dev.warn else COUITheme.colorScheme.onSurfaceVariantSummary,
                     trailing = io.github.tianli0.switchtether.ui.sessions.agentElapsed(n, now)?.let { io.github.tianli0.switchtether.ui.sessions.durationText(it) },
-                    onClick = onOpenMap,
+                    onClick = { onOpenAgent(n) },
                 )
             }
         }
@@ -332,7 +346,7 @@ private fun ActivityLines(a: SessionActivity, onOpenMap: () -> Unit) {
                     detail = null,
                     detailColor = COUITheme.colorScheme.onSurfaceVariantSummary,
                     trailing = io.github.tianli0.switchtether.ui.sessions.rfcMs(t.startedAt)?.let { io.github.tianli0.switchtether.ui.sessions.durationText(now - it) },
-                    onClick = onOpenMap,
+                    onClick = { onOpenTask(t) },
                 )
             }
         }

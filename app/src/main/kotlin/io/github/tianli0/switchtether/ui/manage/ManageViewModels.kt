@@ -383,6 +383,8 @@ class ToggleListViewModel(
 ) : ViewModel() {
     private val _state = MutableStateFlow(ToggleListState(kind))
     val state: StateFlow<ToggleListState> = _state.asStateFlow()
+    private val _togglingId = MutableStateFlow<String?>(null)
+    val togglingId: StateFlow<String?> = _togglingId.asStateFlow()
     val commands = CommandTracker(viewModelScope) { repo.commandStatus(it) }
 
     init {
@@ -426,11 +428,19 @@ class ToggleListViewModel(
 
     fun toggle(label: String, id: String, enabled: Boolean) {
         val app = _state.value.app
-        commands.run(label, onSuccess = { load() }) { cmd ->
-            when (kind) {
-                ToggleListKind.MCP -> repo.toggleMcp(id, app, enabled, cmd)
-                ToggleListKind.SKILLS -> repo.toggleSkill(id, app, enabled, cmd)
-                ToggleListKind.PROMPTS -> repo.enablePrompt(app, id, cmd)
+        _togglingId.value = id
+        commands.run(label, onSuccess = {
+            if (_togglingId.value == id) _togglingId.value = null
+            load()
+        }) { cmd ->
+            try {
+                when (kind) {
+                    ToggleListKind.MCP -> repo.toggleMcp(id, app, enabled, cmd)
+                    ToggleListKind.SKILLS -> repo.toggleSkill(id, app, enabled, cmd)
+                    ToggleListKind.PROMPTS -> repo.enablePrompt(app, id, cmd)
+                }
+            } finally {
+                if (_togglingId.value == id) _togglingId.value = null
             }
         }
     }

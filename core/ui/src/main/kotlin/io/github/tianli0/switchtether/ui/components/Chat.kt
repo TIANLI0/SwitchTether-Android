@@ -23,6 +23,10 @@ import androidx.compose.ui.unit.dp
 import io.github.suqi8.coui.kmp.basic.Icon
 import io.github.suqi8.coui.kmp.basic.RotatingProgressIndicator
 import io.github.suqi8.coui.kmp.basic.Text
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.runtime.remember
+import io.github.suqi8.coui.kmp.squircle.SquircleShape
+import io.github.suqi8.coui.kmp.utils.COUIIndication
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import io.github.tianli0.coui17.patterns.StatusPill
 import io.github.tianli0.switchtether.ui.icons.AppIcons
@@ -107,16 +111,22 @@ fun StepStatusIndicator(status: StepStatus, label: String, modifier: Modifier = 
  */
 @Composable
 fun SubStepsToggle(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val scheme = COUITheme.colorScheme
+    val shape = remember { SquircleShape(8.dp) }
+    val interaction = remember { MutableInteractionSource() }
+    val indication = remember(scheme.onSurface, scheme.primary, shape) {
+        COUIIndication(color = scheme.onSurface, focusOutline = scheme.primary, shape = shape)
+    }
     Text(
         text,
         style = COUITheme.textStyles.footnote2,
         fontWeight = FontWeight.Medium,
-        color = COUITheme.colorScheme.primary,
+        color = scheme.primary,
         maxLines = 1,
         modifier = modifier
             .heightIn(min = 40.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(role = Role.Button, onClick = onClick)
+            .clip(shape)
+            .clickable(interactionSource = interaction, indication = indication, role = Role.Button, onClick = onClick)
             .padding(horizontal = 6.dp, vertical = 11.dp),
     )
 }

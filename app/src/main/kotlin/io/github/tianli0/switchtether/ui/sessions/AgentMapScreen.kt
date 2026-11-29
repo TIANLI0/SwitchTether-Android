@@ -215,13 +215,41 @@ class AgentMapViewModel(private val sessionId: String, private val repo: Session
  * failure, the prompt, its transcript, and Stop for a session SwitchTether started.
  */
 @Composable
-fun SubagentTreeScreen(sessionId: String, onBack: () -> Unit, onOpen: (Route) -> Unit, agent: String = "claude_code") {
+fun SubagentTreeScreen(
+    sessionId: String,
+    onBack: () -> Unit,
+    onOpen: (Route) -> Unit,
+    agent: String = "claude_code",
+    focusAgentId: String? = null,
+    focusTaskId: String? = null,
+) {
     val vm = containerViewModel(key = "agent-map:$sessionId") { AgentMapViewModel(sessionId, it.sessions) }
     val map by vm.map.collectAsStateWithLifecycle()
     val stopping by vm.stopping.collectAsStateWithLifecycle()
     val stopFailed by vm.stopFailed.collectAsStateWithLifecycle()
     val claudeTools by vm.claudeTools.collectAsStateWithLifecycle()
-    var selected by rememberSaveable { mutableStateOf<String?>(null) }
+    var selected by rememberSaveable(focusAgentId, focusTaskId) {
+        mutableStateOf(focusTaskId?.let { "t:$it" } ?: focusAgentId?.let { "a:$it" })
+    }
+    val listState = rememberPageListState()
+    var focusScrolled by rememberSaveable(focusAgentId, focusTaskId) { mutableStateOf(false) }
+    LaunchedEffect(map, focusTaskId, claudeTools) {
+        val m = map.valueOrNull ?: return@LaunchedEffect
+        val target = focusTaskId ?: return@LaunchedEffect
+        val matched = m.backgroundTasks.firstOrNull { it.taskId == target || it.callId == target }
+        if (matched != null) {
+            selected = "t:${matched.taskId ?: matched.callId}"
+            if (claudeTools) {
+                matched.taskId?.let { tid ->
+                    if (tid !in vm.taskOutputs) vm.loadTaskOutput(tid)
+                }
+            }
+            if (!focusScrolled) {
+                focusScrolled = true
+                listState.animateScrollToItem(2)
+            }
+        }
+    }
     // Durations of working agents tick.
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
@@ -240,7 +268,7 @@ fun SubagentTreeScreen(sessionId: String, onBack: () -> Unit, onOpen: (Route) ->
         LoadableContent(map, onRetry = vm::retry) { m ->
             val branches = SubagentTree.flatten(m.agents)
             val byId = m.agents.associateBy { it.agentId }
-            LazyColumn(state = rememberPageListState(), flingBehavior = io.github.tianli0.coui17.patterns.pageFlingBehavior(), modifier = Modifier.fillMaxSize().pageScroll(), contentPadding = pageListPadding()) {
+            LazyColumn(state = listState, flingBehavior = io.github.tianli0.coui17.patterns.pageFlingBehavior(), modifier = Modifier.fillMaxSize().pageScroll(), contentPadding = pageListPadding()) {
                 item {
                     GroupCard {
                         Column {

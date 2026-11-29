@@ -833,16 +833,21 @@ fun ToggleListScreen(kind: ToggleListKind, onBack: () -> Unit) {
                 LazyColumn(state = rememberPageListState(), flingBehavior = io.github.tianli0.coui17.patterns.pageFlingBehavior(), modifier = Modifier.fillMaxSize().pageScroll(), contentPadding = pageListPadding()) {
                     if (items.isEmpty()) item { EmptyMessage(stringResource(R.string.toggle_empty)) }
                     if (items.isNotEmpty()) item(key = "items") {
+                        val togglingId by vm.togglingId.collectAsStateWithLifecycle()
+                        val loadingLabel = stringResource(R.string.state_loading)
                         GroupCard {
-                            items.forEachIndexed { i, it ->
-                                val on = it.apps[state.app] == true
-                                // The switch shows the desktop state; a tap only opens the confirm dialog.
-                                SwitchPreference(
+                            items.forEachIndexed { i, item ->
+                                val on = item.apps[state.app] == true
+                                val itemLoading = togglingId == item.id && busy != null
+                                // The switch shows the desktop state; a tap opens the confirm dialog.
+                                // Only the item currently submitting shows COUI's switch loading spinner.
+                                io.github.tianli0.coui17.patterns.AsyncSwitchRow(
                                     checked = on,
-                                    onCheckedChange = { _ -> pending = Triple(it.id, it.name, !on) },
-                                    title = it.name,
-                                    summary = it.description,
-                                    enabled = busy == null,
+                                    onCheckedChange = { _ -> if (busy == null) pending = Triple(item.id, item.name, !on) },
+                                    title = item.name,
+                                    summary = item.description,
+                                    loading = itemLoading,
+                                    loadingDescription = loadingLabel,
                                     cardListPosition = cardListPositionOf(i, items.size),
                                 )
                             }

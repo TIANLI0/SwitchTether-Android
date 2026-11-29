@@ -30,6 +30,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.theme.COUITheme
@@ -201,8 +203,9 @@ fun EffortSlider(efforts: List<String>, effort: String, onEffort: (String) -> Un
     }
     GroupCard {
       Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
+        val effortTitle = stringResource(R.string.effort_title)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.effort_title), style = COUITheme.textStyles.body1, color = COUITheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+            Text(effortTitle, style = COUITheme.textStyles.body1, color = COUITheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
             Text(effortLabel(stops[index]), style = COUITheme.textStyles.body2, color = COUITheme.colorScheme.primary)
         }
         Slider(
@@ -221,6 +224,7 @@ fun EffortSlider(efforts: List<String>, effort: String, onEffort: (String) -> Un
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(vertical = 6.dp)
+                .semantics { contentDescription = effortTitle }
                 .testTag("effort-slider"),
         )
         androidx.compose.ui.layout.Layout(

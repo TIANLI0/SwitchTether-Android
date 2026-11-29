@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
+import io.github.tianli0.coui17.patterns.focusedImePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -161,8 +161,9 @@ private fun GitScaffold(st: FilesUiState, vm: FilesViewModel, pageTitle: String,
         onBack = back,
         large = false,
         immersive = true,
-        // Edge-to-edge window: the page makes room for the keyboard (commit message field).
-        modifier = Modifier.imePadding(),
+        // Edge-to-edge window: the page makes room for the keyboard only while focused
+        // (COUI-Kit host rule: prevents shrinking behind FormDialog's IME).
+        modifier = Modifier.focusedImePadding(),
         actions = { if (detailKey == null && commit == null) GitActions(st, vm, ui) },
     ) {
         GitPane(st, vm, ui)
