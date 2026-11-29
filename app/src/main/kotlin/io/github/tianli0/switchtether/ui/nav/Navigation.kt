@@ -20,8 +20,13 @@ sealed interface Route {
     @Serializable data class SessionDetail(val sessionId: String, val title: String?) : Route
     /** A Claude Code sub-agent's own steps; [agentId] inside [sessionId]. */
     @Serializable data class Subagent(val sessionId: String, val agentId: String, val title: String?, val agent: String = "claude_code") : Route
-    /** All sub-agents of a session as a branch tree. */
-    @Serializable data class SubagentTree(val sessionId: String, val agent: String = "claude_code") : Route
+    /** All sub-agents and background tasks of a session as a branch tree (optionally focusing one). */
+    @Serializable data class SubagentTree(
+        val sessionId: String,
+        val agent: String = "claude_code",
+        val focusAgentId: String? = null,
+        val focusTaskId: String? = null,
+    ) : Route
     /** Claude Code session tools (permission mode, context, plan, MCP, side question, rename, export). */
     @Serializable data class SessionTools(val sessionId: String) : Route
     @Serializable data object NewSession : Route
