@@ -1867,9 +1867,10 @@ as "你" or "没有发送：“…”。<reason>" (quietly, the reply action sta
 in between, the previous plain outcome notification is used.
 
 **Live Update de-dup rule.** While a pinned task's Live Update card really shows the session
-(`LiveUpdates.covers`: pinned, Live Updates on, card not swiped away): everything the card shows —
-state, approvals, questions, outcomes, tool steps, long-running — is **not** posted to the
-conversation (the card has its own allow / deny); the agent's reply text, which the card cannot show,
+(`LiveUpdates.covers`: pinned, a card posted, Live Updates on, and card not swiped away), its state,
+outcomes, tool steps and long-running status are handled by the card. Approvals and questions use
+the conversation notification until the card has posted the matching wait and request id.
+The agent's reply text, which the card cannot show,
 **is** posted to the conversation but silently (`ConversationPolicy.liveDecision`: SKIP / POST_SILENTLY /
 POST). Not covered: everything posts as before. Allow / deny on conversation notifications is unchanged
 (`NotifyActionReceiver.decisionAction`).

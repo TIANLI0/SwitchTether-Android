@@ -9,6 +9,8 @@ import io.github.tianli0.switchtether.notify.LiveActivityChannel
 import io.github.tianli0.switchtether.notify.LiveUpdates
 import io.github.tianli0.switchtether.remote.command.CommandOutcome
 import io.github.tianli0.switchtether.remote.live.LiveUpdateSpec
+import io.github.tianli0.switchtether.remote.notify.NotifyIntent
+import io.github.tianli0.switchtether.remote.notify.NotifyType
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -70,5 +72,22 @@ class LiveUpdatesCoverTest {
         assertFalse(live.covers(s.id))
 
         assertFalse(live.covers("managed:not-pinned"))
+    }
+
+    @Test
+    fun aCardSuppressesOnlyTheApprovalItHasAlreadyShown() {
+        val live = live()
+        val s = summary(id = "managed:approval", live = true, control = "full", status = "busy")
+        val approval = NotifyIntent(
+            type = NotifyType.WAITING_APPROVAL, key = "wait", sessionId = s.id, title = "Approval",
+            body = "", publicBody = "", silent = false, requestId = "request-1",
+        )
+        assertTrue(live.pin(s, manual = true))
+        assertFalse(live.covers(approval))
+        val request = event("event-1", 1, "approval_request", """{"requestId":"request-1"}""", session = s.id)
+            .copy(ts = java.time.Instant.now().plusSeconds(1).toString())
+        live.onStreamEvent(request)
+        assertTrue(live.covers(approval))
+        assertFalse(live.covers(approval.copy(requestId = "request-2")))
     }
 }

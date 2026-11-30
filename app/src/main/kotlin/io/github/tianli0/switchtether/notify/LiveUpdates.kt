@@ -13,6 +13,8 @@ import io.github.tianli0.switchtether.remote.live.LiveText
 import io.github.tianli0.switchtether.remote.live.LiveUpdateRenderer
 import io.github.tianli0.switchtether.remote.live.LiveUpdateSpec
 import io.github.tianli0.switchtether.remote.live.PinnedSessionState
+import io.github.tianli0.switchtether.remote.notify.NotifyIntent
+import io.github.tianli0.switchtether.remote.notify.NotifyType
 import io.github.tianli0.switchtether.remote.protocol.AgentEvent
 import io.github.tianli0.switchtether.remote.protocol.EventKinds
 import io.github.tianli0.switchtether.remote.protocol.bool
@@ -165,6 +167,20 @@ class LiveUpdates(
      */
     fun covers(sessionId: String): Boolean =
         sessionId in _pins.value && enabled() && sessionId in postedSpec.keys && states[sessionId]?.dismissed != true
+
+    /** An older running card must not suppress a new approval or question. */
+    fun covers(notification: NotifyIntent): Boolean {
+        val id = notification.sessionId ?: return false
+        if (!covers(id)) return false
+        val waiting = when (notification.type) {
+            NotifyType.WAITING_APPROVAL -> LivePhase.WAITING_APPROVAL
+            NotifyType.WAITING_INPUT -> LivePhase.WAITING_INPUT
+            else -> return true
+        }
+        val spec = postedSpec[id]?.first ?: return false
+        val requestId = notification.requestId ?: notification.prompt?.requestId
+        return spec.phase == waiting && (requestId == null || requestId == spec.requestId)
+    }
 
     fun start() {
         scope.launch {

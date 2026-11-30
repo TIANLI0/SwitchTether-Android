@@ -121,7 +121,7 @@ class LinkContainer(private val context: Context) : LinkHost {
 
     /** Conversation notifications: session shortcuts, inline-reply threads (docs/ANDROID_UI.md §34). */
     val conversations = ConversationNotifier(context)
-    private val notifier = Notifier(context, appScope, connection, notifyPrefsState, { uiForeground }, conversations) { id -> liveUpdates.covers(id) }
+    private val notifier = Notifier(context, appScope, connection, notifyPrefsState, { uiForeground }, conversations) { notice -> liveUpdates.covers(notice) }
 
     /** Working/waiting live sessions (keeps the monitor service's CPU wake lock). */
     val activeSessions get() = notifier.activeSessions

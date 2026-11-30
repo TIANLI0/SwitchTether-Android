@@ -57,7 +57,7 @@ class Notifier(
     /** Conversation style and session shortcuts (null: plain notifications, e.g. in tests). */
     private val conversations: ConversationNotifier? = null,
     /** A Live Update card shows this session; its waits and outcomes are not notified twice (see [ConversationPolicy.liveDecision]). */
-    private val coveredByLiveUpdate: (String) -> Boolean = { false },
+    private val coveredByLiveUpdate: (NotifyIntent) -> Boolean = { false },
 ) {
     /** Not thread-safe: every use holds the Notifier's monitor (events, buttons, timers run on different threads). */
     private val engine = NotificationEngine({ prefs.value }, { LocalTime.now().let { it.hour * 60 + it.minute } }, t = ResourceNotifyText(context))
@@ -441,7 +441,7 @@ class Notifier(
         if (isForeground()) return false
         val sid = n.sessionId
         // Pinned task: the Live Update card owns the session's state; see ConversationPolicy.liveDecision.
-        val live = if (sid != null) ConversationPolicy.liveDecision(n.type, coveredByLiveUpdate(sid)) else ConversationPolicy.LiveDecision.POST
+        val live = ConversationPolicy.liveDecision(n.type, coveredByLiveUpdate(n))
         if (live == ConversationPolicy.LiveDecision.SKIP) return false
         val summary = sid?.let { sessions[it] }
         if (sid != null && summary == null && (prefs.value.mutedAgents.isNotEmpty() || prefs.value.mutedProjects.isNotEmpty())) return false
