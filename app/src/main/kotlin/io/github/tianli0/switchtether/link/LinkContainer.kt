@@ -54,10 +54,8 @@ import okhttp3.OkHttpClient
  * paired computer, the notifications and Live Update cards derived from it, the home-screen widget,
  * port forwards, and the monitor service that keeps the process alive.
  *
- * The UI process has its own connection while the app is in use, and binds [LinkBridgeService]
- * meanwhile. Once the app is left, the UI process holds nothing and the system may reclaim it; only
- * this small process stays — and only when something needs it (the "Stay connected in background"
- * setting, a pinned task, a port forward), otherwise it ends its connection too.
+ * The UI subscribes through [LinkBridgeService]. The same event stream stays open after the UI
+ * leaves while background connection, a pinned task or a port forward needs it.
  */
 class LinkContainer(private val context: Context) : LinkHost {
     override val appScope = CoroutineScope(SupervisorJob())
@@ -70,6 +68,7 @@ class LinkContainer(private val context: Context) : LinkHost {
     private val baseClient = OkHttpClient()
     private val localNetwork = LocalNetworkAccess(context)
     private val discovery = NsdDiscovery(context)
+    private val connectionFeed = ConnectionFeed()
 
     val connection = ConnectionManager(
         scope = appScope,
@@ -80,12 +79,23 @@ class LinkContainer(private val context: Context) : LinkHost {
         discover = { fp, timeoutMs -> discovery.find(fp, timeoutMs) },
         localNetworkAllowed = { localNetwork.isGranted() },
         relaySecrets = KeystoreRelaySecrets,
+        onStateChanged = { state ->
+            connectionFeed.update(state)
+            if (state is ConnectionState.Revoked) MonitorService.stop(context)
+        },
+        onEvent = connectionFeed::event,
+        onResync = connectionFeed::resync,
     )
 
     /** No offline snapshot here: that belongs to the UI process (and is written only by it). */
     val sessions: SessionRepository = RemoteSessionRepository(connection)
 
-    private val network = NetworkMonitor(context) { connection.onNetworkAvailable() }
+    private val connectionLifecycle = Any()
+    private val network = NetworkMonitor(context) {
+        synchronized(connectionLifecycle) {
+            if (needsConnection()) connection.onNetworkAvailable()
+        }
+    }
 
     /** The UI process is bound (the app is in use, or was left less than the grace period ago). */
     @Volatile private var uiBound = false
@@ -150,7 +160,7 @@ class LinkContainer(private val context: Context) : LinkHost {
     private val diagnostics = ExitDiagnostics(context)
 
     /** The UI process's side of the conversation (see [LinkBridgeService]). */
-    val bridge = LinkBridge(this)
+    val bridge = LinkBridge(this).also { it.connectionFeed = connectionFeed }
 
     init {
         appScope.launch { runCatching { stores.migrateLegacy(context) } }
@@ -200,17 +210,27 @@ class LinkContainer(private val context: Context) : LinkHost {
     }
 
     /** Runs the connection while anything here needs it, and only then. */
+    private fun needsConnection(): Boolean = uiBound || serviceRunning || transientUsers.get() > 0
+
     private fun updateConnection() {
-        if (uiBound || serviceRunning || transientUsers.get() > 0) {
-            network.start()
-            connection.start()
-        } else {
-            network.stop()
-            connection.stop()
-            // Idle sockets and TLS buffers are re-created on demand.
-            runCatching { baseClient.connectionPool.evictAll() }
+        synchronized(connectionLifecycle) {
+            if (needsConnection()) {
+                network.start()
+                connection.start()
+            } else {
+                network.stop()
+                connection.stop()
+                // Idle sockets and TLS buffers are re-created on demand.
+                runCatching { baseClient.connectionPool.evictAll() }
+            }
         }
     }
+
+    override fun retryConnection() {
+        synchronized(connectionLifecycle) { if (needsConnection()) connection.onNetworkAvailable() }
+    }
+
+    override fun checkConnectionAuth(deviceId: String) = connection.recheckAuthentication(deviceId)
 
     /** Pinned tasks and port forwards need the connection wherever the computer is. */
     private fun hasHardKeepAlive(): Boolean =
@@ -406,8 +426,8 @@ class LinkContainer(private val context: Context) : LinkHost {
      * ([LinkPrefs.pendingWipe]).
      */
     private suspend fun revoked(desktop: PairedDesktop) {
+        if (pairingStore.current()?.deviceId != desktop.deviceId) return
         ReconnectWorker.cancel(context)
-        MonitorService.stop(context)
         portForwards.stopAll()
         linkPrefs.setPendingWipe(desktop.serverId)
         pairingStore.clear()

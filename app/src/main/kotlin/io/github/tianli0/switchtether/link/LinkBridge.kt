@@ -28,6 +28,8 @@ interface LinkHost {
     fun stopForward(leaseId: String)
     fun onReset()
     fun onCompanionPresence(present: Boolean?)
+    fun retryConnection() {}
+    fun checkConnectionAuth(deviceId: String) {}
 }
 
 /**
@@ -38,6 +40,7 @@ class LinkBridge(private val link: LinkHost) : Handler(Looper.getMainLooper()) {
     val messenger = Messenger(this)
     private val clients = CopyOnWriteArrayList<Messenger>()
     @Volatile private var lastState = LinkState()
+    internal var connectionFeed: ConnectionFeed? = null
 
     override fun handleMessage(msg: Message) {
         val data = msg.data
@@ -91,6 +94,22 @@ class LinkBridge(private val link: LinkHost) : Handler(Looper.getMainLooper()) {
             LinkProtocol.FORWARD_STOP -> data.getString(LinkProtocol.K_LEASE_ID)?.let { link.stopForward(it) }
             LinkProtocol.RESET -> link.onReset()
             LinkProtocol.COMPANION -> link.onCompanionPresence(LinkProtocol.tri(msg.arg1))
+            LinkProtocol.READ_CONNECTION -> {
+                val client = msg.replyTo ?: return
+                val feed = connectionFeed ?: return
+                val request = data.getString(LinkProtocol.K_REQUEST) ?: return
+                val source = data.getString(LinkProtocol.K_SOURCE)
+                val after = data.getLong(LinkProtocol.K_REVISION)
+                link.appScope.launch {
+                    val batch = feed.read(source, after)
+                    if (client in clients) send(client, LinkProtocol.message(LinkProtocol.RESULT) {
+                        putString(LinkProtocol.K_REQUEST, request)
+                        putString(LinkProtocol.K_RESULT, LinkProtocol.encodeConnection(batch))
+                    })
+                }
+            }
+            LinkProtocol.RETRY_CONNECTION -> link.retryConnection()
+            LinkProtocol.CHECK_AUTH -> data.getString(LinkProtocol.K_DEVICE)?.let(link::checkConnectionAuth)
             else -> super.handleMessage(msg)
         }
     }
@@ -129,8 +148,8 @@ class LinkBridge(private val link: LinkHost) : Handler(Looper.getMainLooper()) {
 
 /**
  * Bound by the UI process while the app is in use (and for a short grace after it is left). Not
- * exported; lives in the `:link` process. Binding is what tells the link process to keep its
- * connection; the bound UI is told apart from a merely cached one by [LinkProtocol.FOREGROUND].
+ * exported; lives in the `:link` process. Binding is enough to use the connection in the foreground.
+ * The monitor service keeps the same connection after the UI unbinds.
  */
 class LinkBridgeService : Service() {
     private fun link(): LinkContainer? = (application as? SwitchTetherApp)?.link

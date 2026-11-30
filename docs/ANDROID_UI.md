@@ -1750,9 +1750,9 @@ automatically: the share only fills a composer, the user reviews it and presses 
    user cancels. Online → the picker.
 3. Picker ("分享到 SwitchTether", a `PanelSheet`): a preview of the text and the file count, a
    warning when more than 10 files came ("the first 10 are attached, the other N are not"), then
-   **新建会话** and **可以接收消息的会话** — sessions with `control == full` (managed or taken over),
-   live ones first, working before idle, then newest; terminal-attached sessions are left out when
-   files were shared (they take text only). Closing the panel cancels the share.
+   **新建会话** and up to three **可以接收消息的会话**, ordered by most recent activity.
+   Existing sessions must have `control == full` (managed or taken over); terminal-attached
+   sessions take text only. Closing the panel cancels the share.
 4. An existing session: the page opens; once the desktop confirms the session takes messages
    (`send_message` usable) the text is appended to the input box (what was typed stays) and the
    files go through the normal attachment pipeline (`addAttachment`: uploaded at once, streamed in
@@ -1763,14 +1763,8 @@ automatically: the share only fills a composer, the user reviews it and presses 
    the session. The files are attached in the created session's input box. Closing the sheet
    returns to the picker.
 
-**Direct Share.** Each session's long-lived conversation shortcut (`notify/Conversations.kt`,
-id `session:<id>`) also carries the category `io.github.tianli0.switchtether.category.SESSION_SHARE`,
-declared as a `<share-target>` in `res/xml/shortcuts.xml` (meta-data `android.app.shortcuts` on
-`MainActivity`), so the system share sheet offers recent sessions directly. A share with
-`EXTRA_SHORTCUT_ID = session:<id>` skips the picker: once online, the session list is read and,
-if that session is still listed and can take the share (`directShareTarget`, same rule as the
-picker), its page opens prefilled. Gone, not controllable, or terminal-attached with files → the
-picker. Offline, the panel shows the offline notice until the computer is back.
+The system share sheet lists SwitchTether as an app target. All session selection takes place
+in its picker.
 
 **URI grants.** The share's read grant belongs to the activity; while it lives, uploads stream
 from the sender's URI (never loaded into memory). When the share has to wait (pairing, offline)
@@ -1780,8 +1774,8 @@ volume. Persisted grants are released and cache copies older than a day removed 
 arrives; a cancelled share's copies are removed at once.
 
 **Tests.** `ShareModelTest` (intent parsing incl. subject/URL, wildcard types, ClipData duplicates,
-own-provider and `file:` rejection; the 10-file split; routing; staging decision; target order;
-draft merge; inbox stages incl. the new-session sheet order; Direct Share shortcut-id routing). Device / emulator evidence: see
+own-provider and `file:` rejection; the 10-file split; routing; staging decision; target order and cap;
+draft merge; inbox stages incl. the new-session sheet order). Device / emulator evidence: see
 DEVELOPMENT_STATUS.md (2026-11-27).
 
 ## 33. Offline snapshot (2026-11-27)
@@ -1849,18 +1843,17 @@ tool steps, long-running) is a `MessagingStyle` conversation. The sender is the 
 name ("Claude Code · fix login"; the name is `SessionNaming.title`, else the project, cut at 40
 characters) with the agent's mark as avatar; the user is "你". The message is the notification's text
 (an agent reply is just the reply text). The last 5 lines of each notification are kept in memory only.
-Each session has one long-lived dynamic shortcut (`session:<sessionId>`, `setLongLived`, person, icon,
-locus id, category `android.shortcut.conversation`, pushed with `ShortcutManagerCompat.pushDynamicShortcut`;
-it opens the session in the app), so sessions show under the shade's "Conversations" and can be made
-priority. Connection and terminal notifications stay plain. The lock-screen public version is unchanged
-(never message text).
+Each session has one long-lived shortcut (`session:<sessionId>`, person, icon, locus id and category
+`android.shortcut.conversation`) for the shade's "Conversations" and priority settings. The app uses
+Android's cached shortcut when available. For a new conversation it publishes the shortcut, posts
+the notification, and withdraws the dynamic entry so it does not stay in the launcher menu.
+Connection and terminal notifications stay plain. The lock-screen public version excludes message text.
 
 **Shortcut policy.** At most `min(6, system limit − 1)` session shortcuts; posting for a session
 refreshes it and the least recently posted one is evicted first; the session being posted is never
 evicted. A session that ended (`session.upserted` not live, or `session.removed`) keeps its shortcut
-3 days; a shortcut nothing was posted for in 14 days goes too. Pruned at app start; all removed on
-unpair and when the phone is paired with another computer. (Share-sheet direct-share targets are not
-declared here; the share entry point (§32) would add a `share-target` category if wanted.)
+3 days; a shortcut nothing was posted for in 14 days goes too. App start also withdraws former
+session launcher entries. Notification shortcuts are removed on unpair or switching computers.
 
 **Inline reply.** 回复 is offered on a session notification when the engine says the phone controls the
 live session (live, control `full`, not an approval) **and** the desktop's `sendMessage` capability is
@@ -2060,9 +2053,9 @@ trip through the system and the share sheet are unexercised; only unit tests and
 ## 38. Two processes: the UI and `:link` (2026-11-27)
 
 Code: `link/` (`LinkContainer`, `LinkBridge` + `LinkBridgeService` + `LinkReceiver`, `LinkClient`,
-`LinkProtocol`, `LinkedFacades`), `SwitchTetherApp` (one container per process), `AndroidManifest.xml`
+`LinkProtocol`, `LinkedConnection`, `LinkedFacades`), `SwitchTetherApp` (one container per process), `AndroidManifest.xml`
 (`android:process=":link"`). Tests: `LinkBridgeIpcTest` (a real `Messenger` binding in Robolectric),
-`LinkProtocolTest`, `ExitRecordsTest`.
+`ConnectionFeedTest`, `LinkProtocolTest`, `ExitRecordsTest`.
 
 **Why.** Exit records from a ColorOS phone showed the single process at ~200 MB RSS while only the
 background connection was needed, and 350–450 MB peaks: the whole UI (Compose, view models, decoded
@@ -2076,26 +2069,34 @@ service).
 | `:link` process | UI process (main) |
 |---|---|
 | `MonitorService`, `KeepAlive` alarm, `CompanionPresenceService` | activities, screens, view models |
-| its own `ConnectionManager` (the background connection) | its own `ConnectionManager`, while the app is in use + 45 s |
+| the `ConnectionManager` and the sole `/v1/events` socket | `LinkedConnection` mirrors the event stream and makes on-demand API requests over the selected route |
 | `Notifier`, `ConversationNotifier`, `NotifyActionReceiver` | offline snapshot (`SessionCache`), drafts, step-up (biometric) |
 | `LiveUpdates` (cards, `LiveUpdateActionReceiver`) | `LivePins` (mirror + commands) |
 | `PortForwards` (the local listeners) | `LinkedForwards` (asks for the lease with step-up, hands it over) |
 | `StatusWidgetProvider` + updater | transfers (`TransferJobService`), self-update, WorkManager jobs |
 | `BootReceiver`, `LinkReceiver` (recovery) | `ReconnectWorker` → broadcast to `LinkReceiver` |
 
-**Lifecycle.** `ProcessLifecycleOwner` start → the UI connects and binds `LinkBridgeService`
-(`BIND_AUTO_CREATE`), sending `FOREGROUND 1`; the `:link` process connects while bound and starts the
-monitor service if wanted (pins, forwards, "Stay connected in background" + companion presence) — it
-may, the app being in front. Stop → `FOREGROUND 0` (notifications speak again), and 45 s later the UI
-stops its connection, trims its HTTP pool and unbinds. Unbound and without the monitor service, the
-`:link` process stops its connection too and is just a cached process. So while the app is open there
-are two event streams to the desktop (it counts live sockets per device, `push::connected`), never
-one per screen; in the background there is one, in the `:link` process.
+**Lifecycle.** `ProcessLifecycleOwner` start binds `LinkBridgeService` (`BIND_AUTO_CREATE`) and sends
+`FOREGROUND 1`. While the UI is visible, `:link` starts the monitor if wanted (pins, forwards,
+or "Stay connected in background" with companion policy). Stop sends `FOREGROUND 0` and schedules
+unbind after 45 s. With the monitor running, this has no effect on the live socket and has no
+connection expiry timer. Connection status becomes online once the owner's event WebSocket opens.
+A network change probes that socket first. On failure the owner reconnects with its remote
+`epoch`/`seq` cursor. Ordinary API requests, files and terminal streams continue to use
+their own connections over the reported route.
+
+**Event delivery.** The UI requests one bounded batch at a time through the existing
+non-exported Binder service. It keeps a local revision while the UI process lives and resumes
+from it after rebinding. The bounded process-local buffer replays recent events in order. A new
+owner, an expired revision, an oversized frame or a remote resync invalidates the UI snapshot
+and causes the UI to refetch state. The batches contain route and event data. The UI reads
+pairing credentials from its own store and Keystore.
 
 **Messages** (`LinkProtocol`, Bundles with JSON strings, both ends this app, not exported):
 UI → link `REGISTER`, `FOREGROUND`, `PIN` (→ `RESULT ok`), `UNPIN`, `SESSION_OPENED`, `LOCAL_ACTION`,
 `FORWARD_ATTACH` (→ `RESULT` with the `StartResult`), `FORWARD_LEASE` (extended), `FORWARD_STOP`,
-`RESET` (pairing replaced / removed), `COMPANION`; link → UI `STATE` (pins + active forwards, on
+`RESET` (pairing replaced / removed), `COMPANION`, `READ_CONNECTION` (→ `RESULT`),
+`RETRY_CONNECTION`, `CHECK_AUTH`; link → UI `STATE` (pins + active forwards, on
 every change and on `REGISTER`), `FORWARD_ENDED`, `REVOKED`. Messages sent before the binding is
 connected wait in order; requests time out after 10 s. If the `:link` process dies the mirror drops
 its forwards (their listeners died with it) and the system binds again.
@@ -2105,8 +2106,9 @@ its forwards (their listeners died with it) and the system binds again.
 moved into it from per-process SharedPreferences (copied once by `migrateLegacy`): companion "nearby
 only" and presence, "auto-pin tasks started from the phone", and `pending_wipe_server`.
 
-**Revocation.** Whichever process's connection sees it wipes what it owns. The `:link` process removes
-the pairing and keys, its forwards and conversations, stops the monitor and records
+**Revocation.** The event owner verifies revocation, including after an auth error reported by
+a UI request. The `:link` process removes the pairing and keys, its forwards and conversations,
+stops the monitor and records
 `pending_wipe_server`; the UI process clears drafts, money display, temporary files, caches and
 step-up grants at once (`REVOKED`) or at its next start. Unpair in the UI sends `RESET`.
 

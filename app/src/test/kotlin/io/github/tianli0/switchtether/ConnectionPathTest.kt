@@ -27,6 +27,7 @@ import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
 import okhttp3.OkHttpClient
+import okhttp3.WebSocketListener
 import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
 import org.junit.After
@@ -61,6 +62,7 @@ class ConnectionPathTest {
             override fun dispatch(request: RecordedRequest): MockResponse = when (request.url.encodedPath) {
                 "/v1/hello" -> json("""{"protocolVersion":1,"minProtocolVersion":1,"serverId":"srv","serverName":"PC","serverVersion":"0.1.0","paired":true,"deviceId":"dev","epoch":"e1"}""")
                 "/v1/status" -> json("""{"epoch":"e1","headSeq":0}""")
+                "/v1/events" -> MockResponse.Builder().webSocketUpgrade(object : WebSocketListener() {}).build()
                 else -> MockResponse.Builder().code(404).build()
             }
         }

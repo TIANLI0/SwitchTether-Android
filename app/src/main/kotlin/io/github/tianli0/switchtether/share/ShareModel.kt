@@ -32,8 +32,6 @@ data class SharedContent(
     val items: List<SharedItem>,
     /** Entries that were not taken (not a `content:` URI, or one of this app's own providers). */
     val rejected: Int = 0,
-    /** Direct Share: the session whose conversation shortcut was picked in the system share sheet. */
-    val shortcutSessionId: String? = null,
 ) {
     val isEmpty: Boolean get() = text.isNullOrBlank() && items.isEmpty()
 }
@@ -50,23 +48,11 @@ data class RawShare(
     /** URIs and texts of the intent's ClipData (where the system puts the grants). */
     val clipUris: List<String> = emptyList(),
     val clipTexts: List<String> = emptyList(),
-    /** `Intent.EXTRA_SHORTCUT_ID`: set when a Direct Share target (a session shortcut) was picked. */
-    val shortcutId: String? = null,
 )
 
 object ShareIntake {
     const val ACTION_SEND = "android.intent.action.SEND"
     const val ACTION_SEND_MULTIPLE = "android.intent.action.SEND_MULTIPLE"
-
-    /** Shortcut category of session conversations that are Direct Share targets (res/xml/shortcuts.xml). */
-    const val SHORTCUT_CATEGORY = "io.github.tianli0.switchtether.category.SESSION_SHARE"
-
-    /** Same prefix as `ConversationPolicy.ID_PREFIX` (one long-lived shortcut per session). */
-    private const val SHORTCUT_PREFIX = "session:"
-
-    /** The session of a Direct Share shortcut id, null for anything else. */
-    fun sessionOfShortcut(shortcutId: String?): String? =
-        shortcutId?.takeIf { it.startsWith(SHORTCUT_PREFIX) && it.length > SHORTCUT_PREFIX.length }?.substring(SHORTCUT_PREFIX.length)
 
     fun isShare(action: String?): Boolean = action == ACTION_SEND || action == ACTION_SEND_MULTIPLE
 
@@ -101,7 +87,7 @@ object ShareIntake {
                 SharedItem(u, if (wildcard) null else raw.type)
             }
         }
-        val content = SharedContent(text, items, rejected, sessionOfShortcut(raw.shortcutId))
+        val content = SharedContent(text, items, rejected)
         return if (content.isEmpty && rejected == 0) null else content
     }
 }
@@ -140,29 +126,17 @@ fun shareRoute(paired: Boolean, verificationPending: Boolean, online: Boolean): 
 fun needsStaging(item: SharedItem, route: ShareRoute): Boolean =
     route != ShareRoute.PICK_TARGET && !item.persisted && item.cachedPath == null
 
-/**
- * Sessions that can take the shared message: ones the phone fully controls (SwitchTether-managed or
- * taken over with the opt-in hooks). A session attached through a terminal takes text only, so it
- * is left out when files were shared. Running ones first (working, then idle), newest activity next.
- */
+internal const val MAX_SHARE_TARGETS = 3
+
+/** Most recently active sessions the phone controls. Terminal-attached sessions take text only. */
 fun shareTargets(sessions: List<SessionSummary>, hasFiles: Boolean): List<SessionSummary> =
     sessions.asSequence()
         .filter { it.controlLevel == ControlLevel.FULL }
         .filter { !hasFiles || it.terminalId == null }
         .distinctBy { it.id }
-        .sortedWith(
-            compareByDescending<SessionSummary> { it.isLive }
-                .thenByDescending { it.isLive && it.status == "busy" }
-                .thenByDescending { it.lastActiveAtMs ?: 0L },
-        )
+        .sortedByDescending { it.lastActiveAtMs ?: 0L }
+        .take(MAX_SHARE_TARGETS)
         .toList()
-
-/**
- * Direct Share: the shortcut's session when it can take this share (still listed and fully
- * controllable, and not text-only when files came); null = fall back to the picker.
- */
-fun directShareTarget(sessionId: String?, sessions: List<SessionSummary>, hasFiles: Boolean): String? =
-    sessionId?.takeIf { id -> shareTargets(sessions, hasFiles).any { it.id == id } }
 
 /** The input box after a share: what was typed stays, the shared text follows on its own paragraph. */
 fun mergeDraft(current: String, shared: String?): String {
@@ -180,8 +154,6 @@ fun mergeDraft(current: String, shared: String?): String {
 class ShareInbox {
     sealed interface Stage {
         data object Picking : Stage
-        /** Direct Share into [sessionId]: checked against the session list, then [Deliver] or [Picking]. */
-        data class Direct(val sessionId: String) : Stage
         /** The new-session sheet is open with the shared text as its first message. */
         data object NewSession : Stage
         /** Opened in this session's composer (consumed by [takeFor]). */
@@ -201,13 +173,7 @@ class ShareInbox {
     val state: StateFlow<Pending?> = _state.asStateFlow()
 
     fun receive(content: SharedContent) {
-        _state.value = Pending(content, stage = content.shortcutSessionId?.let { Stage.Direct(it) } ?: Stage.Picking)
-    }
-
-    /** The Direct Share session was checked: open it ([sessionId]) or, when null, show the picker. */
-    fun resolveDirect(sessionId: String?) = _state.update { p ->
-        if (p?.stage !is Stage.Direct) p
-        else if (sessionId != null) p.copy(stage = Stage.Deliver(sessionId)) else p.copy(stage = Stage.Picking)
+        _state.value = Pending(content)
     }
 
     fun cancel() {
@@ -223,7 +189,7 @@ class ShareInbox {
     fun pickNewSession() = _state.update { it?.copy(stage = Stage.NewSession, toNewSession = true) }
 
     /** The chosen session cannot take a message after all: choose again. */
-    fun reopenPicker() = _state.update { if (it?.stage is Stage.Deliver || it?.stage is Stage.Direct) it.copy(stage = Stage.Picking) else it }
+    fun reopenPicker() = _state.update { if (it?.stage is Stage.Deliver) it.copy(stage = Stage.Picking) else it }
 
     /** The new-session sheet closed: back to the picker (a session created right after still gets the files). */
     fun newSessionClosed() = _state.update { if (it?.stage == Stage.NewSession) it.copy(stage = Stage.Picking) else it }

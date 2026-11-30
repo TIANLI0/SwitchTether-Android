@@ -3,6 +3,10 @@ package io.github.tianli0.switchtether.connection
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import io.github.tianli0.switchtether.data.PairedDesktop
+import io.github.tianli0.switchtether.remote.relay.RelayConfig
+import io.github.tianli0.switchtether.remote.relay.relayBaseClient
+import io.github.tianli0.switchtether.remote.tls.ClientIdentity
+import io.github.tianli0.switchtether.remote.tls.TlsClientFactory
 import java.security.KeyStore
 import java.util.Base64
 import javax.crypto.Cipher
@@ -11,6 +15,7 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import okhttp3.OkHttpClient
 
 /** Relay access token (`rt`) and relay key (`rk`) of the paired computer (RELAY.md §2.0 / §5). */
 @Serializable
@@ -26,6 +31,22 @@ interface RelaySecrets {
         override fun seal(secret: RelaySecret): String? = null
         override fun open(desktop: PairedDesktop): RelaySecret? = null
     }
+}
+
+/** Same pinned TLS and relay transport for the event owner and independent UI requests. */
+internal fun RelaySecrets.clientForRelay(
+    desktop: PairedDesktop,
+    identity: ClientIdentity,
+    base: OkHttpClient,
+): OkHttpClient? {
+    val secret = open(desktop)
+    val relay = RelayConfig.parseOrNull(desktop.relayUrl, secret?.token, secret?.key) ?: return null
+    return TlsClientFactory.create(
+        identity,
+        desktop.fingerprint,
+        base = relayBaseClient(base, relay, desktop.fingerprint, base),
+        connectTimeoutMs = 15_000,
+    )
 }
 
 /**

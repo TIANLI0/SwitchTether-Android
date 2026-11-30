@@ -1,7 +1,9 @@
 package io.github.tianli0.switchtether.notify
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.core.app.NotificationCompat
@@ -20,8 +22,8 @@ import io.github.tianli0.switchtether.remote.protocol.SessionSummary
 /**
  * Conversation notifications (docs/ANDROID_UI.md §34): every session notification is a
  * `MessagingStyle` conversation whose sender is the agent ("Claude Code · fix login"), tied to a
- * long-lived dynamic shortcut per session, so sessions show under the system's "Conversations"
- * and can be marked priority.
+ * long-lived shortcut per session, so sessions show under the system's "Conversations"
+ * and can be marked priority. Only the notification system keeps the shortcuts.
  *
  * Shortcut policy (pure, [ConversationPolicy]): at most [ConversationPolicy.limit] session
  * shortcuts; the least recently posted is evicted first; a session that ended more than
@@ -56,12 +58,12 @@ class ConversationNotifier(private val context: Context) {
     // ---- posting ------------------------------------------------------------------------------
 
     /**
-     * Turns [b] into the conversation notification [id] of [sessionId]: shortcut, MessagingStyle
+     * Posts [b] as the conversation notification [id] of [sessionId]: shortcut, MessagingStyle
      * thread with [c]'s message from the agent and locus id. [replaceLast]: the same moment
      * re-announced with more detail.
      */
     @Synchronized
-    fun decorate(
+    fun post(
         b: NotificationCompat.Builder,
         id: Int,
         sessionId: String,
@@ -69,7 +71,7 @@ class ConversationNotifier(private val context: Context) {
         c: ConversationPolicy.Content,
         atMs: Long,
         replaceLast: Boolean,
-    ) {
+    ): Boolean {
         val shortcut = publish(sessionId, summary, c.sender)
         val agent = agentPerson(sessionId, summary, c.sender)
         senders[id] = agent
@@ -86,6 +88,13 @@ class ConversationNotifier(private val context: Context) {
         builders[id] = b // most recent last
         // Bounded: the oldest threads go (their notifications stay; a reply to one then gets the plain outcome).
         while (builders.size > MAX_THREADS) builders.keys.first().let(::forget)
+        return try {
+            postNotification(id, b)
+        } finally {
+            // Android caches a conversation's shortcut when the notification is posted.
+            // Withdraw its dynamic entry so the launcher has no session shortcut to show.
+            if (shortcut != null) removeDynamic(listOf(shortcut))
+        }
     }
 
     /**
@@ -107,13 +116,18 @@ class ConversationNotifier(private val context: Context) {
                 ConversationPolicy.ReplyResult.Offline -> context.getString(R.string.ntf_offline_open)
                 ConversationPolicy.ReplyResult.Unsure -> context.getString(R.string.ntf_not_sure) + " " + context.getString(R.string.ntf_open_to_check)
                 is ConversationPolicy.ReplyResult.Refused -> result.reason.ifBlank { context.getString(R.string.ntf_open_to_check) }
-                else -> ""
+                ConversationPolicy.ReplyResult.Sent -> ""
             }
             thread.addLast(Msg(context.getString(R.string.conv_reply_failed, typed.take(60), why), now, fromUser = false, system = true))
         }
         while (thread.size > HISTORY) thread.removeFirst()
         b.setStyle(style(agent, thread)).setSilent(true).setOnlyAlertOnce(true).setWhen(now)
-        return runCatching { nm.notify(id, b.build()) }.isSuccess
+        return postNotification(id, b)
+    }
+
+    private fun postNotification(id: Int, builder: NotificationCompat.Builder): Boolean {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
+        return runCatching { nm.notify(id, builder.build()) }.isSuccess
     }
 
     /** Withdraws notification [id] and forgets its thread. */
@@ -154,7 +168,8 @@ class ConversationNotifier(private val context: Context) {
         if (evict.isNotEmpty()) removeShortcuts(evict)
         val label = summary?.let { io.github.tianli0.switchtether.domain.SessionNaming.title(it) ?: io.github.tianli0.switchtether.domain.SessionNaming.projectName(it) }
             ?: sender
-        if (pushed[sessionId] == "$label|$sender" && isPublished(id)) return id
+        val cached = isCached(id)
+        if (pushed[sessionId] == "$label|$sender" && cached) return id
         val info = ShortcutInfoCompat.Builder(context, id)
             .setShortLabel(label.take(ConversationPolicy.MAX_NAME).ifBlank { sender })
             .setLongLabel(sender)
@@ -167,10 +182,13 @@ class ConversationNotifier(private val context: Context) {
             .setLongLived(true)
             .setLocusId(LocusIdCompat(id))
             .setPerson(agentPerson(sessionId, summary, sender))
-            // Also a Direct Share target (res/xml/shortcuts.xml): sharing into it prefills this session.
-            .setCategories(setOf(CATEGORY_CONVERSATION, io.github.tianli0.switchtether.share.ShareIntake.SHORTCUT_CATEGORY))
+            .setCategories(setOf(CATEGORY_CONVERSATION))
             .build()
-        return if (runCatching { ShortcutManagerCompat.pushDynamicShortcut(context, info) }.isSuccess) {
+        val ready = runCatching {
+            if (cached) ShortcutManagerCompat.updateShortcuts(context, listOf(info))
+            else ShortcutManagerCompat.addDynamicShortcuts(context, listOf(info))
+        }.getOrDefault(false)
+        return if (ready) {
             pushed[sessionId] = "$label|$sender"
             id
         } else {
@@ -178,15 +196,19 @@ class ConversationNotifier(private val context: Context) {
         }
     }
 
-    private fun isPublished(id: String): Boolean = runCatching {
-        ShortcutManagerCompat.getDynamicShortcuts(context).any { it.id == id }
+    private fun isCached(id: String): Boolean = runCatching {
+        ShortcutManagerCompat.getShortcuts(context, ShortcutManagerCompat.FLAG_MATCH_CACHED).any { it.id == id }
     }.getOrDefault(false)
+
+    private fun removeDynamic(ids: List<String>) {
+        if (ids.isNotEmpty()) runCatching { ShortcutManagerCompat.removeDynamicShortcuts(context, ids) }
+    }
 
     private fun removeShortcuts(sessionIds: Collection<String>) {
         val ids = sessionIds.map(ConversationPolicy::shortcutId)
         sessionIds.forEach { pushed.remove(it) }
         runCatching { ShortcutManagerCompat.removeLongLivedShortcuts(context, ids) }
-        runCatching { ShortcutManagerCompat.removeDynamicShortcuts(context, ids) }
+        removeDynamic(ids)
     }
 
     /** The session's process ended: its shortcut is kept for [ConversationPolicy.ENDED_TTL_MS]. */
@@ -199,9 +221,11 @@ class ConversationNotifier(private val context: Context) {
         prefs.edit().putString(KEY_ENTRIES, ConversationPolicy.encode(entries.values)).apply()
     }
 
-    /** Removes expired shortcuts (app start). */
+    /** Withdraws old launcher entries and removes expired notification shortcuts (app start). */
     @Synchronized
     fun prune(nowMs: Long = System.currentTimeMillis()) {
+        val dynamic = runCatching { ShortcutManagerCompat.getDynamicShortcuts(context) }.getOrDefault(emptyList())
+        removeDynamic(dynamic.mapNotNull { it.id.takeIf { id -> ConversationPolicy.sessionIdOf(id) != null } })
         val entries = ConversationPolicy.decode(prefs.getString(KEY_ENTRIES, null))
         val limit = ConversationPolicy.limit(runCatching { ShortcutManagerCompat.getMaxShortcutCountPerActivity(context) }.getOrDefault(5))
         val evict = ConversationPolicy.evictions(entries, nowMs, limit)
@@ -228,7 +252,8 @@ class ConversationNotifier(private val context: Context) {
 
     private fun forgetAllLocked() {
         val known = ConversationPolicy.decode(prefs.getString(KEY_ENTRIES, null)).map { it.sessionId }.toMutableSet()
-        runCatching { ShortcutManagerCompat.getDynamicShortcuts(context) }.getOrNull()?.mapNotNullTo(known) { ConversationPolicy.sessionIdOf(it.id) }
+        val flags = ShortcutManagerCompat.FLAG_MATCH_DYNAMIC or ShortcutManagerCompat.FLAG_MATCH_CACHED
+        runCatching { ShortcutManagerCompat.getShortcuts(context, flags) }.getOrNull()?.mapNotNullTo(known) { ConversationPolicy.sessionIdOf(it.id) }
         prefs.edit().remove(KEY_ENTRIES).apply()
         removeShortcuts(known)
         threads.keys.toList().forEach { runCatching { nm.cancel(it) } }

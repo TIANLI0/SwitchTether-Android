@@ -452,7 +452,7 @@ class Notifier(
             }
         }
         if (conversation) {
-            conversations!!.decorate(b, id, sid!!, summary, content, whenMs, replaceLast = n.alertOnce)
+            return conversations.post(b, id, sid, summary, content, whenMs, replaceLast = n.alertOnce)
         }
         return runCatching { nm.notify(id, b.build()) }.isSuccess
     }

@@ -48,6 +48,10 @@ class LinkClient(private val context: Context) {
     /** Server id the desktop revoked, seen by the `:link` process's connection. */
     val revoked: SharedFlow<String> = _revoked.asSharedFlow()
 
+    internal enum class Binding { UNBOUND, CONNECTED, LOST }
+    private val _binding = MutableStateFlow(Binding.UNBOUND)
+    internal val binding = _binding.asStateFlow()
+
     private val incoming = Messenger(object : Handler(Looper.getMainLooper()) {
         override fun handleMessage(msg: Message) {
             val data = msg.data
@@ -76,18 +80,20 @@ class LinkClient(private val context: Context) {
             deliver(s, LinkProtocol.message(LinkProtocol.REGISTER))
             deliver(s, LinkProtocol.message(LinkProtocol.FOREGROUND, if (foreground) 1 else 0))
             while (queue.isNotEmpty() && service === s) deliver(s, queue.removeFirst())
+            if (service === s) _binding.value = Binding.CONNECTED
         }
 
         /** The `:link` process died; the system binds again once it runs. Forwards ended with it. */
         override fun onServiceDisconnected(name: ComponentName?) {
             service = null
+            _binding.value = Binding.LOST
             _state.value = _state.value.copy(forwards = emptyList())
             failRequests()
         }
 
         override fun onBindingDied(name: ComponentName?) {
             // The binding cannot be used again: start a fresh one.
-            unbindNow()
+            unbindNow(Binding.LOST)
             bind()
         }
     }
@@ -124,6 +130,10 @@ class LinkClient(private val context: Context) {
         if (s != null) {
             deliver(s, msg)
         } else {
+            if (msg.what == LinkProtocol.READ_CONNECTION) {
+                msg.data.getString(LinkProtocol.K_REQUEST)?.let { requests.remove(it)?.complete(null) }
+                return
+            }
             queue.addLast(msg)
             bind()
             // Sent while the app is not in use (e.g. a revocation seen during the grace period):
@@ -146,6 +156,14 @@ class LinkClient(private val context: Context) {
         }
     }
 
+    internal suspend fun readConnection(source: String?, revision: Long): LinkConnectionBatch? {
+        val response = request(LinkProtocol.message(LinkProtocol.READ_CONNECTION) {
+            putString(LinkProtocol.K_SOURCE, source)
+            putLong(LinkProtocol.K_REVISION, revision)
+        })
+        return LinkProtocol.decodeConnection(response?.getString(LinkProtocol.K_RESULT))
+    }
+
     private fun deliver(s: Messenger, msg: Message) {
         msg.replyTo = incoming
         try {
@@ -153,8 +171,12 @@ class LinkClient(private val context: Context) {
         } catch (e: RemoteException) {
             Log.i(TAG, "link process gone: ${e.javaClass.simpleName}")
             // onServiceDisconnected follows; the message is kept for the next connection.
-            if (service === s) service = null
-            queue.addLast(msg)
+            if (service === s) {
+                service = null
+                _binding.value = Binding.LOST
+            }
+            // A read belongs to this binding and will be reissued with its cursor.
+            if (msg.what != LinkProtocol.READ_CONNECTION) queue.addLast(msg)
         }
     }
 
@@ -166,10 +188,11 @@ class LinkClient(private val context: Context) {
         if (!bound) Log.w(TAG, "cannot bind the link process")
     }
 
-    private fun unbindNow() {
+    private fun unbindNow(binding: Binding = Binding.UNBOUND) {
         if (!bound) return
         bound = false
         service = null
+        _binding.value = binding
         runCatching { context.unbindService(connection) }
         failRequests()
         // Anything queued meanwhile is for a later binding (they all are idempotent or settled by state).

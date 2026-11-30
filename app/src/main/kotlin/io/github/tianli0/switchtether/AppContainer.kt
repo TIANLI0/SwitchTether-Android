@@ -3,8 +3,6 @@ package io.github.tianli0.switchtether
 import android.content.Context
 import android.os.Build
 import androidx.fragment.app.FragmentActivity
-import io.github.tianli0.switchtether.connection.ConnectionManager
-import io.github.tianli0.switchtether.connection.NetworkMonitor
 import io.github.tianli0.switchtether.connection.NotConnectedException
 import io.github.tianli0.switchtether.data.DataStoreStores
 import io.github.tianli0.switchtether.data.DraftStore
@@ -41,7 +39,7 @@ import okhttp3.OkHttpClient
  * Manual dependency container (no DI framework) of the UI process. The background side —
  * notifications, Live Update cards, the widget, port forwards, the monitor service — lives in the
  * `:link` process ([io.github.tianli0.switchtether.link.LinkContainer], docs/ANDROID_UI.md §38);
- * this process connects only while the app is in use and can be reclaimed once it is left.
+ * this process subscribes to that event connection and can be reclaimed once it is left.
  */
 class AppContainer(private val context: Context) {
     val appScope = CoroutineScope(SupervisorJob())
@@ -81,14 +79,15 @@ class AppContainer(private val context: Context) {
     /** LAN discovery (NSD); runs only on demand. */
     val discovery = io.github.tianli0.switchtether.connection.NsdDiscovery(context)
 
-    val connection = ConnectionManager(
+    /** Messages to / from the `:link` process. */
+    val link = io.github.tianli0.switchtether.link.LinkClient(context)
+
+    internal val connection = io.github.tianli0.switchtether.link.LinkedConnection(
         scope = appScope,
-        pairingStore = pairingStore,
+        link = link,
+        pairing = pairingStore,
         identityLoader = { keys.loadIdentity(it) },
-        onRevoked = { desktop, _ -> wipeLocal(desktop) },
-        baseClient = baseClient,
-        discover = { fp, timeoutMs -> discovery.find(fp, timeoutMs) },
-        localNetworkAllowed = { localNetwork.isGranted() },
+        base = baseClient,
         relaySecrets = io.github.tianli0.switchtether.connection.KeystoreRelaySecrets,
     )
 
@@ -117,8 +116,6 @@ class AppContainer(private val context: Context) {
         },
     )
 
-    private val network = NetworkMonitor(context) { connection.onNetworkAvailable() }
-
     @Volatile var isForeground: Boolean = false
         private set
 
@@ -127,9 +124,6 @@ class AppContainer(private val context: Context) {
 
     /** Shared with the `:link` process (companion, auto-pin, pending wipe). */
     val linkPrefs: io.github.tianli0.switchtether.data.LinkPrefs = stores
-
-    /** Messages to / from the `:link` process. */
-    val link = io.github.tianli0.switchtether.link.LinkClient(context)
 
     /** Pinned tasks; the cards are posted by the `:link` process. */
     val livePins = io.github.tianli0.switchtether.link.LivePins(context, appScope, link, linkPrefs)
@@ -272,9 +266,6 @@ class AppContainer(private val context: Context) {
         link.send(io.github.tianli0.switchtether.link.LinkProtocol.message(io.github.tianli0.switchtether.link.LinkProtocol.COMPANION, -1))
     }
 
-    /** Pending "stop the connection" after leaving the app. */
-    private var backgroundStop: kotlinx.coroutines.Job? = null
-
     fun onForeground() {
         isForeground = true
         io.github.tianli0.switchtether.ui.common.MinuteClock.setActive(true)
@@ -289,12 +280,7 @@ class AppContainer(private val context: Context) {
             }
         }
         publishProcessState()
-        backgroundStop?.cancel()
-        backgroundStop = null
-        network.start()
-        connection.start()
-        // Binds the `:link` process: it connects too, and may start the monitor service now that
-        // the app is in front (pinned tasks, port forwards, "Stay connected in background").
+        // Bind to the event owner. The monitor can enter the foreground while the app is visible.
         link.setForeground(true)
     }
 
@@ -307,25 +293,12 @@ class AppContainer(private val context: Context) {
         appScope.launch { reportForegroundTime() }
         publishProcessState()
         link.setForeground(false)
-        // After a short grace, so a quick look at another app (copying a code, a glance at a
-        // message) does not cost a full reconnect, which via the relay takes seconds. Then this
-        // process holds nothing: the `:link` process keeps the background connection if wanted.
-        backgroundStop?.cancel()
-        backgroundStop = appScope.launch {
-            kotlinx.coroutines.delay(BACKGROUND_GRACE_MS)
-            if (!isForeground) {
-                network.stop()
-                connection.stop()
-                onTrimMemory()
-            }
-        }
         link.unbindAfter(BACKGROUND_GRACE_MS)
     }
 
     /** Releases re-creatable memory (called from Application.onTrimMemory and after backgrounding). */
     fun onTrimMemory() {
-        // Every API client is built from baseClient.newBuilder(), so they share this pool;
-        // evictAll() closes idle connections only (the live WebSocket is in use and stays).
+        // Only idle request sockets in this process; `:link` owns the event socket and its pool.
         runCatching { baseClient.connectionPool.evictAll() }
     }
 
@@ -350,7 +323,6 @@ class AppContainer(private val context: Context) {
     fun onPaired() {
         pendingVerification.value = null
         connection.reset()
-        connection.start()
         link.send(io.github.tianli0.switchtether.link.LinkProtocol.message(io.github.tianli0.switchtether.link.LinkProtocol.RESET))
     }
 
@@ -360,10 +332,9 @@ class AppContainer(private val context: Context) {
      */
     suspend fun unpair(): Boolean {
         val desktop = pairingStore.current() ?: return false
-        // Stop the connection loop first so the desktop's revoke (close 4403) is not reported as
-        // "revoked by the desktop" after a user-initiated unpair.
+        // Hide this pairing from the binder mirror while the unpair request is in flight.
         val api = connection.apiOrNull()
-        connection.reset()
+        connection.reset(forgetDevice = desktop.deviceId)
         val remoteOk = runCatching { (api ?: throw NotConnectedException()).unpairSelf() }.isSuccess
         wipeLocal(desktop)
         return remoteOk
@@ -440,7 +411,6 @@ class AppContainer(private val context: Context) {
     }
 
     private suspend fun wipeAfterRevocation() {
-        connection.reset()
         wipeUiData()
     }
 
@@ -450,7 +420,6 @@ class AppContainer(private val context: Context) {
     val deviceName: String get() = listOf(Build.MANUFACTURER, Build.MODEL).filter { it.isNotBlank() }.distinct().joinToString(" ").ifEmpty { "Android" }
 
     private companion object {
-        /** Connection kept after leaving the app when nothing else keeps it (below the desktop's 60 s idle close). */
         const val BACKGROUND_GRACE_MS = 45_000L
         const val FOREGROUND_CHECKPOINT_MS = 60_000L
 

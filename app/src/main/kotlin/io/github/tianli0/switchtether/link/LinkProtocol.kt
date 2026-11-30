@@ -49,6 +49,9 @@ object LinkProtocol {
 
     /** Companion presence or "nearby only" changed: decide again whether to keep the connection. arg1: present. */
     const val COMPANION = 11
+    const val READ_CONNECTION = 12
+    const val RETRY_CONNECTION = 13
+    const val CHECK_AUTH = 14
 
     // link → UI
     /** [K_STATE]: pins and forwards, sent on every change. */
@@ -78,6 +81,15 @@ object LinkProtocol {
     const val K_RESULT = "result"
     const val K_STATE = "state"
     const val K_SERVER = "server"
+    const val K_SOURCE = "source"
+    const val K_REVISION = "revision"
+    const val K_DEVICE = "device"
+
+    internal fun encodeConnection(batch: LinkConnectionBatch): String =
+        ProtocolJson.encodeToString(LinkConnectionBatch.serializer(), batch)
+
+    internal fun decodeConnection(value: String?): LinkConnectionBatch? =
+        value?.let { runCatching { ProtocolJson.decodeFromString(LinkConnectionBatch.serializer(), it) }.getOrNull() }
 
     fun message(what: Int, arg1: Int = 0, fill: Bundle.() -> Unit = {}): Message =
         Message.obtain(null, what, arg1, 0).also { it.data = Bundle().apply(fill) }

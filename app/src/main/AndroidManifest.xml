@@ -81,10 +81,6 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- Direct Share targets (session conversation shortcuts), see res/xml/shortcuts.xml. -->
-            <meta-data
-                android:name="android.app.shortcuts"
-                android:resource="@xml/shortcuts" />
             <!-- Pairing links scanned by the system camera open the app on the confirm screen.
                  Nothing is paired without the user's explicit confirmation. -->
             <intent-filter>

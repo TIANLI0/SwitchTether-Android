@@ -36,7 +36,6 @@ object ShareIntents {
             streams = streams,
             clipUris = clipUris,
             clipTexts = clipTexts,
-            shortcutId = intent.getStringExtra(Intent.EXTRA_SHORTCUT_ID),
         )
     }
 

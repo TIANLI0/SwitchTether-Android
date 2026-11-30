@@ -21,6 +21,7 @@ import okhttp3.WebSocketListener
 
 /** Server → client frames of `GET /v1/events` (§6). */
 sealed interface StreamFrame {
+    @kotlinx.serialization.Serializable
     data class Event(val seq: Long, val epoch: String, val ts: String, val topic: String, val data: JsonElement) : StreamFrame
     data class Resync(val epoch: String, val headSeq: Long, val reason: String) : StreamFrame
     data class Pong(val ts: String?) : StreamFrame
@@ -177,15 +178,16 @@ class EventStreamClient(
                 } else {
                     withTimeoutOrNull(pingIntervalMs) { checks.receive() } != null
                 }
+                // A quick pong can arrive as soon as send() queues the frame.
+                val sentAt = nowMs()
                 if (!ws.send("""{"type":"ping"}""")) {
                     trySend(StreamSignal.Failure(java.io.IOException("event stream send failed"), null, null))
                     channel.close()
                     break
                 }
-                if (!asked && nowMs() - lastRx.get() <= stallTimeoutMs) continue
+                if (!asked && sentAt - lastRx.get() <= stallTimeoutMs) continue
                 // Suspect: confirm with the ping just sent before giving up on the socket (after a
                 // freeze or a long sleep it is usually still fine, and reconnecting costs far more).
-                val sentAt = nowMs()
                 delay(probeTimeoutMs)
                 if (lastRx.get() < sentAt) {
                     trySend(StreamSignal.Failure(java.io.IOException("event stream stalled (no pong)"), null, null))

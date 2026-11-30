@@ -140,6 +140,32 @@ class LinkBridgeIpcTest {
     }
 
     @Test
+    fun aNewBindingReadsTheExistingConnectionFeed() = runBlocking {
+        bridge.connectionFeed = ConnectionFeed().apply {
+            update(io.github.tianli0.switchtether.connection.ConnectionState.Revoked("PC", "test"))
+        }
+        client.setForeground(true)
+        idle()
+        val first = async(Dispatchers.Default) { client.readConnection(null, 0) }
+        while (!first.isCompleted) { idle(); Thread.sleep(5) }
+        val before = requireNotNull(first.await())
+        assertEquals(LinkConnectionPhase.REVOKED, before.status.phase)
+
+        client.setForeground(false)
+        client.unbindAfter(0)
+        idle()
+        bridge.onUnbound()
+        client.setForeground(true)
+        idle()
+        bridge.connectionFeed!!.update(io.github.tianli0.switchtether.connection.ConnectionState.Unpaired)
+        val second = async(Dispatchers.Default) { client.readConnection(before.source, before.revision) }
+        while (!second.isCompleted) { idle(); Thread.sleep(5) }
+        val after = requireNotNull(second.await())
+        assertEquals(before.source, after.source)
+        assertEquals(LinkConnectionPhase.UNPAIRED, after.status.phase)
+    }
+
+    @Test
     fun forwardsAreHandedToTheLinkProcessAndTheResultComesBack() = runBlocking {
         val forwards = LinkedForwards(CoroutineScope(Dispatchers.Main), client, NoopConnection, io.github.tianli0.switchtether.domain.StepUpGate({ _, _ -> error("no prompt") }), { true })
         val lease = ForwardView(id = "l1", port = 5173, expiresAtMs = 10, listening = true)

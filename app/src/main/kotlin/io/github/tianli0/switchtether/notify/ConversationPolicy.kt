@@ -14,7 +14,7 @@ import io.github.tianli0.switchtether.remote.protocol.SessionSummary
  * (`ConversationPolicyTest`).
  */
 object ConversationPolicy {
-    /** Prefix of the long-lived sharing shortcut of a session (one per session). */
+    /** Prefix of the long-lived notification shortcut of a session (one per session). */
     const val ID_PREFIX = "session:"
 
     /** Never more session shortcuts than this, whatever the launcher allows. */

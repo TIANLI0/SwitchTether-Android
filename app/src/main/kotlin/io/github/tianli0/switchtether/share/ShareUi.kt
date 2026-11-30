@@ -108,25 +108,23 @@ fun ShareHost(nav: Navigator) {
     var promptSet by remember { mutableStateOf<String?>(null) }
     val p = pending
     val online = conn is ConnectionState.Online
-    val direct = p?.stage as? ShareInbox.Stage.Direct
-    // Direct Share waits offline in the same panel (it says the computer is offline).
-    val show = p != null && (p.stage == ShareInbox.Stage.Picking || (direct != null && !online))
+    val show = p?.stage == ShareInbox.Stage.Picking
     var targets by remember { mutableStateOf<Loadable<List<SessionSummary>>>(Loadable.Loading) }
     val hasFiles = p?.content?.items?.isNotEmpty() == true
-    // Direct Share (a session shortcut in the system share sheet): no picker when that session can
-    // take the share; gone or not controllable → the picker.
-    LaunchedEffect(direct, online) {
-        if (direct == null || !online) return@LaunchedEffect
-        val sessions = runCatching { container.sessions.list(SessionQuery(), limit = 100).items }.getOrNull()
-        val id = directShareTarget(direct.sessionId, sessions.orEmpty(), hasFiles)
-        inbox.resolveDirect(id)
-        if (id != null) nav.open(Route.SessionDetail(id, sessions?.firstOrNull { it.id == id }?.title))
-    }
     LaunchedEffect(show, online, hasFiles) {
-        if (!show || !online || direct != null) return@LaunchedEffect
+        if (!show || !online) return@LaunchedEffect
         targets = Loadable.Loading
-        targets = runCatching { container.sessions.list(SessionQuery(), limit = 100).items }
-            .fold({ Loadable.Ready(shareTargets(it, hasFiles)) }, { Loadable.Failed(io.github.tianli0.switchtether.ui.common.UiError.from(it)) })
+        targets = runCatching {
+            // Pages arrive newest first. Look beyond the first page if most sessions are read-only.
+            var recent = emptyList<SessionSummary>()
+            var cursor: String? = null
+            do {
+                val page = container.sessions.list(SessionQuery(), cursor = cursor, limit = 100)
+                recent = shareTargets(recent + page.items, hasFiles)
+                cursor = page.nextCursor?.takeUnless { it == cursor }
+            } while (recent.size < MAX_SHARE_TARGETS && cursor != null)
+            recent
+        }.fold({ Loadable.Ready(it) }, { Loadable.Failed(io.github.tianli0.switchtether.ui.common.UiError.from(it)) })
     }
     PanelSheet(
         show = show,
@@ -265,7 +263,7 @@ fun ShareIntoComposer(sessionId: String, vm: SessionDetailViewModel, state: Sess
     val takes = state.canSend
     val gone = state.online && (state.detail as? Loadable.Failed)?.error?.kind == io.github.tianli0.switchtether.ui.common.UiError.Kind.NOT_FOUND
     LaunchedEffect(forHere, gone) {
-        // The session is gone (e.g. a stale Direct Share shortcut): choose again.
+        // The selected session is gone: choose again.
         if (forHere && gone) {
             Toast.makeText(ui, ui.getString(R.string.share_session_cannot_send), Toast.LENGTH_LONG).show()
             inbox.reopenPicker()

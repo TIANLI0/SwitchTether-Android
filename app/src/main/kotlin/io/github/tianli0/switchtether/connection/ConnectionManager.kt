@@ -25,10 +25,13 @@ import io.github.tianli0.switchtether.remote.tls.TlsClientFactory
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,6 +42,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import okhttp3.OkHttpClient
@@ -104,6 +109,9 @@ class ConnectionManager(
     private val localNetworkAllowed: () -> Boolean = { true },
     /** Opens/seals the stored relay token + key (Keystore-encrypted in the app). */
     private val relaySecrets: RelaySecrets = RelaySecrets.None,
+    private val onStateChanged: (ConnectionState) -> Unit = {},
+    private val onEvent: (String, StreamFrame.Event) -> Unit = { _, _ -> },
+    private val onResync: () -> Unit = {},
 ) : ConnectionController {
     private val _state = MutableStateFlow<ConnectionState>(ConnectionState.Unpaired)
     override val state: StateFlow<ConnectionState> = _state.asStateFlow()
@@ -117,6 +125,7 @@ class ConnectionManager(
     private val wake = Channel<Unit>(Channel.CONFLATED)
     private val jobLock = Any()
     private var job: Job? = null
+    private var generation = 0L
     @Volatile private var api: RemoteApi? = null
     @Volatile private var cursor: StreamCursor = StreamCursor.INITIAL
     @Volatile private var streamJob: Job? = null
@@ -129,31 +138,47 @@ class ConnectionManager(
         // Decided here, not in a coroutine of its own: a stop() right after start() must find the job.
         synchronized(jobLock) {
             if (job?.isActive == true) return
-            job = scope.launch { runLoop() }
+            val previous = job
+            val owner = ++generation
+            job = scope.launch {
+                previous?.join()
+                runLoop(owner)
+            }
         }
     }
 
     /** Stops networking (app in background, unpair). */
     fun stop() {
         synchronized(jobLock) {
+            generation++
             job?.cancel()
-            job = null
             api = null
             when (val s = _state.value) {
-                is ConnectionState.Online -> _state.value = ConnectionState.Offline(s.desktop, null, null)
-                is ConnectionState.Connecting -> _state.value = ConnectionState.Offline(s.desktop, null, null)
+                is ConnectionState.Online -> setState(ConnectionState.Offline(s.desktop, null, null))
+                is ConnectionState.Connecting -> setState(ConnectionState.Offline(s.desktop, null, null))
                 else -> Unit
             }
         }
     }
 
     /** Forget everything in memory (after unpair). */
-    fun reset() {
+    fun reset() = synchronized(jobLock) {
         stop()
         cursor = StreamCursor.INITIAL
         clientFor = null
         lastViaRelay = false
-        _state.value = ConnectionState.Unpaired
+        setState(ConnectionState.Unpaired)
+    }
+
+    private fun setState(state: ConnectionState) {
+        _state.value = state
+        onStateChanged(state)
+    }
+
+    private inline fun whileOwner(owner: Long, action: () -> Unit): Boolean = synchronized(jobLock) {
+        if (generation != owner) return false
+        action()
+        true
     }
 
     override fun retryNow() {
@@ -176,6 +201,16 @@ class ConnectionManager(
         retryNow()
     }
 
+    /** A UI request got an auth error. Confirm it through this owner's connection loop. */
+    fun recheckAuthentication(deviceId: String) {
+        synchronized(jobLock) {
+            if ((_state.value as? ConnectionState.Online)?.desktop?.deviceId == deviceId) {
+                streamJob?.cancel()
+                wake.trySend(Unit)
+            }
+        }
+    }
+
     /** Liveness checks for the current event stream (conflated: one pending check is enough). */
     private val streamChecks = Channel<Unit>(Channel.CONFLATED)
 
@@ -193,25 +228,27 @@ class ConnectionManager(
             _state.value is ConnectionState.Online
     }
 
-    private suspend fun runLoop() {
+    private suspend fun runLoop(owner: Long) {
         var attempt = 0
-        while (scope.isActive) {
+        while (currentCoroutineContext().isActive) {
             val desktop = pairingStore.current()
             if (desktop == null) {
                 // After a revoke nothing is stored either: keep the reason for the onboarding screen.
-                if (_state.value !is ConnectionState.Revoked) _state.value = ConnectionState.Unpaired
+                whileOwner(owner) { if (_state.value !is ConnectionState.Revoked) setState(ConnectionState.Unpaired) }
                 return
             }
             val identity = identityLoader(desktop.identityAlias)
             if (identity == null) {
                 // Keystore entry gone (e.g. app data restored to another device): cannot authenticate.
-                revoke(desktop, "identity key missing on this phone")
+                revoke(owner, desktop, "identity key missing on this phone")
                 return
             }
             attempt++
-            _state.value = ConnectionState.Connecting(desktop, attempt, (state.value as? ConnectionState.Offline)?.reason)
+            if (!whileOwner(owner) {
+                    setState(ConnectionState.Connecting(desktop, attempt, (state.value as? ConnectionState.Offline)?.reason))
+                }) return
             val outcome = try {
-                connectOnce(desktop, identity)
+                connectOnce(owner, desktop, identity)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -219,18 +256,20 @@ class ConnectionManager(
             }
             when (outcome) {
                 is Outcome.Revoked -> {
-                    revoke(desktop, outcome.reason)
+                    revoke(owner, desktop, outcome.reason)
                     return
                 }
                 is Outcome.Incompatible -> {
-                    _state.value = ConnectionState.Incompatible(desktop, outcome.kind, outcome.serverVersion)
+                    whileOwner(owner) { setState(ConnectionState.Incompatible(desktop, outcome.kind, outcome.serverVersion)) }
                     return
                 }
                 is Outcome.Failed -> {
                     if (outcome.wasOnline) attempt = 1
                     val delayMs = backoffMs(attempt)
-                    _state.value = ConnectionState.Offline(desktop, outcome.reason, clock() + delayMs)
-                    api = null
+                    if (!whileOwner(owner) {
+                            api = null
+                            setState(ConnectionState.Offline(desktop, outcome.reason, clock() + delayMs))
+                        }) return
                     // Wait for backoff, or an explicit wake-up (network change / user retry).
                     withTimeoutOrNull(delayMs) { wake.receive() }
                 }
@@ -252,9 +291,9 @@ class ConnectionManager(
         return c
     }
 
-    private suspend fun refreshRelay(remote: RemoteApi) {
+    private suspend fun refreshRelay(remote: RemoteApi, deviceId: String) {
         val r = runCatching { remote.relay() }.getOrNull() ?: return
-        val cur = pairingStore.current() ?: return
+        val cur = pairingStore.current()?.takeIf { it.deviceId == deviceId } ?: return
         val url = r.url
         val key = r.key
         val updated = if (r.enabled && url != null && key != null &&
@@ -270,15 +309,17 @@ class ConnectionManager(
         pairingStore.save(updated)
     }
 
-    private suspend fun connectOnce(desktop: PairedDesktop, identity: ClientIdentity): Outcome {
+    private suspend fun connectOnce(owner: Long, desktop: PairedDesktop, identity: ClientIdentity): Outcome {
         val client = clientFor(desktop, identity)
         val authFailure = java.util.concurrent.atomic.AtomicReference<ApiException?>(null)
         val makeApiFor = { c: OkHttpClient ->
             { ep: Endpoint ->
                 RemoteApi(c, ep) {
                     // Any REST call of any screen answered unpaired/device_revoked: end the session.
-                    authFailure.compareAndSet(null, it)
-                    streamJob?.cancel()
+                    whileOwner(owner) {
+                        authFailure.compareAndSet(null, it)
+                        streamJob?.cancel()
+                    }
                 }
             }
         }
@@ -294,32 +335,30 @@ class ConnectionManager(
             .map { Endpoint(it, desktop.port) }
         // Relay path, built on demand (null: no relay configured, or its key cannot be opened).
         val relayClient: OkHttpClient? by lazy {
-            val secret = relaySecrets.open(desktop)
-            io.github.tianli0.switchtether.remote.relay.RelayConfig.parseOrNull(desktop.relayUrl, secret?.token, secret?.key)?.let { relay ->
-                TlsClientFactory.create(
-                    identity,
-                    desktop.fingerprint,
-                    base = io.github.tianli0.switchtether.remote.relay.relayBaseClient(baseClient, relay, desktop.fingerprint, baseClient),
-                    connectTimeoutMs = 15_000,
-                )
-            }
+            relaySecrets.clientForRelay(desktop, identity, baseClient)
         }
         val relayEp = Endpoint(io.github.tianli0.switchtether.remote.relay.RELAY_HOST, 443)
 
-        // Away from home the relay is what worked last time: start it at once next to a short direct
-        // attempt instead of after every direct host and LAN discovery failed (16 s and more). A
-        // direct host that answers quickly still wins, so coming home switches back to the LAN.
-        val early: Pair<Endpoint, Hello>? = if (lastViaRelay && relayClient != null) coroutineScope {
-            val viaRelay = async { runCatching { makeApiFor(relayClient!!)(relayEp).hello() }.getOrNull() }
-            val direct = if (ordered.isEmpty()) null else withTimeoutOrNull(3_000) {
-                runCatching { HostRace.first(ordered, perHostTimeoutMs = 3_000) { ep -> makeApi(ep).hello() } }.getOrNull()
+        // After a relay connection, race the two routes again. Whichever answers first can
+        // resume the connection immediately, with direct preferred when both are already ready.
+        val warmRelayClient = if (lastViaRelay) relayClient else null
+        val early: Pair<Endpoint, Hello>? = if (warmRelayClient != null) coroutineScope {
+            val viaRelay = async {
+                runCatching { makeApiFor(warmRelayClient)(relayEp).hello() }.getOrNull()?.let { relayEp to it }
             }
-            if (direct != null) {
-                viaRelay.cancel()
-                direct
-            } else {
-                viaRelay.await()?.let { h -> pathClient = relayClient!!; relayEp to h }
+            val direct = async {
+                if (ordered.isEmpty()) null else runCatching {
+                    HostRace.first(ordered, perHostTimeoutMs = 3_000) { ep -> makeApi(ep).hello() }
+                }.getOrNull()
             }
+            val winner = select<Pair<Endpoint, Hello>?> {
+                direct.onAwait { it ?: viaRelay.await() }
+                viaRelay.onAwait { it ?: direct.await() }
+            }
+            viaRelay.cancel()
+            direct.cancel()
+            if (winner?.first == relayEp) pathClient = warmRelayClient
+            winner
         } else null
 
         val (endpoint, hello) = if (early != null) early else try {
@@ -339,13 +378,15 @@ class ConnectionManager(
             if (lan != null) {
                 // The computer moved (new IP): remember the discovered address for next time.
                 val (ep, _) = lan
-                pairingStore.save(
-                    desktop.copy(
-                        hosts = io.github.tianli0.switchtether.remote.discovery.DiscoveryTxt.mergeHosts(desktop.hosts, ep.host),
-                        lastGoodHost = ep.host,
-                        port = ep.port,
-                    ),
-                )
+                pairingStore.current()?.takeIf { it.deviceId == desktop.deviceId }?.let { cur ->
+                    pairingStore.save(
+                        cur.copy(
+                            hosts = io.github.tianli0.switchtether.remote.discovery.DiscoveryTxt.mergeHosts(cur.hosts, ep.host),
+                            lastGoodHost = ep.host,
+                            port = ep.port,
+                        ),
+                    )
+                }
                 lan
             } else {
                 // No relay key (or it cannot be opened): the relay would refuse us; do not try.
@@ -377,79 +418,105 @@ class ConnectionManager(
             null
         }
         val viaRelay = endpoint.host == io.github.tianli0.switchtether.remote.relay.RELAY_HOST
-        lastViaRelay = viaRelay
-        pairingStore.current()?.let { cur ->
+        whileOwner(owner) { lastViaRelay = viaRelay }
+        pairingStore.current()?.takeIf { it.deviceId == desktop.deviceId }?.let { cur ->
             val updated = refreshedAddresses(cur, status, if (viaRelay) null else endpoint.host)
             if (updated != cur) pairingStore.save(updated)
         }
-        // Direct connection: pick up relay changes (new URL, reset token, rotated key) over the
-        // authenticated channel (GET /v1/relay, RELAY.md §5). Older desktops without it: keep what we have.
-        if (!viaRelay) scope.launch { refreshRelay(remote) }
-
         // Epoch bookkeeping: a new epoch (desktop restart) or first connect → refetch everything.
         val serverEpoch = status?.epoch?.takeIf { it.isNotEmpty() } ?: hello.epoch
-        val epochChanged = cursor.epoch != null && cursor.epoch != serverEpoch
-        if (cursor.epoch != serverEpoch) {
-            cursor = StreamCursor(serverEpoch, status?.headSeq ?: 0)
-        }
-        api = remote
-        _state.value = ConnectionState.Online(desktop, endpoint, status)
-        _resyncs.emit(if (epochChanged) "epoch_changed" else "connected")
+        val previousCursor = cursor
+        val epochChanged = previousCursor.epoch != null && previousCursor.epoch != serverEpoch
+        val streamCursor = if (previousCursor.epoch == serverEpoch) previousCursor else StreamCursor(serverEpoch, status?.headSeq ?: 0)
 
         // Event stream; returns when the socket ends.
         var opened = false
         streamChecks.tryReceive() // a check meant for the previous socket
         coroutineScope {
-            val j = launch {
-        EventStreamClient(remote).connect(cursor, streamChecks).collect { signal ->
-            when (signal) {
-                StreamSignal.Opened -> opened = true
-                is StreamSignal.Frame -> {
-                    val (next, decision) = EventStreamReducer.reduce(cursor, signal.frame)
-                    when (decision) {
-                        is StreamDecision.Apply -> {
-                            val ev = decision.event
-                            if (ev.topic == "device.revoked" && (ev.data as? JsonObject)?.str("deviceId") == desktop.deviceId) {
-                                authFailure.compareAndSet(null, ApiException(403, ApiErrorBody(ErrorCodes.DEVICE_REVOKED, "revoked on the desktop"), null))
+            val stream = launch(start = CoroutineStart.LAZY) {
+                EventStreamClient(remote).connect(streamCursor, streamChecks).collect { signal ->
+                    when (signal) {
+                        StreamSignal.Opened -> {
+                            val current = whileOwner(owner) {
+                                opened = true
+                                cursor = streamCursor
+                                api = remote
+                                setState(ConnectionState.Online(desktop, endpoint, status))
                             }
-                            _events.emit(ev)
+                            if (current) _resyncs.emit(if (epochChanged) "epoch_changed" else "connected")
                         }
-                        is StreamDecision.Resync -> _resyncs.emit(decision.reason)
-                        else -> Unit
-                    }
-                    cursor = next
-                }
-                is StreamSignal.Closed -> when (signal.code) {
-                    CloseCodes.UNPAIRED -> authFailure.compareAndSet(null, ApiException(401, ApiErrorBody(ErrorCodes.UNPAIRED, signal.reason), null))
-                    CloseCodes.REVOKED -> authFailure.compareAndSet(null, ApiException(403, ApiErrorBody(ErrorCodes.DEVICE_REVOKED, signal.reason), null))
-                    else -> Unit
-                }
-                is StreamSignal.Failure -> {
-                    if (signal.httpCode == 401 || signal.httpCode == 403) {
-                        val code = signal.body?.let { b -> if (b.contains(ErrorCodes.DEVICE_REVOKED)) ErrorCodes.DEVICE_REVOKED else if (b.contains(ErrorCodes.UNPAIRED)) ErrorCodes.UNPAIRED else null }
-                        if (code != null) authFailure.compareAndSet(null, ApiException(signal.httpCode ?: 401, ApiErrorBody(code, "event stream refused"), null))
+                        is StreamSignal.Frame -> {
+                            val (next, decision) = EventStreamReducer.reduce(cursor, signal.frame)
+                            val current = whileOwner(owner) {
+                                cursor = next
+                                when (decision) {
+                                    is StreamDecision.Apply -> onEvent(desktop.deviceId, decision.event)
+                                    is StreamDecision.Resync -> onResync()
+                                    else -> Unit
+                                }
+                            }
+                            if (!current) return@collect
+                            when (decision) {
+                                is StreamDecision.Apply -> {
+                                    val event = decision.event
+                                    if (event.topic == "device.revoked" && (event.data as? JsonObject)?.str("deviceId") == desktop.deviceId) {
+                                        authFailure.compareAndSet(null, authError(403, ErrorCodes.DEVICE_REVOKED, "revoked on the desktop"))
+                                    }
+                                    _events.emit(event)
+                                }
+                                is StreamDecision.Resync -> _resyncs.emit(decision.reason)
+                                else -> Unit
+                            }
+                        }
+                        is StreamSignal.Closed -> when (signal.code) {
+                            CloseCodes.UNPAIRED -> authFailure.compareAndSet(null, authError(401, ErrorCodes.UNPAIRED, signal.reason))
+                            CloseCodes.REVOKED -> authFailure.compareAndSet(null, authError(403, ErrorCodes.DEVICE_REVOKED, signal.reason))
+                            else -> Unit
+                        }
+                        is StreamSignal.Failure -> {
+                            val httpCode = signal.httpCode
+                            if (httpCode != 401 && httpCode != 403) return@collect
+                            val code = listOf(ErrorCodes.DEVICE_REVOKED, ErrorCodes.UNPAIRED)
+                                .firstOrNull { signal.body?.contains(it) == true }
+                            if (code != null) authFailure.compareAndSet(null, authError(httpCode, code, "event stream refused"))
+                        }
                     }
                 }
             }
-        }
+            if (!whileOwner(owner) { streamJob = stream }) {
+                stream.cancel()
+                return@coroutineScope
             }
-            streamJob = j
+            // Read relay changes on a direct connection. This request ends with this attempt.
+            val relayRefresh = if (viaRelay) null else launch { refreshRelay(remote, desktop.deviceId) }
             try {
-                j.join()
+                stream.join()
             } finally {
-                streamJob = null
+                relayRefresh?.cancel()
+                whileOwner(owner) { streamJob = null }
             }
         }
         authFailure.get()?.let { return Outcome.Revoked(it.body.message.ifEmpty { it.code }) }
         return Outcome.Failed(if (opened) "event stream closed" else "event stream could not be opened", wasOnline = opened)
     }
 
-    private suspend fun revoke(desktop: PairedDesktop, reason: String) {
-        api = null
-        cursor = StreamCursor.INITIAL
-        clientFor = null
-        runCatching { onRevoked(desktop, reason) }
-        _state.value = ConnectionState.Revoked(desktop.name, reason)
+    private fun authError(status: Int, code: String, reason: String) =
+        ApiException(status, ApiErrorBody(code, reason), null)
+
+    private suspend fun revoke(owner: Long, desktop: PairedDesktop, reason: String) {
+        if (!whileOwner(owner) {
+                api = null
+                cursor = StreamCursor.INITIAL
+                clientFor = null
+            }) return
+        try {
+            withContext(NonCancellable) { onRevoked(desktop, reason) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Keep the revocation visible if local cleanup fails.
+        }
+        whileOwner(owner) { setState(ConnectionState.Revoked(desktop.name, reason)) }
     }
 
     private fun isRevokedTlsAlert(e: Throwable): Boolean =

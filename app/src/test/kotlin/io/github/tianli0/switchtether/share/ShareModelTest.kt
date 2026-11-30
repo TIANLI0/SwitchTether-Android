@@ -111,16 +111,16 @@ class ShareModelTest {
         assertFalse(needsStaging(item.copy(cachedPath = "/cache/x"), ShareRoute.WAIT_FOR_COMPUTER))
     }
 
-    @Test fun targetsAreControllableRunningFirst() {
+    @Test fun targetsAreTheThreeMostRecentlyActiveControllableSessions() {
         val idle = SessionSummary(id = "idle", control = "full", liveness = "live", status = "idle", lastActiveAtMs = 300)
         val busy = SessionSummary(id = "busy", control = "full", liveness = "live", status = "busy", lastActiveAtMs = 100)
         val ended = SessionSummary(id = "ended", control = "full", liveness = "ended", lastActiveAtMs = 900)
-        val observed = SessionSummary(id = "observed", control = "observe", liveness = "live", status = "busy")
+        val observed = SessionSummary(id = "observed", control = "observe", liveness = "live", status = "busy", lastActiveAtMs = 1000)
         val terminal = SessionSummary(id = "term", control = "full", liveness = "live", status = "idle", terminalId = "t1", lastActiveAtMs = 200)
-        val all = listOf(ended, observed, idle, terminal, busy)
-        assertEquals(listOf("busy", "idle", "term", "ended"), shareTargets(all, hasFiles = false).map { it.id })
+        val all = listOf(ended, observed, idle, terminal, busy, idle)
+        assertEquals(listOf("ended", "idle", "term"), shareTargets(all, hasFiles = false).map { it.id })
         // A terminal-attached session takes text only.
-        assertEquals(listOf("busy", "idle", "ended"), shareTargets(all, hasFiles = true).map { it.id })
+        assertEquals(listOf("ended", "idle", "busy"), shareTargets(all, hasFiles = true).map { it.id })
     }
 
     @Test fun draftMerge() {
@@ -199,39 +199,4 @@ class ShareModelTest {
         assertNull(inbox.state.value)
     }
 
-    // ---- Direct Share (session shortcut in the system share sheet) ----
-
-    @Test fun shortcutIdNamesTheSession() {
-        val raw = send("text/plain", text = "hi").copy(shortcutId = "session:abc")
-        assertEquals("abc", ShareIntake.parse(raw, notOurs)!!.shortcutSessionId)
-        assertNull(ShareIntake.parse(send("text/plain", text = "hi").copy(shortcutId = "other:abc"), notOurs)!!.shortcutSessionId)
-        assertNull(ShareIntake.sessionOfShortcut("session:"))
-        assertNull(ShareIntake.sessionOfShortcut(null))
-    }
-
-    @Test fun directShareSkipsThePickerOnlyForAControllableListedSession() {
-        val live = SessionSummary(id = "a", control = "full", liveness = "live", status = "idle")
-        val observed = SessionSummary(id = "b", control = "observe", liveness = "live")
-        val term = SessionSummary(id = "t", control = "full", liveness = "live", terminalId = "t1")
-        val all = listOf(live, observed, term)
-        assertEquals("a", directShareTarget("a", all, hasFiles = true))
-        assertNull(directShareTarget("b", all, hasFiles = false)) // not controllable
-        assertNull(directShareTarget("gone", all, hasFiles = false)) // not listed any more
-        assertEquals("t", directShareTarget("t", all, hasFiles = false))
-        assertNull(directShareTarget("t", all, hasFiles = true)) // terminal-attached: text only
-        assertNull(directShareTarget(null, all, hasFiles = false))
-    }
-
-    @Test fun directShareStageResolvesToSessionOrPicker() {
-        val inbox = ShareInbox()
-        inbox.receive(content.copy(shortcutSessionId = "a"))
-        assertEquals(ShareInbox.Stage.Direct("a"), inbox.state.value!!.stage)
-        assertNull(inbox.takeFor("a")) // not before it was checked
-        inbox.resolveDirect("a")
-        assertEquals(content.copy(shortcutSessionId = "a"), inbox.takeFor("a"))
-
-        inbox.receive(content.copy(shortcutSessionId = "gone"))
-        inbox.resolveDirect(null)
-        assertEquals(ShareInbox.Stage.Picking, inbox.state.value!!.stage)
-    }
 }
