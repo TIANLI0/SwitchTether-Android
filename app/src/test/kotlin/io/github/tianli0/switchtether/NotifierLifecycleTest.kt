@@ -7,7 +7,10 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.tianli0.switchtether.connection.ConnectionState
+import io.github.tianli0.switchtether.connection.ConnectionController
 import io.github.tianli0.switchtether.notify.Notifier
+import io.github.tianli0.switchtether.remote.api.Endpoint
+import io.github.tianli0.switchtether.remote.api.RemoteApi
 import io.github.tianli0.switchtether.remote.events.StreamFrame
 import io.github.tianli0.switchtether.remote.notify.NotifyPrefs
 import io.github.tianli0.switchtether.remote.protocol.AgentEvent
@@ -20,6 +23,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -38,8 +47,12 @@ class NotifierLifecycleTest {
     private val dispatcher = StandardTestDispatcher()
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val conn = FakeConnection()
+    private var remote: RemoteApi? = null
+    private val controller = object : ConnectionController by conn {
+        override fun apiOrNull() = remote
+    }
     private var foreground = false
-    private val notifier = Notifier(context, scope, conn, MutableStateFlow(NotifyPrefs()), { foreground })
+    private val notifier = Notifier(context, scope, controller, MutableStateFlow(NotifyPrefs()), { foreground })
     private val nm = context.getSystemService(NotificationManager::class.java)
 
     @Before
@@ -64,6 +77,15 @@ class NotifierLifecycleTest {
         assertEquals(1, notifier.activeSessions.value)
 
         emit("session.removed", buildJsonObject { put("sessionId", JsonPrimitive(s.id)) })
+        assertEquals(0, notifier.activeSessions.value)
+    }
+
+    @Test
+    fun backgroundWorkStillCountsWhenTheParentTurnIsIdle() {
+        val summary = summary(id = "s-background", status = "idle").copy(activeTasks = 2)
+        emit("session.upserted", ProtocolJson.encodeToJsonElement(SessionSummary.serializer(), summary))
+        assertEquals(1, notifier.activeSessions.value)
+        emit("session.upserted", ProtocolJson.encodeToJsonElement(SessionSummary.serializer(), summary.copy(activeTasks = 0)))
         assertEquals(0, notifier.activeSessions.value)
     }
 
@@ -118,6 +140,25 @@ class NotifierLifecycleTest {
     private fun shown(): android.app.Notification = nm.activeNotifications.single().notification
 
     private fun android.app.Notification.text() = extras.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString()
+
+    @Test
+    fun anApprovalDoesNotWaitForASlowSessionDetailRead() {
+        val release = CountDownLatch(1)
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            release.await(5, TimeUnit.SECONDS)
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                .code(404).message("missing").body("".toResponseBody()).build()
+        }.build()
+        remote = RemoteApi(client, Endpoint("localhost", 47615))
+        try {
+            val summary = summary(id = "s-two", status = "busy", control = "full")
+            emit("session.upserted", ProtocolJson.encodeToJsonElement(SessionSummary.serializer(), summary))
+            request("fast", title = "Immediate approval")
+            assertEquals("Immediate approval", shown().text())
+        } finally {
+            release.countDown()
+        }
+    }
 
     /** The request id each button of the notification acts on. */
     private fun android.app.Notification.buttonRequests(): List<String?> =

@@ -2081,9 +2081,17 @@ service).
 or "Stay connected in background" with companion policy). Stop sends `FOREGROUND 0` and schedules
 unbind after 45 s. With the monitor running, this has no effect on the live socket and has no
 connection expiry timer. Connection status becomes online once the owner's event WebSocket opens.
-A network change probes that socket first. On failure the owner reconnects with its remote
-`epoch`/`seq` cursor. Ordinary API requests, files and terminal streams continue to use
-their own connections over the reported route.
+Returning to the foreground or regaining an unblocked default network wakes a pending retry
+and probes a live socket in place. On failure the owner reconnects with its remote `epoch`/`seq`
+cursor. The last successful relay route is remembered per pairing, and a configured relay races
+stored direct addresses even after a process restart. Ordinary API requests, files and terminal
+streams continue to use their own connections over the reported route.
+
+**Background notifications.** Notification processing uses the event immediately, with session
+detail and reply capability fetched separately. A resync refreshes session transitions and pinned
+cards. Ordinary notifications can cover a pinned session until a Live Update card has appeared.
+Home offers Android's battery exemption when a relay is online, background connection is enabled
+and Doze can restrict the app's network.
 
 **Event delivery.** The UI requests one bounded batch at a time through the existing
 non-exported Binder service. It keeps a local revision while the UI process lives and resumes

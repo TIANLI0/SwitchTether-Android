@@ -112,6 +112,8 @@ class ConnectionManager(
     private val onStateChanged: (ConnectionState) -> Unit = {},
     private val onEvent: (String, StreamFrame.Event) -> Unit = { _, _ -> },
     private val onResync: () -> Unit = {},
+    private val previouslyViaRelay: (String) -> Boolean = { false },
+    private val rememberRoute: (String, Boolean) -> Unit = { _, _ -> },
 ) : ConnectionController {
     private val _state = MutableStateFlow<ConnectionState>(ConnectionState.Unpaired)
     override val state: StateFlow<ConnectionState> = _state.asStateFlow()
@@ -166,7 +168,7 @@ class ConnectionManager(
         stop()
         cursor = StreamCursor.INITIAL
         clientFor = null
-        lastViaRelay = false
+        lastRoute = null
         setState(ConnectionState.Unpaired)
     }
 
@@ -215,7 +217,7 @@ class ConnectionManager(
     private val streamChecks = Channel<Unit>(Channel.CONFLATED)
 
     /** The last connection went through the relay: try it right away next time (see [connectOnce]). */
-    @Volatile private var lastViaRelay = false
+    @Volatile private var lastRoute: Pair<String, Boolean>? = null
 
     /** One-shot bounded connection probe for background WorkManager recovery. */
     suspend fun probeOnce(timeoutMs: Long = 15_000L): Boolean {
@@ -339,12 +341,14 @@ class ConnectionManager(
         }
         val relayEp = Endpoint(io.github.tianli0.switchtether.remote.relay.RELAY_HOST, 443)
 
-        // After a relay connection, race the two routes again. Whichever answers first can
-        // resume the connection immediately, with direct preferred when both are already ready.
-        val warmRelayClient = if (lastViaRelay) relayClient else null
-        val early: Pair<Endpoint, Hello>? = if (warmRelayClient != null) coroutineScope {
+        // Race a configured relay against stored hosts. Give direct a short head start if it was
+        // the last route. An unreachable LAN must not delay relay recovery after a process restart.
+        val wasRelay = lastRoute?.takeIf { it.first == desktop.deviceId }?.second ?: previouslyViaRelay(desktop.deviceId)
+        val earlyRelayClient = relayClient
+        val early: Pair<Endpoint, Hello>? = if (earlyRelayClient != null) coroutineScope {
             val viaRelay = async {
-                runCatching { makeApiFor(warmRelayClient)(relayEp).hello() }.getOrNull()?.let { relayEp to it }
+                if (!wasRelay && ordered.isNotEmpty()) delay(DIRECT_HEAD_START_MS)
+                runCatching { makeApiFor(earlyRelayClient)(relayEp).hello() }.getOrNull()?.let { relayEp to it }
             }
             val direct = async {
                 if (ordered.isEmpty()) null else runCatching {
@@ -357,7 +361,7 @@ class ConnectionManager(
             }
             viaRelay.cancel()
             direct.cancel()
-            if (winner?.first == relayEp) pathClient = warmRelayClient
+            if (winner?.first == relayEp) pathClient = earlyRelayClient
             winner
         } else null
 
@@ -418,7 +422,6 @@ class ConnectionManager(
             null
         }
         val viaRelay = endpoint.host == io.github.tianli0.switchtether.remote.relay.RELAY_HOST
-        whileOwner(owner) { lastViaRelay = viaRelay }
         pairingStore.current()?.takeIf { it.deviceId == desktop.deviceId }?.let { cur ->
             val updated = refreshedAddresses(cur, status, if (viaRelay) null else endpoint.host)
             if (updated != cur) pairingStore.save(updated)
@@ -441,6 +444,11 @@ class ConnectionManager(
                                 opened = true
                                 cursor = streamCursor
                                 api = remote
+                                val route = desktop.deviceId to viaRelay
+                                if (lastRoute != route) {
+                                    lastRoute = route
+                                    rememberRoute(route.first, route.second)
+                                }
                                 setState(ConnectionState.Online(desktop, endpoint, status))
                             }
                             if (current) _resyncs.emit(if (epochChanged) "epoch_changed" else "connected")
@@ -528,6 +536,7 @@ class ConnectionManager(
     }
 
     companion object {
+        private const val DIRECT_HEAD_START_MS = 750L
         /**
          * Stored addresses after a successful connection: the path that worked first, then the
          * desktop's current candidates (`/v1/status` → `hosts`, so a changed LAN address heals on any

@@ -4,6 +4,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import io.github.suqi8.coui.kmp.basic.preciseClickAnchor
 import io.github.tianli0.coui17.patterns.PageDefaults
 import io.github.tianli0.coui17.patterns.LinkButton
+import io.github.tianli0.coui17.patterns.NoticeBanner
 import io.github.tianli0.coui17.patterns.SmallButton
 import io.github.tianli0.switchtether.ui.icons.AppIcons
 
@@ -34,6 +35,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,9 +49,11 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.suqi8.coui.kmp.basic.Card
 import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.preference.ArrowPreference
@@ -56,6 +61,10 @@ import io.github.suqi8.coui.kmp.theme.COUITheme
 import io.github.tianli0.switchtether.R
 import io.github.tianli0.switchtether.connection.ConnectionState
 import io.github.tianli0.switchtether.remote.protocol.UsageSummary
+import io.github.tianli0.switchtether.remote.relay.RELAY_HOST
+import io.github.tianli0.switchtether.ui.appContainer
+import io.github.tianli0.switchtether.ui.common.backgroundBatteryRestricted
+import io.github.tianli0.switchtether.ui.common.requestBackgroundBatteryAccess
 import io.github.tianli0.switchtether.ui.common.Page
 import io.github.tianli0.switchtether.ui.common.Formatters
 import io.github.tianli0.switchtether.ui.common.FollowQuotaRefresh
@@ -77,6 +86,13 @@ import io.github.tianli0.switchtether.ui.theme.LocalDevColors
 fun HomeScreen(onOpen: (Route) -> Unit, onSelectTab: (Tab) -> Unit) {
     val vm = containerViewModel { HomeViewModel(it.connection, it.sessions, it.management) }
     val state by vm.state.collectAsStateWithLifecycle()
+    val background by appContainer().settingsStore.backgroundConnection.collectAsStateWithLifecycle(initialValue = false)
+    val context = LocalContext.current
+    var restricted by remember(context) { mutableStateOf(context.backgroundBatteryRestricted()) }
+    LifecycleResumeEffect(context) {
+        restricted = context.backgroundBatteryRestricted()
+        onPauseOrDispose { }
+    }
     // Running agents / tasks refresh only while Home is shown and the app is in front.
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     androidx.compose.runtime.LaunchedEffect(vm, lifecycle) {
@@ -88,11 +104,22 @@ fun HomeScreen(onOpen: (Route) -> Unit, onSelectTab: (Tab) -> Unit) {
             state.connection is ConnectionState.Incompatible
     }
     FollowQuotaRefresh()
-    HomeContent(state, onOpen, onSelectTab, onRetry = vm::retryConnection, onRefresh = vm::pullRefresh)
+    val relay = (state.connection as? ConnectionState.Online)?.endpoint?.host == RELAY_HOST
+    HomeContent(
+        state, onOpen, onSelectTab, onRetry = vm::retryConnection, onRefresh = vm::pullRefresh,
+        requestBackgroundAccess = ({ context.requestBackgroundBatteryAccess() }).takeIf { background && relay && restricted },
+    )
 }
 
 @Composable
-fun HomeContent(state: HomeState, onOpen: (Route) -> Unit, onSelectTab: (Tab) -> Unit, onRetry: () -> Unit, onRefresh: () -> Unit) {
+fun HomeContent(
+    state: HomeState,
+    onOpen: (Route) -> Unit,
+    onSelectTab: (Tab) -> Unit,
+    onRetry: () -> Unit,
+    onRefresh: () -> Unit,
+    requestBackgroundAccess: (() -> Unit)? = null,
+) {
     // Task-first: no "connected" card when healthy, attention items on top, compact rows.
     val online = state.connection as? ConnectionState.Online
     // Settings at the top right, as the system apps put it: Manage (providers, usage, MCP, skills,
@@ -120,6 +147,16 @@ fun HomeContent(state: HomeState, onOpen: (Route) -> Unit, onSelectTab: (Tab) ->
             }
             // Only problems are shown (connecting / offline / revoked / incompatible), as a thin strip.
             item(key = "connection") { io.github.tianli0.switchtether.ui.common.ConnectionBanner(state.connection, onRetry) }
+            if (requestBackgroundAccess != null) {
+                item(key = "background-battery") {
+                    NoticeBanner(
+                        text = stringResource(R.string.notif_battery_fix_summary),
+                        color = LocalDevColors.current.warn,
+                        action = stringResource(R.string.notif_battery_fix_title),
+                        onAction = requestBackgroundAccess,
+                    )
+                }
+            }
             item(key = "offline-snapshot") { io.github.tianli0.switchtether.ui.common.OfflineSnapshotNotice(state.snapshotAtMs) }
             when (val s = state.sessions) {
                 Loadable.Loading -> item(key = "loading") { CompactNote(stringResource(R.string.state_loading)) }

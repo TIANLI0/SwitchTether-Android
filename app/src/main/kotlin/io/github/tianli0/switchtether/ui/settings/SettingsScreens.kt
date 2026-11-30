@@ -7,7 +7,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clip
 import io.github.tianli0.switchtether.ui.common.LocalNetworkStrip
+import io.github.tianli0.switchtether.ui.common.backgroundBatteryRestricted
 import io.github.tianli0.switchtether.ui.common.connectionRetryAction
+import io.github.tianli0.switchtether.ui.common.requestBackgroundBatteryAccess
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -189,7 +191,7 @@ fun SettingsScreen(onOpen: (Route) -> Unit, onBack: (() -> Unit)? = null, manage
                     val ctx = LocalContext.current
                     var unrestricted by remember { mutableStateOf(true) }
                     androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
-                        unrestricted = ctx.getSystemService(android.os.PowerManager::class.java)?.isIgnoringBatteryOptimizations(ctx.packageName) != false
+                        unrestricted = !ctx.backgroundBatteryRestricted()
                         onPauseOrDispose { }
                     }
                     if (!unrestricted) {
@@ -197,11 +199,7 @@ fun SettingsScreen(onOpen: (Route) -> Unit, onBack: (() -> Unit)? = null, manage
                         ArrowPreference(
                             title = stringResource(R.string.notif_battery_fix_title),
                             summary = stringResource(R.string.notif_battery_fix_summary),
-                            onClick = {
-                                runCatching {
-                                    ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, android.net.Uri.parse("package:" + ctx.packageName)))
-                                }.onFailure { runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } }
-                            },
+                            onClick = { ctx.requestBackgroundBatteryAccess() },
                             cardListPosition = CardListPosition.Middle,
                         )
                     }

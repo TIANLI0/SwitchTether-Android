@@ -113,8 +113,8 @@ class ConnectionPathTest {
         discover = discover,
     )
 
-    private fun online(m: ConnectionManager): ConnectionState.Online = runBlocking {
-        withTimeout(20_000) { m.state.first { it is ConnectionState.Online } as ConnectionState.Online }
+    private fun online(m: ConnectionManager, timeoutMs: Long = 20_000): ConnectionState.Online = runBlocking {
+        withTimeout(timeoutMs) { m.state.first { it is ConnectionState.Online } as ConnectionState.Online }
     }
 
     @Test
@@ -146,7 +146,7 @@ class ConnectionPathTest {
     }
 
     @Test
-    fun relayIsTheLastResortAndNeverStoredAsAHost() {
+    fun relayResumesWithoutWaitingForAStalledDirectHostAndIsNeverStoredAsAHost() {
         // Fake raw-TCP relay that splices accepted phones to the fake desktop.
         val relay = ServerSocket(0)
         closeables += relay
@@ -169,10 +169,12 @@ class ConnectionPathTest {
                 }
             }
         }
-        val store = MemoryStore(paired(deadPort(), relayUrl = "tcp://127.0.0.1:${relay.localPort}"))
+        // TCP accepts connections but never completes TLS, as on a stale LAN route.
+        val stalledDirect = ServerSocket(0).also { closeables += it }
+        val store = MemoryStore(paired(stalledDirect.localPort, relayUrl = "tcp://127.0.0.1:${relay.localPort}"))
         val m = manager(store) { _, _ -> emptyList() }
         m.start()
-        val s = online(m)
+        val s = online(m, timeoutMs = 6_000)
         m.stop()
         assertEquals(RELAY_HOST, s.endpoint.host)
         assertEquals("ST-RELAY/1 CONNECT $fp tok", connectLine)

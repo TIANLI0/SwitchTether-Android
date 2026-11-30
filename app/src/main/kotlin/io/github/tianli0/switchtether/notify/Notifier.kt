@@ -79,11 +79,49 @@ class Notifier(
      * Reads the session detail once per liveness / control when the phone could reply to it, so the
      * reply button follows the same capability as the composer. Bounded (3 s); unknown = no button.
      */
-    private suspend fun ensureSendCapability(s: SessionSummary?) {
-        if (s == null || !s.isLive || s.controlLevel != ControlLevel.FULL) return
-        if (sendCapability(s) != null) return
-        runCatching { kotlinx.coroutines.withTimeoutOrNull(3_000) { conn.apiOrNull()?.session(s.id) } }.getOrNull()?.let { d ->
-            sendCaps[s.id] = capKey(d.summary) to d.capabilities.status(Capability.SEND_MESSAGE)
+    private val detailReads = ConcurrentHashMap.newKeySet<String>()
+    private val detailSlots = kotlinx.coroutines.sync.Semaphore(4)
+    private val pendingReplies = ConcurrentHashMap<Int, NotifyIntent>()
+
+    private fun refreshSessionDetail(sessionId: String, summary: SessionSummary?) {
+        if (summary != null && (!summary.isLive || summary.controlLevel != ControlLevel.FULL || sendCapability(summary) != null)) return
+        val api = conn.apiOrNull() ?: return
+        if (!detailReads.add(sessionId)) return
+        if (!detailSlots.tryAcquire()) {
+            detailReads.remove(sessionId)
+            return
+        }
+        scope.launch {
+            try {
+                val detail = runCatching { kotlinx.coroutines.withTimeoutOrNull(3_000) { api.session(sessionId) } }.getOrNull()
+                synchronized(this@Notifier) {
+                    if (detail != null && api === conn.apiOrNull()) {
+                        sessions.putIfAbsent(sessionId, detail.summary)
+                        sendCaps[sessionId] = capKey(detail.summary) to detail.capabilities.status(Capability.SEND_MESSAGE)
+                        refreshActive()
+                        addReplyToPostedNotifications(sessionId)
+                    } else {
+                        pendingReplies.entries.removeIf { it.value.sessionId == sessionId }
+                    }
+                }
+            } finally {
+                detailReads.remove(sessionId)
+                detailSlots.release()
+            }
+        }
+    }
+
+    /** A slow capability read can add the button without delaying or sounding the notification. */
+    private fun addReplyToPostedNotifications(sessionId: String) {
+        val pending = pendingReplies.entries.filter { it.value.sessionId == sessionId }
+        if (pending.isEmpty()) return
+        val active = runCatching { context.getSystemService(NotificationManager::class.java).activeNotifications }
+            .getOrNull()?.mapTo(hashSetOf()) { it.id }.orEmpty()
+        for ((id, notification) in pending) {
+            pendingReplies.remove(id)
+            if (id in active && sendCapability(sessions[sessionId])?.usable == true) {
+                post(notification.copy(alertOnce = true, silent = true), timeoutMs = null)
+            }
         }
     }
 
@@ -118,7 +156,19 @@ class Notifier(
     private fun refreshActive() {
         // Only actively busy sessions need the monitor service to hold a wake lock; waiting
         // sessions are idle on the desktop until the user replies.
-        _activeSessions.value = sessions.values.count { it.isLive && it.status == "busy" }
+        _activeSessions.value = sessions.values.count { it.isLive && (it.status == "busy" || (it.activeTasks ?: 0) > 0) }
+    }
+
+    /** Caller holds this monitor, so a REST summary cannot overwrite a newer stream transition. */
+    private fun applySummary(summary: SessionSummary): NotifyIntent? {
+        sessions[summary.id] = summary
+        refreshActive()
+        if (!summary.isLive) conversations?.onSessionEnded(summary.id, summary.lastActiveAtMs ?: System.currentTimeMillis())
+        if (summary.waitingFor == null && summary.status != "waiting") {
+            forgetRequests(summary.id)
+            cancel(summary.id, NotifySlot.ATTENTION)
+        }
+        return engine.onSessionUpsert(summary)
     }
 
     fun start() {
@@ -128,23 +178,13 @@ class Notifier(
                 val data = ev.data as? JsonObject ?: return@collect
                 val intent = when (ev.topic) {
                     "session.upserted" -> runCatching { ProtocolJson.decodeFromJsonElement(SessionSummary.serializer(), (data["session"] as? JsonObject) ?: data) }.getOrNull()?.let {
-                        sessions[it.id] = it
-                        refreshActive()
-                        if (!it.isLive) conversations?.onSessionEnded(it.id, it.lastActiveAtMs ?: System.currentTimeMillis())
-                        ensureSendCapability(it)
-                        // Nobody is waiting any more: drop the "needs you" notification of that session.
-                        synchronized(this@Notifier) {
-                            if (it.waitingFor == null && it.status != "waiting") {
-                                forgetRequests(it.id)
-                                cancel(it.id, NotifySlot.ATTENTION)
-                            }
-                            engine.onSessionUpsert(it)
-                        }
+                        refreshSessionDetail(it.id, it)
+                        synchronized(this@Notifier) { applySummary(it) }
                     }
                     "session.event" -> {
                         runCatching { ProtocolJson.decodeFromJsonElement(AgentEvent.serializer(), (data["event"] as? JsonObject) ?: data) }.getOrNull()?.let { e ->
-                            val summary = sessions[e.sessionId] ?: lookup(e.sessionId)
-                            ensureSendCapability(summary)
+                            val summary = sessions[e.sessionId]
+                            refreshSessionDetail(e.sessionId, summary)
                             // One at a time with the notification buttons (requestAnswered): both
                             // decide which request the "needs you" notification shows.
                             synchronized(this@Notifier) {
@@ -188,6 +228,9 @@ class Notifier(
             }
         }
         scope.launch {
+            conn.resyncs.collect { refreshAfterGap() }
+        }
+        scope.launch {
             // One connection notification, replaced in place: "lost" only after the computer has been
             // unreachable for a while (short Wi-Fi hiccups heal on their own), and once it is back
             // the same notification says so quietly and goes away.
@@ -210,6 +253,7 @@ class Notifier(
                     if (serverId != null && serverId != desktop.serverId) {
                         sessions.clear()
                         sendCaps.clear()
+                        pendingReplies.clear()
                         synchronized(this@Notifier) {
                             openRequests.clear()
                             attentionShown.clear()
@@ -264,12 +308,22 @@ class Notifier(
         }
     }
 
-    /** Summary of a session not seen in `session.upserted` yet (title/project for the notification text). */
-    private suspend fun lookup(sessionId: String): SessionSummary? = runCatching {
-        kotlinx.coroutines.withTimeoutOrNull(3_000) { conn.apiOrNull()?.session(sessionId) }
-    }.getOrNull()?.let { d ->
-        sendCaps[d.summary.id] = capKey(d.summary) to d.capabilities.status(Capability.SEND_MESSAGE)
-        d.summary.also { sessions[it.id] = it }
+    /** Reconcile waits and outcomes after a resync without replacing newer events from the socket. */
+    private suspend fun refreshAfterGap() {
+        val api = conn.apiOrNull() ?: return
+        val before = HashMap(sessions)
+        val latest = runCatching { kotlinx.coroutines.withTimeoutOrNull(5_000) { api.sessions(limit = 100).items } }.getOrNull() ?: return
+        if (api !== conn.apiOrNull()) return
+        synchronized(this) {
+            for (summary in latest) {
+                val prior = before[summary.id]
+                if ((!summary.isLive && prior?.isLive != true) || sessions[summary.id] !== prior) continue
+                val intent = applySummary(summary)
+                if (intent != null && post(intent, timeoutMs = null) && intent.type.slot == NotifySlot.ATTENTION) {
+                    attentionShown[summary.id] = ""
+                }
+            }
+        }
     }
 
     /** The phone itself interrupted/stopped a session or killed a terminal: don't notify the echo. */
@@ -358,6 +412,7 @@ class Notifier(
     private fun cancel(sessionId: String, slot: NotifySlot) {
         val id = "$sessionId:$slot".hashCode()
         postedWhen.remove(id)
+        pendingReplies.remove(id)
         if (conversations != null) conversations.cancel(id) else runCatching { nm.cancel(id) }
     }
 
@@ -389,6 +444,7 @@ class Notifier(
         val live = if (sid != null) ConversationPolicy.liveDecision(n.type, coveredByLiveUpdate(sid)) else ConversationPolicy.LiveDecision.POST
         if (live == ConversationPolicy.LiveDecision.SKIP) return false
         val summary = sid?.let { sessions[it] }
+        if (sid != null && summary == null && (prefs.value.mutedAgents.isNotEmpty() || prefs.value.mutedProjects.isNotEmpty())) return false
         val content = ConversationPolicy.content(
             n.type, sid, n.title, n.body,
             agentLabel = io.github.tianli0.switchtether.ui.common.Formatters.agentLabel(summary?.agent ?: "unknown"),
@@ -451,10 +507,17 @@ class Notifier(
                 content.offerReply -> b.addAction(NotifyActionReceiver.replyAction(context, sid, id))
             }
         }
-        if (conversation) {
-            return conversations.post(b, id, sid, summary, content, whenMs, replaceLast = n.alertOnce)
+        val posted = if (conversation) {
+            conversations.post(b, id, sid, summary, content, whenMs, replaceLast = n.alertOnce)
+        } else {
+            runCatching { nm.notify(id, b.build()) }.isSuccess
         }
-        return runCatching { nm.notify(id, b.build()) }.isSuccess
+        if (posted && sid != null && sid in detailReads && n.replyable && n.prompt == null && n.requestId == null && sendCapability(summary) == null) {
+            pendingReplies[id] = n
+        } else {
+            pendingReplies.remove(id)
+        }
+        return posted
     }
 
     private fun whenFor(id: Int, n: NotifyIntent, now: Long): Long {

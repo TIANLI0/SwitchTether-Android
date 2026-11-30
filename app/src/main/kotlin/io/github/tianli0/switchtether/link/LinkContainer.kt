@@ -69,6 +69,7 @@ class LinkContainer(private val context: Context) : LinkHost {
     private val localNetwork = LocalNetworkAccess(context)
     private val discovery = NsdDiscovery(context)
     private val connectionFeed = ConnectionFeed()
+    private val routePrefs = context.getSharedPreferences("remote_route", Context.MODE_PRIVATE)
 
     val connection = ConnectionManager(
         scope = appScope,
@@ -85,6 +86,12 @@ class LinkContainer(private val context: Context) : LinkHost {
         },
         onEvent = connectionFeed::event,
         onResync = connectionFeed::resync,
+        previouslyViaRelay = { device -> routePrefs.getString(RELAY_DEVICE_KEY, null) == device },
+        rememberRoute = { device, relay ->
+            val previous = routePrefs.getString(RELAY_DEVICE_KEY, null)
+            if (relay && previous != device) routePrefs.edit().putString(RELAY_DEVICE_KEY, device).apply()
+            else if (!relay && previous == device) routePrefs.edit().remove(RELAY_DEVICE_KEY).apply()
+        },
     )
 
     /** No offline snapshot here: that belongs to the UI process (and is written only by it). */
@@ -262,7 +269,9 @@ class LinkContainer(private val context: Context) : LinkHost {
     }
 
     override fun onUiForeground(foreground: Boolean) {
+        val returned = foreground && !uiForeground
         uiForeground = foreground
+        if (returned) retryConnection()
         publishProcessState()
         appScope.launch {
             if (foreground) {
@@ -282,6 +291,7 @@ class LinkContainer(private val context: Context) : LinkHost {
         appScope.launch {
             connection.reset()
             if (pairingStore.current() == null) {
+                routePrefs.edit().remove(RELAY_DEVICE_KEY).apply()
                 portForwards.stopAll()
                 conversations.forgetAll()
                 ReconnectWorker.cancel(context)
@@ -427,6 +437,7 @@ class LinkContainer(private val context: Context) : LinkHost {
      */
     private suspend fun revoked(desktop: PairedDesktop) {
         if (pairingStore.current()?.deviceId != desktop.deviceId) return
+        routePrefs.edit().remove(RELAY_DEVICE_KEY).apply()
         ReconnectWorker.cancel(context)
         portForwards.stopAll()
         linkPrefs.setPendingWipe(desktop.serverId)
@@ -460,6 +471,7 @@ class LinkContainer(private val context: Context) : LinkHost {
     }
 
     private companion object {
+        const val RELAY_DEVICE_KEY = "relay_device"
         const val PROBE_MS = 15_000L
         const val SETTLE_MS = 8_000L
     }

@@ -25,6 +25,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 
@@ -158,7 +164,7 @@ class LiveUpdates(
      * swiped the card away: then approvals and questions must still be notified.
      */
     fun covers(sessionId: String): Boolean =
-        sessionId in _pins.value && sessionId !in restoredPins && enabled() && states[sessionId]?.dismissed != true
+        sessionId in _pins.value && enabled() && sessionId in postedSpec.keys && states[sessionId]?.dismissed != true
 
     fun start() {
         scope.launch {
@@ -195,7 +201,6 @@ class LiveUpdates(
                 if (s is ConnectionState.Online) {
                     offlineJob?.cancel()
                     offlineJob = null
-                    refreshSummaries()
                     states.keys.forEach { id -> mutate(id) { LiveReducer.onConnection(it, true, clock()) } }
                 } else if (offlineJob?.isActive != true) {
                     // A blip (network handover, relay reconnect) is not news: only a lasting drop is shown.
@@ -205,6 +210,14 @@ class LiveUpdates(
                         states.keys.forEach { id -> mutate(id) { LiveReducer.onConnection(it, false, clock()) } }
                     }
                 }
+            }
+        }
+        scope.launch {
+            merge(
+                conn.state.map { it is ConnectionState.Online }.distinctUntilChanged(),
+                conn.resyncs.filter { it != "connected" }.map { conn.apiOrNull() != null },
+            ).conflate().collectLatest { online ->
+                if (online) refreshSummaries()
             }
         }
     }

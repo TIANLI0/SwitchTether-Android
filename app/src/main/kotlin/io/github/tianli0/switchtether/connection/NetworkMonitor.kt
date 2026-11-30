@@ -17,6 +17,7 @@ class NetworkMonitor(context: Context, private val onAvailable: () -> Unit) {
     private val lock = Any()
     private var current: Network? = null
     private var validated = false
+    private var blocked = false
     private var addresses: Set<String> = emptySet()
 
     private val callback = object : ConnectivityManager.NetworkCallback() {
@@ -26,6 +27,7 @@ class NetworkMonitor(context: Context, private val onAvailable: () -> Unit) {
                     if (it) {
                         current = network
                         validated = false
+                        blocked = false
                         addresses = emptySet()
                     }
                 }
@@ -37,7 +39,10 @@ class NetworkMonitor(context: Context, private val onAvailable: () -> Unit) {
             val ok = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
             val changed = synchronized(lock) {
                 val c = network != current || (ok && !validated)
-                if (network != current) addresses = emptySet()
+                if (network != current) {
+                    addresses = emptySet()
+                    blocked = false
+                }
                 current = network
                 validated = ok
                 c && ok
@@ -62,9 +67,18 @@ class NetworkMonitor(context: Context, private val onAvailable: () -> Unit) {
                 if (network == current) {
                     current = null
                     validated = false
+                    blocked = false
                     addresses = emptySet()
                 }
             }
+        }
+
+        override fun onBlockedStatusChanged(network: Network, isBlocked: Boolean) {
+            val usableAgain = synchronized(lock) {
+                if (network != current) return
+                (blocked && !isBlocked).also { blocked = isBlocked }
+            }
+            if (usableAgain) onAvailable()
         }
     }
 
@@ -81,6 +95,7 @@ class NetworkMonitor(context: Context, private val onAvailable: () -> Unit) {
         synchronized(lock) {
             current = null
             validated = false
+            blocked = false
             addresses = emptySet()
         }
     }
