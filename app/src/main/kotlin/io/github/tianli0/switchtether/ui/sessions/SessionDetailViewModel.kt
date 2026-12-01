@@ -1337,7 +1337,7 @@ class SessionDetailViewModel(
             _state
                 .map { st ->
                     val agent = st.detail.valueOrNull?.summary?.agent
-                    val hasCmds = st.hasSessionTool(ClaudeTools.COMMANDS) || (st.resumable && agent == "agy")
+                    val hasCmds = st.hasSessionTool(ClaudeTools.COMMANDS) || (st.resumable && (agent == "agy" || agent == "opencode"))
                     Pair(st.online && hasCmds && st.canSend && supportsSlashCommands(agent), st.detail.valueOrNull?.summary?.status)
                 }
                 .distinctUntilChanged()

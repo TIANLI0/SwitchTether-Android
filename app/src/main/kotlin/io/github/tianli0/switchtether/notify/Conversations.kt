@@ -273,6 +273,7 @@ class ConversationNotifier(private val context: Context) {
             "codex" -> R.drawable.ic_agent_openai
             "dsh" -> R.drawable.ic_agent_deepseek
             "agy" -> R.drawable.ic_agent_antigravity
+            "opencode" -> R.drawable.ic_agent_opencode
             else -> null
         } ?: return IconCompat.createWithResource(context, R.mipmap.ic_launcher)
         return icons.getOrPut(agent!!) {

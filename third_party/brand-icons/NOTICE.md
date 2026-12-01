@@ -5,6 +5,7 @@
 | `app/src/main/res/drawable/ic_agent_claude.xml` | LobeHub Icons, `icons/claude.svg` | `@lobehub/icons-static-svg` 1.102.0 | MIT |
 | `app/src/main/res/drawable/ic_agent_openai.xml` | LobeHub Icons, `icons/openai.svg` | `@lobehub/icons-static-svg` 1.102.0 | MIT |
 | `app/src/main/res/drawable/ic_agent_deepseek.xml` | LobeHub Icons `deepseek.svg`, via the desktop's `src/icons/extracted/deepseek.svg` | — | MIT |
+| `app/src/main/res/drawable/ic_agent_opencode.xml`, `ic_tracker_opencode.xml` | OpenCode mark as the desktop ships it (`src/icons/extracted/index.ts`, `opencode`): its two rectangles, copied verbatim, the light inner rectangle drawn as a translucent fill | — | — |
 | `app/src/main/res/drawable/ic_agent_antigravity.xml` | LobeHub Icons `antigravity.svg` (its mask path, the mark's silhouette), via the desktop's `src/icons/extracted/antigravity.svg` | — | MIT |
 
 - Upstream: https://github.com/lobehub/lobe-icons (npm `@lobehub/icons-static-svg`, tarball
@@ -17,7 +18,7 @@
   VectorDrawable cannot express: only the silhouette (the SVG's mask path, verbatim) is used, filled
   with the mark's blue `#3186FF`.
 - The marks identify which agent a session belongs to (nominative use). "Claude" is a trademark of
-  Anthropic PBC and "OpenAI" a trademark of OpenAI, "DeepSeek" a trademark of its owner, "Antigravity" a trademark of Google LLC; SwitchTether is not affiliated with either.
+  Anthropic PBC and "OpenAI" a trademark of OpenAI, "DeepSeek" a trademark of its owner, "Antigravity" a trademark of Google LLC, "OpenCode" a trademark of its owner (Anomaly / SST); SwitchTether is not affiliated with any of them.
 
 ## MIT License (LobeHub Icons)
 

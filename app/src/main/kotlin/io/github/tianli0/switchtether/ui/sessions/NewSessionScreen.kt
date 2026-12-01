@@ -100,13 +100,13 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /** Agents that support SwitchTether-managed sessions (desktop: `create_managed`). */
-val MANAGED_AGENTS = listOf("claude_code", "codex", "dsh", "agy")
+val MANAGED_AGENTS = listOf("claude_code", "codex", "dsh", "agy", "opencode")
 
 /** Agents every desktop with managed sessions can start; the others need a desktop feature ([AGENT_FEATURES]). */
 val BASE_MANAGED_AGENTS = listOf("claude_code", "codex", "dsh")
 
 /** The `GET /v1/capabilities` feature a desktop lists when it can start [MANAGED_AGENTS] beyond the base ones. */
-val AGENT_FEATURES = mapOf("agy" to "managed_agy")
+val AGENT_FEATURES = mapOf("agy" to "managed_agy", "opencode" to "managed_opencode")
 
 /** The agents the launcher offers on a desktop with [features]. */
 fun launcherAgents(features: Set<String>): List<String> =

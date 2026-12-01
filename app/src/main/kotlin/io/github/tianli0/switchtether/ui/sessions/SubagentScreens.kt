@@ -82,7 +82,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /** Agents whose sub-agents can be opened (desktop `…/subagents` endpoints). */
-val SUBAGENT_AGENTS = setOf("claude_code", "codex", "dsh", "agy")
+val SUBAGENT_AGENTS = setOf("claude_code", "codex", "dsh", "agy", "opencode")
 
 /** How long a sub-agent without `finished` still counts as working after its last write. */
 private const val ACTIVE_WINDOW_MS = 120_000L

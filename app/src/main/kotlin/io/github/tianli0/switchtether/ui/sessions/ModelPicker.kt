@@ -331,7 +331,8 @@ private val ORCHESTRATOR_MODEL = Regex("""^gemini-pro-orchestrator(?:-([a-z0-9]+
  * version; others (aliases such as `opus`, Codex's `gpt-5.1-codex`) are kept.
  */
 fun shortModelName(model: String): String {
-    val trimmed = model.trim()
+    // OpenCode names models `provider/model` (`github-copilot/claude-sonnet-4.6`): the model part.
+    val trimmed = model.trim().let { if ('/' in it && !it.startsWith("/")) it.substringAfter('/') else it }
     val m = CLAUDE_MODEL.matchEntire(trimmed)
     if (m != null) {
         val family = m.groupValues[1].replaceFirstChar { it.uppercase() }

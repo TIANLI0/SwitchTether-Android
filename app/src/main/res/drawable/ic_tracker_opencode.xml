@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Live Update progress tracker: the OpenCode mark (ic_agent_opencode.xml) centred in a 24dp transparent
+     square with 3dp padding, matching ic_tracker_claude / ic_tracker_codex / ic_tracker_agy. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="300"
+    android:viewportHeight="300">
+    <group
+        android:pivotX="150"
+        android:pivotY="150"
+        android:scaleX="0.75"
+        android:scaleY="0.75">
+        <group android:translateX="30">
+            <path
+                android:fillColor="#FF8A8A8A"
+                android:fillType="evenOdd"
+                android:pathData="M180 60H60V240H180V60ZM240 300H0V0H240V300Z" />
+            <path
+                android:fillColor="#FF8A8A8A"
+                android:fillAlpha="0.45"
+                android:pathData="M180 240H60V120H180V240Z" />
+        </group>
+    </group>
+</vector>

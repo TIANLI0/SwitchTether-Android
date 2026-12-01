@@ -42,5 +42,6 @@ fun agentMark(agent: String): Pair<Painter, Color> = when (agent) {
     "codex" -> painterResource(R.drawable.ic_agent_openai) to COUITheme.colorScheme.onSurface
     "dsh" -> painterResource(R.drawable.ic_agent_deepseek) to DeepSeekBrand
     "agy" -> painterResource(R.drawable.ic_agent_antigravity) to AntigravityBrand
+    "opencode" -> painterResource(R.drawable.ic_agent_opencode) to COUITheme.colorScheme.onSurface
     else -> rememberVectorPainter(AppIcons.SubAgent) to COUITheme.colorScheme.primary
 }

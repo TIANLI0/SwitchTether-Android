@@ -199,6 +199,16 @@ class ProtocolFixturesTest {
         assertEquals(emptyList<String>(), agy.models[1].efforts)
         assertEquals(listOf("default", "acceptEdits", "auto", "plan", "bypassPermissions"), agy.permissionModes.map { it.id })
         assertEquals(listOf("bypassPermissions"), agy.permissionModes.filter { it.dangerous }.map { it.id })
+        // OpenCode: `provider/model` ids, each model's own variants as efforts (none at agent level),
+        // its build / plan agents and approvals as modes.
+        val oc = ProtocolJson.decodeFromString(io.github.tianli0.switchtether.remote.protocol.ModelOptions.serializer(), fixture("model_options_opencode.json"))
+        assertEquals("opencode", oc.agent)
+        assertEquals(listOf("github-copilot/claude-sonnet-4.6", "github-copilot/gpt-6-luna", "opencode/big-pickle"), oc.models.map { it.id })
+        assertEquals(listOf("low", "medium", "high"), oc.models[1].efforts)
+        assertEquals(emptyList<String>(), oc.models[2].efforts)
+        assertEquals(emptyList<String>(), oc.efforts)
+        assertEquals(listOf("default", "acceptEdits", "plan", "bypassPermissions"), oc.permissionModes.map { it.id })
+        assertEquals(listOf("bypassPermissions"), oc.permissionModes.filter { it.dangerous }.map { it.id })
     }
 
     @Test

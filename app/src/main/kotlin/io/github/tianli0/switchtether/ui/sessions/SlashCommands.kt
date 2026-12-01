@@ -52,7 +52,7 @@ enum class SlashAction {
 
 /** Agents the phone knows slash commands for. Nothing is invented for the others. */
 fun supportsSlashCommands(agent: String?): Boolean =
-    agent == "claude_code" || agent == "claude" || agent == "codex" || agent == "agy"
+    agent == "claude_code" || agent == "claude" || agent == "codex" || agent == "agy" || agent == "opencode"
 
 /**
  * Codex: the phone's own screens only (model, permission mode, rename, help). Its commands —
@@ -86,6 +86,27 @@ private val AGY_BUILTINS: List<SlashEntry> = listOf(
 )
 
 private val AGY_PHONE_SIDE = setOf("model", "permissions", "context", "mcp", "rename", "export", "help")
+
+/**
+ * OpenCode: the phone's own screens (model, permissions, context, MCP, rename, export, help) plus what
+ * the desktop reports for the session — OpenCode's built-ins it runs through the server's API
+ * (`/compact`, `/undo`, `/redo`, `/share`, `/unshare`) and the server's commands, MCP prompts and
+ * skills (`/init`, `/review`, …), which are messages.
+ */
+private val OPENCODE_BUILTINS: List<SlashEntry> = listOf(
+    SlashEntry("compact", descriptionRes = R.string.slash_compact),
+    SlashEntry("model", descriptionRes = R.string.slash_model),
+    SlashEntry("permissions", descriptionRes = R.string.slash_permissions),
+    SlashEntry("context", descriptionRes = R.string.slash_context),
+    SlashEntry("mcp", descriptionRes = R.string.slash_mcp),
+    SlashEntry("rename", descriptionRes = R.string.slash_rename),
+    SlashEntry("export", descriptionRes = R.string.slash_export),
+    SlashEntry("review", descriptionRes = R.string.slash_review),
+    SlashEntry("init", descriptionRes = R.string.slash_init),
+    SlashEntry("help", descriptionRes = R.string.slash_help),
+)
+
+private val OPENCODE_PHONE_SIDE = setOf("model", "permissions", "context", "mcp", "rename", "export", "help")
 private val AGY_NEEDS_ARGS = setOf("goal", "schedule", "browser", "plan", "grill-me", "teamwork", "boost", "swarm")
 
 /**
@@ -116,6 +137,7 @@ fun builtinSlashCommands(agent: String?): List<SlashEntry> = when (agent) {
     "claude_code", "claude" -> CLAUDE_BUILTINS
     "codex" -> CODEX_BUILTINS
     "agy" -> AGY_BUILTINS
+    "opencode" -> OPENCODE_BUILTINS
     else -> emptyList()
 }
 
@@ -129,6 +151,10 @@ fun forAgent(entries: List<SlashEntry>, agent: String?): List<SlashEntry> = when
         val lower = e.name.lowercase()
         if (e.action != null || lower in AGY_PHONE_SIDE) e
         else e.copy(action = if (e.argumentHint.isNotBlank() || lower in AGY_NEEDS_ARGS) SlashAction.INSERT else SlashAction.SEND)
+    }
+    "opencode" -> entries.map { e ->
+        if (e.action != null || e.name.lowercase() in OPENCODE_PHONE_SIDE) e
+        else e.copy(action = if (e.argumentHint.isNotBlank()) SlashAction.INSERT else SlashAction.SEND)
     }
     else -> entries
 }
