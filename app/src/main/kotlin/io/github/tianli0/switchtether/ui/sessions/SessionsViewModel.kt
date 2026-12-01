@@ -40,7 +40,7 @@ data class SessionsState(
     /** The next page could not be read: the list's end offers a retry instead of asking again by itself. */
     val moreFailed: Boolean = false,
     val connection: ConnectionState = ConnectionState.Unpaired,
-    /** Agents/projects seen so far (filter options). */
+    /** Agents/projects seen so far (filter options; [NO_PROJECT] last when such sessions exist). */
     val knownAgents: List<String> = emptyList(),
     val knownProjects: List<String> = emptyList(),
     /**
@@ -49,6 +49,9 @@ data class SessionsState(
      */
     val snapshotAtMs: Long? = null,
 ) {
+    /** The project the desktop filters by: none for "no project", which the phone filters itself. */
+    val serverProject: String? get() = project?.takeIf { it != NO_PROJECT }
+
     val visible: List<SessionSummary>
         get() = items.valueOrNull.orEmpty()
             .filter { s ->
@@ -59,7 +62,7 @@ data class SessionsState(
                 }
             }
             .filter { agent == null || it.agent == agent }
-            .filter { project == null || it.project == project }
+            .filter { project == null || projectKeyOf(it) == project }
             // Live first; among live sessions the ones waiting for the user lead (like Home).
             .sortedWith(io.github.tianli0.switchtether.domain.SESSION_ORDER)
 }
@@ -200,7 +203,7 @@ class SessionsViewModel(private val conn: ConnectionController, private val repo
             val changed = LinkedHashMap<String, SessionSummary?>()
             try {
                 changedDuringReload = changed
-                val page = repo.list(SessionQuery(s.agent, s.project, s.query.ifBlank { null }), limit = SESSIONS_PAGE)
+                val page = repo.list(SessionQuery(s.agent, s.serverProject, s.query.ifBlank { null }), limit = SESSIONS_PAGE)
                 // The answer was read before these live changes: they stay on top of it.
                 var items = page.items.filter { it.id !in changed || changed[it.id] != null }
                 changed.values.filterNotNull().forEach { items = upserted(items, it, s.query) }
@@ -223,7 +226,7 @@ class SessionsViewModel(private val conn: ConnectionController, private val repo
         _state.update { it.copy(loadingMore = true, moreFailed = false) }
         moreJob = viewModelScope.launch {
             try {
-                val page = repo.list(SessionQuery(s.agent, s.project, s.query.ifBlank { null }), cursor = cursor, limit = SESSIONS_PAGE)
+                val page = repo.list(SessionQuery(s.agent, s.serverProject, s.query.ifBlank { null }), cursor = cursor, limit = SESSIONS_PAGE)
                 _state.update { st ->
                     val existing = st.items.valueOrNull.orEmpty()
                     val ids = existing.map { it.id }.toHashSet()
@@ -249,9 +252,11 @@ class SessionsViewModel(private val conn: ConnectionController, private val repo
 
     private fun SessionsState.withKnown(): SessionsState {
         val list = items.valueOrNull.orEmpty()
+        val projects = (knownProjects + list.map(::projectKeyOf)).distinct()
         return copy(
             knownAgents = (knownAgents + list.map { it.agent }).distinct().sorted(),
-            knownProjects = (knownProjects + list.mapNotNull { it.project }).distinct().sorted(),
+            // Named projects alphabetically, "no project" after them.
+            knownProjects = projects.filter { it != NO_PROJECT }.sortedBy { it.lowercase() } + projects.filter { it == NO_PROJECT },
         )
     }
 }

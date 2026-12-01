@@ -309,12 +309,19 @@ class NewSessionViewModel(
         }
     }
 
-    /** Folders of the newest sessions: starting "where I worked last" is one tap, not a folder browser. */
+    /**
+     * Folders of the newest sessions: starting "where I worked last" is one tap, not a folder browser.
+     * Only projects: a home or temporary folder or a Codex chat's own folder is not "where I worked".
+     */
     private fun loadRecent() {
         viewModelScope.launch {
             val items = runCatching { repo.list(SessionQuery(), limit = 100).items }.getOrNull() ?: return@launch
             val recent = items.sortedByDescending { it.lastActiveAtMs ?: 0L }
-                .mapNotNull { s -> s.cwd?.takeIf { it.isNotBlank() }?.let { it to (s.project ?: it.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\')) } }
+                .mapNotNull { s ->
+                    val cwd = s.cwd?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                    val name = io.github.tianli0.switchtether.domain.SessionNaming.projectName(s) ?: return@mapNotNull null
+                    cwd to name
+                }
                 .distinctBy { it.first }
                 .take(6)
                 .map { RecentProject(it.first, it.second) }

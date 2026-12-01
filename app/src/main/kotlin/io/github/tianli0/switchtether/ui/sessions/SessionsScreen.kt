@@ -111,6 +111,7 @@ fun SessionsContent(
     val pins by appContainer().livePins.pins.collectAsStateWithLifecycle()
     var menuFor by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<io.github.tianli0.switchtether.remote.protocol.SessionSummary?>(null) }
     var expanded by rememberSaveable { mutableStateOf(emptySet<String>()) }
+    var openProjects by rememberSaveable { mutableStateOf(emptySet<String>()) }
     var searchExpanded by rememberSaveable { mutableStateOf(state.query.isNotEmpty()) }
     // The bar's search key (Home / Sessions) opens the field once, then the request is handled.
     androidx.compose.runtime.LaunchedEffect(searchRequested) {
@@ -145,8 +146,8 @@ fun SessionsContent(
         }
     }
     val shortcuts = io.github.tianli0.switchtether.ui.keys.LocalShortcuts.current
-    val keyOrder = remember(state.visible, expanded, state.scope, searchContent) {
-        if (searchContent) emptyList() else sessionRowOrder(state.visible, state.scope, expanded)
+    val keyOrder = remember(state.visible, expanded, openProjects, state.scope, state.project, searchContent) {
+        if (searchContent) emptyList() else sessionRowOrder(state.visible, state.scope, expanded, openProjects, state.project)
     }
     DisposableEffect(shortcuts, keyOrder) {
         shortcuts?.sessionOrder = keyOrder
@@ -258,7 +259,15 @@ fun SessionsContent(
                         if (state.knownProjects.size > 1) {
                             val projects = listOf<String?>(null) + state.knownProjects
                             io.github.suqi8.coui.kmp.basic.ChipTabGroup(
-                                tabs = projects.map { ChipTabData(it ?: stringResource(R.string.sessions_all_projects)) },
+                                tabs = projects.map {
+                                    ChipTabData(
+                                        when (it) {
+                                            null -> stringResource(R.string.sessions_all_projects)
+                                            NO_PROJECT -> stringResource(R.string.sessions_no_project)
+                                            else -> it
+                                        },
+                                    )
+                                },
                                 selectedIndex = projects.indexOf(state.project).coerceAtLeast(0),
                                 onSelectedChange = { onProject(projects[it]) },
                                 contentPadding = PaddingValues(horizontal = 16.dp),
@@ -305,53 +314,60 @@ fun SessionsContent(
                     }
                 }
                 // Live sessions split like Home: "运行中" only for those working or waiting,
-                // "空闲" for live ones with nothing to do. Under one "运行中" header an idle
-                // session read as busy here while Home called it idle. A finished turn with
-                // sub-agents or background tasks still running (`activeTasks`) is working.
-                val (live, past) = visible.partition { it.isLive }
-                val (idle, working) = live.partition { it.isIdle() }
-                val groups: List<Pair<String, List<io.github.tianli0.switchtether.remote.protocol.SessionSummary>>> = when (state.scope) {
-                    SessionScope.HISTORY -> listOf("history" to past)
-                    else -> listOf("running" to working, "idle" to idle) + if (state.scope == SessionScope.ALL) listOf("history" to past) else emptyList()
-                }
-                val showHeaders = groups.count { it.second.isNotEmpty() } > 1 || state.scope != SessionScope.HISTORY
-                groups.forEach { (groupKey, list) ->
-                    if (list.isEmpty()) return@forEach
-                    if (showHeaders) item(key = "h-$groupKey") {
-                        val groupTitle = when (groupKey) {
-                            "running" -> stringResource(R.string.home_running, list.size)
-                            "idle" -> stringResource(R.string.home_idle, list.size)
-                            else -> stringResource(R.string.sessions_history)
-                        }
-                        SmallTitle(groupTitle, Modifier.animateItem())
-                    }
-                    val rows = io.github.tianli0.switchtether.domain.SessionGrouping.group(list).flatMap { group ->
-                        buildList {
-                            add(group.primary to group)
-                            if (group.others.isNotEmpty()) add(null to group)
-                            if (group.primary.id in expanded) group.others.forEach { add(it to group) }
-                        }
-                    }
-                    itemsIndexed(
-                        rows,
-                        key = { _, (session, group) -> session?.let { "session/" + it.id } ?: ("fold/" + group.primary.id) },
-                        contentType = { _, (session, _) -> if (session == null) "session-fold" else "session" },
-                    ) { i, (session, group) ->
-                        val position = cardListPositionOf(i, rows.size)
-                        LazyGroupRow(position, modifier = Modifier.animateItem(placementSpec = null)) {
-                            if (session == null) {
-                                val open = group.primary.id in expanded
-                                io.github.suqi8.coui.kmp.basic.BasicComponent(
-                                    title = stringResource(if (open) R.string.sessions_related_hide else R.string.sessions_related, group.others.size),
-                                    cardListPosition = position,
-                                    onClick = { expanded = if (open) expanded - group.primary.id else expanded + group.primary.id },
-                                )
-                            } else {
-                                SessionRow(
-                                    session, onClick = { onOpen(Route.SessionDetail(session.id, session.title)) },
-                                    position = position, pinned = session.id in pins, onLongClick = { menuFor = session },
-                                    holdDown = menuFor?.id == session.id,
-                                )
+                // "空闲" for live ones with nothing to do. A finished turn with sub-agents or
+                // background tasks still running (`activeTasks`) is working. The history is
+                // grouped by project (sessionListRows), conversations outside a workspace last.
+                val rows = sessionListRows(visible, state.scope, expanded, openProjects, state.project)
+                val cards = cardPositions(rows)
+                itemsIndexed(
+                    rows,
+                    key = { _, row -> row.key },
+                    contentType = { _, row -> row::class.simpleName },
+                ) { i, row ->
+                    when (row) {
+                        is SessionListRow.Section -> SmallTitle(
+                            when (row.section) {
+                                "running" -> stringResource(R.string.home_running, row.count)
+                                "idle" -> stringResource(R.string.home_idle, row.count)
+                                else -> stringResource(R.string.sessions_history)
+                            },
+                            Modifier.animateItem(),
+                        )
+                        is SessionListRow.Project -> SmallTitle(
+                            stringResource(R.string.sessions_project_count, row.project ?: stringResource(R.string.sessions_no_project), row.count),
+                            Modifier.animateItem().testTag("project-header"),
+                        )
+                        else -> {
+                            val position = cards[i]
+                            LazyGroupRow(position, modifier = Modifier.animateItem(placementSpec = null)) {
+                                when (row) {
+                                    is SessionListRow.Related -> {
+                                        val group = row.group
+                                        val open = group.primary.id in expanded
+                                        io.github.suqi8.coui.kmp.basic.BasicComponent(
+                                            title = stringResource(if (open) R.string.sessions_related_hide else R.string.sessions_related, group.others.size),
+                                            cardListPosition = position,
+                                            onClick = { expanded = if (open) expanded - group.primary.id else expanded + group.primary.id },
+                                        )
+                                    }
+                                    is SessionListRow.More -> io.github.suqi8.coui.kmp.basic.BasicComponent(
+                                        title = if (row.open) stringResource(R.string.sessions_project_less) else stringResource(R.string.sessions_project_more, row.hidden),
+                                        cardListPosition = position,
+                                        modifier = Modifier.testTag("project-more"),
+                                        onClick = { openProjects = if (row.open) openProjects - row.project else openProjects + row.project },
+                                    )
+                                    is SessionListRow.Session -> {
+                                        val session = row.session
+                                        SessionRow(
+                                            session, onClick = { onOpen(Route.SessionDetail(session.id, session.title)) },
+                                            position = position, pinned = session.id in pins, onLongClick = { menuFor = session },
+                                            holdDown = menuFor?.id == session.id,
+                                            // The project header above already names it.
+                                            showProject = !row.inProject,
+                                        )
+                                    }
+                                    else -> Unit
+                                }
                             }
                         }
                     }
@@ -384,25 +400,37 @@ fun SessionsContent(
 }
 
 /**
- * The session rows in the order the list shows them (running, idle, then history for the scope;
- * one row per conversation, with the folded ones of an [expanded] conversation under it), as
- * (id, title) for the keyboard's previous / next session.
+ * The session rows in the order the list shows them ([sessionListRows]: running, idle, then the
+ * history by project; the folded sessions of an [expanded] conversation under it), as (id, title)
+ * for the keyboard's previous / next session.
  */
 fun sessionRowOrder(
     visible: List<io.github.tianli0.switchtether.remote.protocol.SessionSummary>,
     scope: SessionScope,
     expanded: Set<String>,
-): List<Pair<String, String?>> {
-    val (live, past) = visible.partition { it.isLive }
-    val (idle, working) = live.partition { it.isIdle() }
-    val groups = when (scope) {
-        SessionScope.HISTORY -> listOf(past)
-        SessionScope.LIVE -> listOf(working, idle)
-        SessionScope.ALL -> listOf(working, idle, past)
-    }
-    return groups.flatMap { list ->
-        io.github.tianli0.switchtether.domain.SessionGrouping.group(list).flatMap { g ->
-            listOf(g.primary) + if (g.primary.id in expanded) g.others else emptyList()
+    openProjects: Set<String> = emptySet(),
+    projectFilter: String? = null,
+): List<Pair<String, String?>> =
+    sessionListRows(visible, scope, expanded, openProjects, projectFilter)
+        .filterIsInstance<SessionListRow.Session>()
+        .map { it.session.id to it.session.title }
+
+/** Card position of every row: a card runs from one header (section / project) to the next. */
+private fun cardPositions(rows: List<SessionListRow>): List<io.github.suqi8.coui.kmp.basic.CardListPosition> {
+    val out = ArrayList<io.github.suqi8.coui.kmp.basic.CardListPosition>(rows.size)
+    var i = 0
+    while (i < rows.size) {
+        if (rows[i].isHeader) {
+            out += io.github.suqi8.coui.kmp.basic.CardListPosition.None
+            i++
+            continue
         }
-    }.map { it.id to it.title }
+        var j = i
+        while (j < rows.size && !rows[j].isHeader) j++
+        for (k in i until j) out += cardListPositionOf(k - i, j - i)
+        i = j
+    }
+    return out
 }
+
+private val SessionListRow.isHeader get() = this is SessionListRow.Section || this is SessionListRow.Project

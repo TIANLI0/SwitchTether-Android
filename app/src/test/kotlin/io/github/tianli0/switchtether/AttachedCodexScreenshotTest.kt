@@ -113,10 +113,10 @@ class AttachedCodexScreenshotTest {
     }
 
     private fun assertAttachedChrome() {
-        // No conversation title yet: shown as unnamed, and the project is NOT used as the task
-        // title (it appears in the subtitle instead); the badge names the client.
+        // No conversation title yet: shown as unnamed; the badge names the client. A Codex Desktop
+        // chat (<Documents>/Codex/<date>/<slug>) has no project, so its folder is not shown as one.
         rule.onNodeWithText("未命名会话").assertExists()
-        rule.onNodeWithText("fix-flaky-login-test", substring = true).assertExists()
+        rule.onNodeWithText("fix-flaky-login-test", substring = true).assertDoesNotExist()
         rule.onNodeWithText("已接管 · Codex Desktop").assertExists()
         // Busy with nothing typed: the field, and stop in the send key's place.
         rule.onNodeWithTag("composer").assertExists()

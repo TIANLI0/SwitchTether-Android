@@ -2207,3 +2207,27 @@ as the finger moves across arcs. The menu uses a 312dp minimum and closes when t
 While held, the list stays in place. Screen readers get one description
 per dial with both windows. Screenshots: `HomeQuotaDialTest` (build/outputs/screenshots/home-quota-*.png:
 at rest, held top / bottom, dark, and the menu rows without the blur, which Robolectric cannot draw).
+
+## 42. Sessions by project; conversations without a project (2026-12-01)
+
+The agents on the computer organise conversations by project (Claude Code by folder, Codex Desktop
+by project with project-less "chats"), so the 会话 list does too (`sessionListRows`):
+
+- 运行中 / 空闲 stay on top as before, not split by project: what needs the user is not spread out.
+- The history is grouped by project: a header "<project> · N" per project, projects by their newest
+  conversation, each with its newest 3 conversations and a "其余 N 个会话" / "收起" row for the rest.
+  Rows under a project header leave the project out of their second line.
+- Conversations outside any workspace come last under "无项目 · N": no working directory (an
+  Antigravity conversation without a workspace), a drive root, a home folder, a temporary folder
+  (Claude Code scratch work, `%TEMP%`, `/tmp`) or a Codex Desktop chat
+  (`<Documents>/Codex/<date>/<slug>`). The rule (`SessionNaming.isNonProjectDir`) mirrors the Remote
+  Core's (`project` is `null` for them, PROTOCOL §10) and is applied to `cwd` too, so older desktops,
+  which named these by their folder ("tmp6Zp2pU"), are grouped the same way. Cases are shared with
+  the desktop in `protocol/fixtures/non_project_dirs.json`.
+- The project chips gain "无项目" after the named projects; a chosen project (or 无项目) lists flat.
+  无项目 is filtered on the phone (the desktop's `project` query has no "none").
+- 新会话's recent folders skip these folders, so the default folder is the last real project.
+- Keyboard previous / next session follows the same rows.
+
+Tests: `SessionProjectGroupsTest` (fixture, older desktops, grouping and order, preview / open,
+filter, 实时 not grouped). Robolectric only; not yet seen on a device.

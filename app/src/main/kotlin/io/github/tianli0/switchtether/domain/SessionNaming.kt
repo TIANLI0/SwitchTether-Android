@@ -27,8 +27,42 @@ object SessionNaming {
         return t
     }
 
-    fun projectName(s: SessionSummary): String? =
-        s.cwd?.let(::fromCwd) ?: s.project?.trim()?.takeIf { it.isNotEmpty() }
+    /**
+     * The project a session belongs to, or null for a conversation outside any workspace (home or
+     * temporary directory, Codex Desktop chat, …: [isNonProjectDir]). The rule is applied to `cwd`
+     * here too, because older desktops sent the folder name ("tmp6Zp2pU") as the project.
+     */
+    fun projectName(s: SessionSummary): String? {
+        val cwd = s.cwd?.takeIf { it.isNotBlank() }
+        if (cwd != null) return if (isNonProjectDir(cwd)) null else fromCwd(cwd) ?: s.project?.trim()?.takeIf { it.isNotEmpty() }
+        return s.project?.trim()?.takeIf { it.isNotEmpty() }
+    }
+
+    /**
+     * Mirrors `SessionSummary::is_non_project_dir` in the Remote Core (cases shared in
+     * protocol/fixtures/non_project_dirs.json): a drive / file-system root, a home directory, a
+     * temporary directory or Codex Desktop's per-chat folder `<Documents>/Codex/<YYYY-MM-DD>/<slug>`.
+     */
+    fun isNonProjectDir(cwd: String): Boolean {
+        val parts = cwd.split('/', '\\').filter { it.isNotEmpty() }.map { it.lowercase(java.util.Locale.ROOT) }
+        val rest = if (parts.firstOrNull()?.let { it.length == 2 && it.endsWith(':') } == true) parts.drop(1) else parts
+        val first = rest.getOrNull(0)
+        val second = rest.getOrNull(1)
+        when {
+            rest.isEmpty() -> return true
+            rest.size == 1 && (first == "~" || first == "root") -> return true
+            rest.size == 2 && (first == "users" || first == "home") -> return true
+            first == "tmp" || first == "temp" -> return true
+            first == "var" && (second == "tmp" || second == "folders") -> return true
+            first == "private" && (second == "tmp" || second == "var") -> return true
+            first == "windows" && second == "temp" -> return true
+        }
+        if (rest.windowed(3).any { it == listOf("appdata", "local", "temp") }) return true
+        val n = rest.size
+        return n >= 4 && rest[n - 4] == "documents" && rest[n - 3] == "codex" && ISO_DATE.matches(rest[n - 2])
+    }
+
+    private val ISO_DATE = Regex("^\\d{4}-\\d{2}-\\d{2}$")
 
     /** Mirrors `SessionSummary::project_from_cwd` in the Remote Core. */
     fun fromCwd(cwd: String): String? {

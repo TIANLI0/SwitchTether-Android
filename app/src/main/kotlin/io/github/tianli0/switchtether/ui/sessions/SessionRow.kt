@@ -51,6 +51,8 @@ fun SessionRow(
     bottom: (@Composable () -> Unit)? = null,
     /** Sub-agents / background tasks the phone saw running itself, for desktops without `activeTasks`. */
     activeFallback: Int? = null,
+    /** False under a project header that already names the project. */
+    showProject: Boolean = true,
 ) {
     val dev = LocalDevColors.current
     // A finished turn with sub-agents or background tasks still running reads as working.
@@ -89,7 +91,7 @@ fun SessionRow(
             // "Codex Desktop" already names the agent; "VS Code" / "终端" do not.
             agent.takeUnless { session.isAttached && session.origin == "desktop_app" },
             if (session.isAttached) io.github.tianli0.switchtether.ui.common.clientLabel(session.origin, session.agent) else null,
-            io.github.tianli0.switchtether.ui.common.sessionProjectName(session)?.takeIf { it != title },
+            io.github.tianli0.switchtether.ui.common.sessionProjectName(session)?.takeIf { showProject && it != title },
             session.gitBranch,
         // A segment never splits across lines ("Claude / Code"); a large font wraps between them.
         ).joinToString(" · ") { it.replace(' ', NBSP) },
