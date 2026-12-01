@@ -30,6 +30,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -126,6 +127,69 @@ class EventStreamKeepAliveTest {
             }
         }
         assertEquals(listOf(1L, 2L, 3L, 4L), received)
+    }
+
+    /** A desktop that agrees to keepalive requests (or ignores them, like an older one) and counts pings. */
+    private fun countingDesktop(agrees: Boolean, pings: AtomicLong, asked: MutableList<Long>) = server.enqueue(
+        MockResponse.Builder().webSocketUpgrade(object : WebSocketListener() {
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                if (text.contains("\"ping\"")) {
+                    pings.incrementAndGet()
+                    webSocket.send("""{"type":"pong","ts":null}""")
+                } else if (text.contains("\"keepalive\"")) {
+                    val sec = Regex("\"intervalSec\":([0-9]+)").find(text)!!.groupValues[1].toLong()
+                    synchronized(asked) { asked += sec }
+                    if (agrees) webSocket.send("""{"type":"keepalive","intervalSec":$sec}""")
+                }
+            }
+        }).build(),
+    )
+
+    private fun pingsWhileIdle(agrees: Boolean, asked: MutableList<Long>): Long = runBlocking {
+        val pings = AtomicLong(0)
+        countingDesktop(agrees, pings, asked)
+        val wish = kotlinx.coroutines.flow.MutableStateFlow(2)
+        val failure = withTimeoutOrNull(1_300) {
+            client().connect(StreamCursor.INITIAL, null, wish).filter { it is StreamSignal.Failure }.first()
+        }
+        assertNull(failure)
+        pings.get()
+    }
+
+    @Test
+    fun anAgreedLongKeepAliveSlowsOurPingsWithoutDroppingTheSocket() {
+        // 100 ms pings by default; the desktop agrees to 2 s, so at most the first ping goes out.
+        val asked = mutableListOf<Long>()
+        val pings = pingsWhileIdle(agrees = true, asked)
+        assertEquals(listOf(2L), asked)
+        assertTrue("pings=$pings", pings <= 2)
+    }
+
+    @Test
+    fun aDesktopThatDoesNotAnswerTheRequestKeepsTheDefaultInterval() {
+        val asked = mutableListOf<Long>()
+        val pings = pingsWhileIdle(agrees = false, asked)
+        assertEquals(listOf(2L), asked)
+        assertTrue("pings=$pings", pings >= 6)
+    }
+
+    @Test
+    fun goingBackToTheDefaultIsRequestedOnTheSameSocket() = runBlocking {
+        val asked = mutableListOf<Long>()
+        countingDesktop(agrees = true, AtomicLong(0), asked)
+        val wish = kotlinx.coroutines.flow.MutableStateFlow(0)
+        withTimeoutOrNull(1_000) {
+            client().connect(StreamCursor.INITIAL, null, wish).collect { s ->
+                if (s is StreamSignal.Opened) {
+                    wish.value = 240
+                    kotlinx.coroutines.delay(200)
+                    wish.value = 0
+                }
+            }
+        }
+        // Nothing for the initial default; then the long interval; then the default in seconds
+        // (the test client's 100 ms ping interval rounds down to 0).
+        assertEquals(listOf(240L, 0L), synchronized(asked) { asked.toList() })
     }
 
     @Test

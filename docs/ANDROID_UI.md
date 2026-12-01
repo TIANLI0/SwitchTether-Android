@@ -2093,9 +2093,19 @@ unbind after 45 s. With the monitor running, this has no effect on the live sock
 connection expiry timer. Connection status becomes online once the owner's event WebSocket opens.
 Returning to the foreground or regaining an unblocked default network wakes a pending retry
 and probes a live socket in place. On failure the owner reconnects with its remote `epoch`/`seq`
-cursor. The last successful relay route is remembered per pairing, and a configured relay races
+cursor; a stream that had been open for at least 10 s reconnects at once (no backoff, no
+"offline, retrying" step). The UI mirror keeps showing online for up to 4 s while the owner
+reconnects a working connection, so a quick recovery is not seen; longer outages show as they
+are, and missed events arrive as a resync. The first read after (re)binding answers at once
+instead of waiting for a change, and a single unanswered read does not mark the link process
+unavailable (a dead process is reported by the binding). The last successful relay route is remembered per pairing, and a configured relay races
 stored direct addresses even after a process restart. Ordinary API requests, files and terminal
 streams continue to use their own connections over the reported route.
+While the app is on screen the UI process opens one request socket right away (`GET /v1/hello`)
+and, through the relay, repeats it every 15 s so the first action after returning does not pay
+for a new tunnel (`RequestWarmth`). In the background with no task running, the link process asks
+the desktop for a longer event-stream keepalive (75 s through a WebSocket relay, 240 s otherwise;
+PROTOCOL.md §6 `keepalive`) and goes back to 20 s when the app returns or a task starts.
 
 **Background notifications.** Notification processing uses the event immediately, with session
 detail and reply capability fetched separately. A resync refreshes session transitions and pinned

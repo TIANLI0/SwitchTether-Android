@@ -115,8 +115,13 @@ internal class ConnectionFeed {
         revision.value = resyncAt
     }
 
-    suspend fun read(previousSource: String?, after: Long): LinkConnectionBatch {
-        if (previousSource == source) {
+    /**
+     * [wait]: hold the answer until something changes (at most [WAIT_MS]). The UI asks without
+     * waiting after (re)binding or a failed read: what it shows may be stale then, and an unchanged
+     * feed would otherwise keep that on screen for the whole wait.
+     */
+    suspend fun read(previousSource: String?, after: Long, wait: Boolean = true): LinkConnectionBatch {
+        if (wait && previousSource == source) {
             withTimeoutOrNull(WAIT_MS) { revision.first { it != after } }
         }
         return snapshot(previousSource, after)

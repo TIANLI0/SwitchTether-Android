@@ -153,6 +153,9 @@ class AppContainer(private val context: Context) {
     val foregroundTime = io.github.tianli0.switchtether.data.ForegroundTime(java.io.File(context.filesDir, "stats/foreground.json"), appScope)
     private var foregroundTicker: kotlinx.coroutines.Job? = null
 
+    /** A request socket kept ready while the app is on screen (matters through the relay). */
+    private val requestWarmth = io.github.tianli0.switchtether.connection.RequestWarmth(appScope, connection)
+
     /** Why earlier app processes ended (About → 诊断记录, docs/ANDROID_UI.md §37). */
     val diagnostics = io.github.tianli0.switchtether.diag.ExitDiagnostics(context)
 
@@ -282,6 +285,7 @@ class AppContainer(private val context: Context) {
         publishProcessState()
         // Bind to the event owner. The monitor can enter the foreground while the app is visible.
         link.setForeground(true)
+        requestWarmth.start()
     }
 
     fun onBackground() {
@@ -292,6 +296,7 @@ class AppContainer(private val context: Context) {
         foregroundTicker = null
         appScope.launch { reportForegroundTime() }
         publishProcessState()
+        requestWarmth.stop()
         link.setForeground(false)
         link.unbindAfter(BACKGROUND_GRACE_MS)
     }

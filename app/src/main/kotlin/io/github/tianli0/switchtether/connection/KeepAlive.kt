@@ -24,8 +24,9 @@ import kotlinx.coroutines.launch
  * - **Reconnecting stalls.** After a drop, the backoff delay and the next handshake only ran when
  *   something else woke the phone, often minutes later. While the connection is down a partial
  *   wake lock is held, for at most [OUTAGE_WAKE_MS] per outage, so the reconnect actually runs.
- * - **A dead path is not noticed.** A healthy socket receives the desktop's ping every 20 s, and
- *   each packet wakes the phone. A path that died silently sends nothing, so nothing wakes the
+ * - **A dead path is not noticed.** A healthy socket receives the desktop's ping (every 20 s, or
+ *   at the longer idle interval the link process asked for, see `LinkContainer`), and each packet
+ *   wakes the phone. A path that died silently sends nothing, so nothing wakes the
  *   phone to find out. An allow-while-idle alarm every [TICK_MS] (Doze may stretch it) wakes it
  *   briefly: online, the event stream is checked with one ping; offline, a reconnect is started
  *   with a fresh short wake window.

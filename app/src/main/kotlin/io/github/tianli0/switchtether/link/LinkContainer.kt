@@ -109,7 +109,11 @@ class LinkContainer(private val context: Context) : LinkHost {
 
     /** An activity of the app is started (notifications stay quiet; foreground services may start). */
     @Volatile var uiForeground = false
-        private set
+        private set(value) {
+            field = value
+            uiForegroundState.value = value
+        }
+    private val uiForegroundState = kotlinx.coroutines.flow.MutableStateFlow(false)
 
     @Volatile private var serviceRunning = false
 
@@ -164,6 +168,7 @@ class LinkContainer(private val context: Context) : LinkHost {
     val companion = CompanionLink(context, linkPrefs, appScope)
 
     private val keepAlive by lazy { KeepAlive(context, appScope, connection.state) }
+
     private val diagnostics = ExitDiagnostics(context)
 
     /** The UI process's side of the conversation (see [LinkBridgeService]). */
@@ -198,6 +203,21 @@ class LinkContainer(private val context: Context) : LinkHost {
                         MonitorService.stop(context)
                     }
                 }
+        }
+        // Nobody looks at the app and no task runs: the event stream idles with a long keepalive
+        // (the radio wakes a few times less per minute), and goes back to the default at once
+        // when the app is opened or a task starts. Same socket throughout.
+        appScope.launch {
+            combine(uiForegroundState, notifier.activeSessions, connection.state) { foreground, active, state ->
+                val online = state as? ConnectionState.Online
+                when {
+                    foreground || active > 0 || online == null -> 0
+                    // Proxies in front of a WebSocket relay (Cloudflare) drop sockets idle for ~100 s.
+                    online.endpoint.host == io.github.tianli0.switchtether.remote.relay.RELAY_HOST &&
+                        online.desktop.relayUrl?.trim()?.startsWith("ws", ignoreCase = true) == true -> IDLE_KEEPALIVE_WS_RELAY_SEC
+                    else -> IDLE_KEEPALIVE_SEC
+                }
+            }.distinctUntilChanged().collect { connection.setKeepAlive(it) }
         }
         // Settings → "Stay connected in background" (written by the UI process).
         appScope.launch {
@@ -474,5 +494,9 @@ class LinkContainer(private val context: Context) : LinkHost {
         const val RELAY_DEVICE_KEY = "relay_device"
         const val PROBE_MS = 15_000L
         const val SETTLE_MS = 8_000L
+
+        /** Keepalive of an idle background connection: under common NAT timeouts and the relay's 10 min. */
+        const val IDLE_KEEPALIVE_SEC = 240
+        const val IDLE_KEEPALIVE_WS_RELAY_SEC = 75
     }
 }

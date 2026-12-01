@@ -72,4 +72,18 @@ class ConnectionFeedTest {
         assertTrue(restarted.resync)
         assertNotEquals(replaced.source, restarted.source)
     }
+
+    /** After (re)binding the UI asks without waiting: an unchanged feed answers at once, not after 7 s. */
+    @Test
+    fun aReadWithoutWaitAnswersAtOnceWhenNothingChanged() = runTest {
+        val feed = ConnectionFeed()
+        feed.update(online())
+        val initial = feed.read(null, 0)
+        val started = testScheduler.currentTime
+        val again = feed.read(initial.source, initial.revision, wait = false)
+        assertEquals(started, testScheduler.currentTime)
+        assertFalse(again.resync)
+        assertEquals(initial.revision, again.revision)
+        assertEquals(LinkConnectionPhase.ONLINE, again.status.phase)
+    }
 }

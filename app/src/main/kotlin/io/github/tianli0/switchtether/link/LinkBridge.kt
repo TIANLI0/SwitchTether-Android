@@ -100,8 +100,9 @@ class LinkBridge(private val link: LinkHost) : Handler(Looper.getMainLooper()) {
                 val request = data.getString(LinkProtocol.K_REQUEST) ?: return
                 val source = data.getString(LinkProtocol.K_SOURCE)
                 val after = data.getLong(LinkProtocol.K_REVISION)
+                val wait = data.getBoolean(LinkProtocol.K_WAIT, true)
                 link.appScope.launch {
-                    val batch = feed.read(source, after)
+                    val batch = feed.read(source, after, wait)
                     if (client in clients) send(client, LinkProtocol.message(LinkProtocol.RESULT) {
                         putString(LinkProtocol.K_REQUEST, request)
                         putString(LinkProtocol.K_RESULT, LinkProtocol.encodeConnection(batch))

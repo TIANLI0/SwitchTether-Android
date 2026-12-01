@@ -156,10 +156,11 @@ class LinkClient(private val context: Context) {
         }
     }
 
-    internal suspend fun readConnection(source: String?, revision: Long): LinkConnectionBatch? {
+    internal suspend fun readConnection(source: String?, revision: Long, wait: Boolean = true): LinkConnectionBatch? {
         val response = request(LinkProtocol.message(LinkProtocol.READ_CONNECTION) {
             putString(LinkProtocol.K_SOURCE, source)
             putLong(LinkProtocol.K_REVISION, revision)
+            putBoolean(LinkProtocol.K_WAIT, wait)
         })
         return LinkProtocol.decodeConnection(response?.getString(LinkProtocol.K_RESULT))
     }

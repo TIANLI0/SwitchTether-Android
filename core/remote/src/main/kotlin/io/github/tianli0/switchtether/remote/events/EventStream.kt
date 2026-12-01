@@ -7,9 +7,12 @@ import io.github.tianli0.switchtether.remote.protocol.obj
 import io.github.tianli0.switchtether.remote.protocol.str
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -25,6 +28,9 @@ sealed interface StreamFrame {
     data class Event(val seq: Long, val epoch: String, val ts: String, val topic: String, val data: JsonElement) : StreamFrame
     data class Resync(val epoch: String, val headSeq: Long, val reason: String) : StreamFrame
     data class Pong(val ts: String?) : StreamFrame
+
+    /** The server's answer to a keepalive request: the interval it now uses. */
+    data class KeepAlive(val intervalSec: Long) : StreamFrame
     data class Unknown(val type: String?) : StreamFrame
 
     companion object {
@@ -40,6 +46,7 @@ sealed interface StreamFrame {
                 )
                 "resync" -> Resync(o.str("epoch") ?: "", seq(o, "headSeq") ?: 0, o.str("reason") ?: "unknown")
                 "pong" -> Pong(o.str("ts"))
+                "keepalive" -> KeepAlive(seq(o, "intervalSec")?.takeIf { it > 0 } ?: return Unknown(type))
                 else -> Unknown(type)
             }
         }
@@ -89,7 +96,7 @@ object EventStreamReducer {
             else -> StreamCursor(frame.epoch.ifEmpty { cursor.epoch }, frame.seq) to StreamDecision.Apply(frame)
         }
         is StreamFrame.Resync -> StreamCursor(frame.epoch.ifEmpty { cursor.epoch }, frame.headSeq) to StreamDecision.Resync(frame.reason)
-        is StreamFrame.Pong, is StreamFrame.Unknown -> cursor to StreamDecision.Ignore
+        is StreamFrame.Pong, is StreamFrame.KeepAlive, is StreamFrame.Unknown -> cursor to StreamDecision.Ignore
     }
 }
 
@@ -135,9 +142,22 @@ class EventStreamClient(
      * [checks]: each element asks "is this socket still alive?" (the network changed): one ping,
      * and the stream fails if nothing arrives within [probeTimeoutMs]. Cheaper and more accurate
      * than a REST probe, which over the relay would need a tunnel of its own.
+     *
+     * [keepAliveSec]: the keepalive interval wanted right now, in seconds (0: the default,
+     * [pingIntervalMs]). A change is sent to the server (docs/PROTOCOL.md §6, `keepalive`); once
+     * the server answers, its Ping frames and our own pings follow the applied interval, and
+     * [stallTimeoutMs] grows in proportion. A server that does not answer keeps the default, and
+     * so do we: fewer wake-ups while nobody looks at the app, on the same socket.
      */
-    fun connect(cursor: StreamCursor, checks: ReceiveChannel<Unit>? = null): Flow<StreamSignal> = callbackFlow {
+    fun connect(
+        cursor: StreamCursor,
+        checks: ReceiveChannel<Unit>? = null,
+        keepAliveSec: StateFlow<Int>? = null,
+    ): Flow<StreamSignal> = callbackFlow {
         val lastRx = java.util.concurrent.atomic.AtomicLong(nowMs())
+        val intervalMs = java.util.concurrent.atomic.AtomicLong(pingIntervalMs)
+        // The interval changed: the pinger's current wait starts over.
+        val retime = Channel<Unit>(Channel.CONFLATED)
         // Stop at the first undeliverable frame. Drain what is already queued, then reconnect
         // from the consumer's last cursor so the server can replay the rest or request a resync.
         fun offer(signal: StreamSignal) {
@@ -150,7 +170,13 @@ class EventStreamClient(
 
             override fun onMessage(webSocket: WebSocket, text: String) {
                 lastRx.set(nowMs())
-                offer(StreamSignal.Frame(StreamFrame.parse(text)))
+                val frame = StreamFrame.parse(text)
+                if (frame is StreamFrame.KeepAlive) {
+                    val applied = (frame.intervalSec.coerceAtMost(MAX_KEEPALIVE_SEC) * 1000).coerceAtLeast(pingIntervalMs)
+                    if (intervalMs.getAndSet(applied) != applied) retime.trySend(Unit)
+                    return
+                }
+                offer(StreamSignal.Frame(frame))
             }
 
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
@@ -170,14 +196,28 @@ class EventStreamClient(
                 channel.close()
             }
         })
+        val wanted = keepAliveSec?.let { wish ->
+            launch {
+                // A new socket starts at the server's default: only a different wish is sent.
+                var sent = 0
+                wish.collect { sec ->
+                    if (sec == sent) return@collect
+                    sent = sec
+                    ws.send("""{"type":"keepalive","intervalSec":${if (sec > 0) sec.toLong() else pingIntervalMs / 1000}}""")
+                }
+            }
+        }
         val pinger = launch {
             while (isActive) {
-                val asked = if (checks == null) {
-                    delay(pingIntervalMs)
-                    false
-                } else {
-                    withTimeoutOrNull(pingIntervalMs) { checks.receive() } != null
+                val interval = intervalMs.get()
+                val woke = withTimeoutOrNull(interval) {
+                    select<Boolean> {
+                        checks?.onReceive { true }
+                        retime.onReceive { false }
+                    }
                 }
+                if (woke == false) continue
+                val asked = woke == true
                 // A quick pong can arrive as soon as send() queues the frame.
                 val sentAt = nowMs()
                 if (!ws.send("""{"type":"ping"}""")) {
@@ -185,7 +225,7 @@ class EventStreamClient(
                     channel.close()
                     break
                 }
-                if (!asked && sentAt - lastRx.get() <= stallTimeoutMs) continue
+                if (!asked && sentAt - lastRx.get() <= stallTimeoutMs * (interval.toDouble() / pingIntervalMs)) continue
                 // Suspect: confirm with the ping just sent before giving up on the socket (after a
                 // freeze or a long sleep it is usually still fine, and reconnecting costs far more).
                 delay(probeTimeoutMs)
@@ -198,8 +238,14 @@ class EventStreamClient(
         }
         awaitClose {
             pinger.cancel()
+            wanted?.cancel()
             ws.close(1000, null)
             ws.cancel()
         }
+    }
+
+    private companion object {
+        /** The server never applies more (docs/PROTOCOL.md §6); a larger answer is not believed. */
+        const val MAX_KEEPALIVE_SEC = 300L
     }
 }

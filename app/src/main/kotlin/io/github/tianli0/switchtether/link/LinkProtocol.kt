@@ -83,6 +83,7 @@ object LinkProtocol {
     const val K_SERVER = "server"
     const val K_SOURCE = "source"
     const val K_REVISION = "revision"
+    const val K_WAIT = "wait"
     const val K_DEVICE = "device"
 
     internal fun encodeConnection(batch: LinkConnectionBatch): String =

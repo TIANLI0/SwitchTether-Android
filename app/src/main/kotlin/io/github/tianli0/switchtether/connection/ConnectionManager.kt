@@ -87,6 +87,9 @@ class NotConnectedException : Exception("not connected to the desktop")
  * 2. `GET /v1/hello` (compatibility + still paired) and `GET /v1/status` (epoch/headSeq).
  * 3. Open the events WebSocket with `since`/`epoch`, de-duplicate by seq, handle `resync`.
  * 4. On failure: exponential backoff with jitter (1 s … 15 s); network changes retry immediately.
+ *    A stream that had been open for a while ([STABLE_ONLINE_MS]) and then dropped reconnects at
+ *    once, without an offline step: that is the phone waking up or being thawed by the system
+ *    (the OS destroyed the socket meanwhile), a relay recycling its tunnel, or a network switch.
  * 5. `unpaired`/`device_revoked` (HTTP or close codes 4401/4403, or `hello.paired == false`)
  *    → [onRevoked] wipes pairing state and keys, state becomes [ConnectionState.Revoked].
  */
@@ -216,6 +219,17 @@ class ConnectionManager(
     /** Liveness checks for the current event stream (conflated: one pending check is enough). */
     private val streamChecks = Channel<Unit>(Channel.CONFLATED)
 
+    private val keepAliveSec = MutableStateFlow(0)
+
+    /**
+     * Keepalive interval for the event stream, in seconds (0: the default 20 s). A longer one
+     * while nobody looks at the app means fewer radio wake-ups on the same socket; the desktop
+     * has to agree (see [EventStreamClient.connect]), otherwise nothing changes.
+     */
+    fun setKeepAlive(seconds: Int) {
+        keepAliveSec.value = seconds.coerceAtLeast(0)
+    }
+
     /** The last connection went through the relay: try it right away next time (see [connectOnce]). */
     @Volatile private var lastRoute: Pair<String, Boolean>? = null
 
@@ -266,6 +280,14 @@ class ConnectionManager(
                     return
                 }
                 is Outcome.Failed -> {
+                    if (outcome.stable) {
+                        // No backoff and no "offline, retrying in …" in between: the next attempt
+                        // shows as Connecting right away. Only once per drop (attempt 1 next), so
+                        // a desktop that closes every new stream still gets the normal backoff.
+                        attempt = 0
+                        if (!whileOwner(owner) { api = null }) return
+                        continue
+                    }
                     if (outcome.wasOnline) attempt = 1
                     val delayMs = backoffMs(attempt)
                     if (!whileOwner(owner) {
@@ -280,7 +302,8 @@ class ConnectionManager(
     }
 
     private sealed interface Outcome {
-        data class Failed(val reason: String, val wasOnline: Boolean = false) : Outcome
+        /** [stable]: the event stream had been open for at least [STABLE_ONLINE_MS]. */
+        data class Failed(val reason: String, val wasOnline: Boolean = false, val stable: Boolean = false) : Outcome
         data class Revoked(val reason: String) : Outcome
         data class Incompatible(val kind: Hello.Compatibility, val serverVersion: String) : Outcome
     }
@@ -434,14 +457,16 @@ class ConnectionManager(
 
         // Event stream; returns when the socket ends.
         var opened = false
+        var openedAt = 0L
         streamChecks.tryReceive() // a check meant for the previous socket
         coroutineScope {
             val stream = launch(start = CoroutineStart.LAZY) {
-                EventStreamClient(remote).connect(streamCursor, streamChecks).collect { signal ->
+                EventStreamClient(remote).connect(streamCursor, streamChecks, keepAliveSec).collect { signal ->
                     when (signal) {
                         StreamSignal.Opened -> {
                             val current = whileOwner(owner) {
                                 opened = true
+                                openedAt = clock()
                                 cursor = streamCursor
                                 api = remote
                                 val route = desktop.deviceId to viaRelay
@@ -505,7 +530,11 @@ class ConnectionManager(
             }
         }
         authFailure.get()?.let { return Outcome.Revoked(it.body.message.ifEmpty { it.code }) }
-        return Outcome.Failed(if (opened) "event stream closed" else "event stream could not be opened", wasOnline = opened)
+        return Outcome.Failed(
+            if (opened) "event stream closed" else "event stream could not be opened",
+            wasOnline = opened,
+            stable = opened && clock() - openedAt >= STABLE_ONLINE_MS,
+        )
     }
 
     private fun authError(status: Int, code: String, reason: String) =
@@ -537,6 +566,9 @@ class ConnectionManager(
 
     companion object {
         private const val DIRECT_HEAD_START_MS = 750L
+
+        /** An event stream open this long counts as a working connection: its drop reconnects at once. */
+        const val STABLE_ONLINE_MS = 10_000L
         /**
          * Stored addresses after a successful connection: the path that worked first, then the
          * desktop's current candidates (`/v1/status` → `hosts`, so a changed LAN address heals on any

@@ -52,6 +52,7 @@ class ConnectionPathTest {
     private lateinit var desktop: MockWebServer
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val closeables = mutableListOf<AutoCloseable>()
+    private val serverSockets = java.util.concurrent.CopyOnWriteArrayList<okhttp3.WebSocket>()
 
     @Before
     fun setUp() {
@@ -62,7 +63,11 @@ class ConnectionPathTest {
             override fun dispatch(request: RecordedRequest): MockResponse = when (request.url.encodedPath) {
                 "/v1/hello" -> json("""{"protocolVersion":1,"minProtocolVersion":1,"serverId":"srv","serverName":"PC","serverVersion":"0.1.0","paired":true,"deviceId":"dev","epoch":"e1"}""")
                 "/v1/status" -> json("""{"epoch":"e1","headSeq":0}""")
-                "/v1/events" -> MockResponse.Builder().webSocketUpgrade(object : WebSocketListener() {}).build()
+                "/v1/events" -> MockResponse.Builder().webSocketUpgrade(object : WebSocketListener() {
+                    override fun onOpen(webSocket: okhttp3.WebSocket, response: okhttp3.Response) {
+                        serverSockets += webSocket
+                    }
+                }).build()
                 else -> MockResponse.Builder().code(404).build()
             }
         }
@@ -180,5 +185,39 @@ class ConnectionPathTest {
         assertEquals("ST-RELAY/1 CONNECT $fp tok", connectLine)
         assertTrue(store.desktop.value!!.hosts == listOf("127.0.0.1"))
         assertEquals(null, store.desktop.value!!.lastGoodHost)
+    }
+
+    /**
+     * A stream that worked for a while and dropped (the phone was thawed, the relay recycled the
+     * tunnel) reconnects at once: Online → Connecting → Online, never "offline, retrying in …".
+     */
+    @Test
+    fun aStableStreamThatDropsReconnectsWithoutAnOfflineStep() {
+        var now = 1_000_000L
+        val states = java.util.concurrent.CopyOnWriteArrayList<ConnectionState>()
+        val m = ConnectionManager(
+            scope = scope,
+            pairingStore = MemoryStore(paired(desktop.port)),
+            identityLoader = { identity },
+            onRevoked = { _, _ -> },
+            baseClient = OkHttpClient(),
+            clock = { now },
+            onStateChanged = { states += it },
+        )
+        m.start()
+        online(m)
+        runBlocking { withTimeout(10_000) { while (serverSockets.isEmpty()) kotlinx.coroutines.delay(20) } }
+        now += ConnectionManager.STABLE_ONLINE_MS
+        val before = states.size
+        serverSockets.first().close(1001, "going away")
+        runBlocking {
+            withTimeout(20_000) {
+                while (states.drop(before).none { it is ConnectionState.Online }) kotlinx.coroutines.delay(20)
+            }
+        }
+        m.stop()
+        val between = states.drop(before).takeWhile { it !is ConnectionState.Online }
+        assertTrue("expected a reconnect: $between", between.any { it is ConnectionState.Connecting })
+        assertTrue("no offline step expected: $between", between.none { it is ConnectionState.Offline })
     }
 }
