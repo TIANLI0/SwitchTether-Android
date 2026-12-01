@@ -1,5 +1,6 @@
 package io.github.tianli0.switchtether.ui.sessions
 
+import io.github.tianli0.switchtether.remote.protocol.AgentEvent
 import io.github.tianli0.switchtether.remote.protocol.EventKinds
 import io.github.tianli0.switchtether.remote.protocol.bool
 import io.github.tianli0.switchtether.remote.protocol.str
@@ -123,6 +124,56 @@ fun stepTitle(item: RenderItem): String {
         }
     }
     return d.str("title")?.takeIf { it.isNotBlank() } ?: d.str("description")?.takeIf { it.isNotBlank() } ?: d.str("name").orEmpty()
+}
+
+/** Kinds raised inside a sub-agent that still belong in the conversation: the user has to answer them. */
+private val ACTIONABLE_KINDS = setOf(EventKinds.APPROVAL_REQUEST, EventKinds.QUESTION)
+
+/**
+ * The conversation without its sub-agents: a sub-agent's row and everything that ran inside it
+ * (rows nested under it or under the call that started it) are left out; they are read on the
+ * sub-agent's own page (the capsule over the conversation → Agent map → sub-agent). A permission
+ * request or question raised inside a sub-agent stays, at the top level, since it waits for the user.
+ */
+fun withoutSubagentRows(items: List<RenderItem>, events: List<AgentEvent>): List<RenderItem> {
+    val subagents = events.filter { it.kind == EventKinds.SUBAGENT }
+    if (subagents.isEmpty()) return items
+    // A sub-agent is known by its event id, its parent (the call that started it) and that call's id.
+    val roots = HashSet<String>()
+    subagents.forEach { s ->
+        roots += s.id
+        s.parentId?.let(roots::add)
+        s.data.str("callId")?.let(roots::add)
+    }
+    val byId = HashMap<String, AgentEvent>(events.size)
+    val byCallId = HashMap<String, AgentEvent>()
+    events.forEach { e ->
+        byId[e.id] = e
+        if (e.kind == EventKinds.TOOL_CALL) e.data.str("callId")?.let { byCallId[it] = e }
+    }
+    fun insideSubagent(e: AgentEvent): Boolean {
+        var parent = e.parentId
+        var hops = 0
+        while (parent != null && hops++ < 64) {
+            if (parent in roots) return true
+            val p = byId[parent] ?: byCallId[parent] ?: return false
+            if (p.id in roots || p.data.str("callId")?.let { it in roots } == true) return true
+            parent = p.parentId
+        }
+        return false
+    }
+    // The call that started a sub-agent is its row in another form; it stays only when it went wrong.
+    fun startsSubagent(e: AgentEvent): Boolean =
+        e.kind == EventKinds.TOOL_CALL && (e.id in roots || e.data.str("callId")?.let { it in roots } == true) &&
+            e.data.str("status") !in setOf("failed", "denied", "interrupted")
+    return items.mapNotNull { item ->
+        when {
+            item.event.kind == EventKinds.SUBAGENT -> null
+            startsSubagent(item.event) -> null
+            item.depth > 0 && insideSubagent(item.event) -> if (item.event.kind in ACTIONABLE_KINDS) item.copy(depth = 0) else null
+            else -> item
+        }
+    }
 }
 
 /** Approval requests / questions still waiting for an answer, oldest first (keys of their rows). */

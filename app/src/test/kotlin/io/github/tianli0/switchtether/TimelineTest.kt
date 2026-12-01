@@ -5,6 +5,8 @@ import io.github.tianli0.coui17.patterns.SegmentPosition
 import io.github.tianli0.switchtether.ui.sessions.TimelineRow
 import io.github.tianli0.switchtether.ui.sessions.buildTimeline
 import io.github.tianli0.switchtether.ui.sessions.pendingRequestKeys
+import io.github.tianli0.switchtether.ui.sessions.withoutSubagentRows
+import io.github.tianli0.switchtether.ui.sessions.backgroundTasksOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -94,5 +96,41 @@ class TimelineTest {
         val rows = buildTimeline(log.renderItems(), emptySet())
         // Single subagent stays a standalone card (not folded as "2 steps"), and edit_file is replaced by file_change.
         assertEquals(listOf("u1", "sa:k1", "fc:k2"), rows.map { it.key })
+    }
+
+    @Test fun subagentsAndTheirStepsAreLeftOutOfTheConversationButTheirRequestsStay() {
+        val log = AgentEventLog.of(
+            listOf(
+                event("u1", 1, "user_message", """{"text":"look"}"""),
+                event("tc1", 2, "tool_call", """{"callId":"toolu_a","name":"Agent","category":"task","status":"running"}"""),
+                event("sa", 3, "subagent", """{"callId":"toolu_a","agentId":"a1","description":"Scan","status":"running"}""", parent = "toolu_a"),
+                // Steps the sub-agent took (nested under the call that started it) and one nested deeper.
+                event("in1", 4, "tool_call", """{"callId":"k1","name":"Read","category":"read","status":"completed"}""", parent = "toolu_a"),
+                event("in2", 5, "tool_call", """{"callId":"k2","name":"Bash","category":"shell","status":"completed"}""", parent = "in1"),
+                event("req", 6, "approval_request", """{"requestId":"q1","title":"rm","options":[],"resolved":false}""", parent = "toolu_a"),
+                // A file change nested under an ordinary tool call is not a sub-agent's and stays.
+                event("tc2", 7, "tool_call", """{"callId":"k3","name":"edit_file","category":"edit","status":"completed"}"""),
+                event("fc", 8, "file_change", """{"callId":"k3","path":"a.kt","change":"modify","diff":"+1"}""", parent = "tc2"),
+                event("a1", 9, "assistant_message", """{"text":"done"}"""),
+            ),
+        )
+        val items = withoutSubagentRows(log.renderItems(), log.events)
+        assertEquals(listOf("u1", "req", "fc", "a1"), items.map { it.event.id })
+        assertEquals(0, items.first { it.event.id == "req" }.depth)
+        // Without sub-agents nothing changes.
+        val plain = AgentEventLog.of(listOf(event("u", 1, "user_message", """{"text":"x"}"""), call("t", 2)))
+        assertEquals(plain.renderItems(), withoutSubagentRows(plain.renderItems(), plain.events))
+    }
+
+    @Test fun backgroundShellsOfATranscriptAreListedAsTasks() {
+        val events = listOf(
+            event("b1", 1, "tool_call", """{"callId":"c1","taskId":"t9","title":"cargo build","status":"running","background":true}"""),
+            call("t2", 2),
+        )
+        val tasks = backgroundTasksOf(events)
+        assertEquals(1, tasks.size)
+        assertEquals("t9", tasks[0].taskId)
+        assertEquals("cargo build", tasks[0].title)
+        assertEquals("running", tasks[0].status)
     }
 }

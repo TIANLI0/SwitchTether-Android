@@ -676,7 +676,7 @@ fun SessionDetailContent(
         if (!sessionLive) 0 else state.log.events.count { it.kind == io.github.tianli0.switchtether.remote.protocol.EventKinds.SUBAGENT && it.data.str("status") == "running" }
     }
     // If the desktop reports active background work (e.g. Antigravity subagents/tasks outside the
-    // newest 300 events), surface a capsule so the Agent map is always reachable.
+    // newest page of events), surface a capsule so the Agent map is always reachable.
     val extraRunning = (reportedActive - subagentRunning - logBgTasks.second).coerceAtLeast(0)
     val backgroundTasks = (logBgTasks.first + extraRunning) to (logBgTasks.second + extraRunning)
     // The read-only tip explains once; the read-only composer bar keeps saying it afterwards.
@@ -754,7 +754,7 @@ fun SessionDetailContent(
                 actionText = stringResource(R.string.pending_banner_action),
                 onAction = {
                     val idx = state.timeline.indexOfFirst { it.key == state.pending.firstOrNull() }
-                    if (idx >= 0) scope.launch { listState.animateScrollToItem(idx + 1) }
+                    if (idx >= 0) scope.launch { listState.animateScrollToItem(idx + timelineRowOffset(state.hasMoreBefore, state.olderFailed)) }
                 },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("pending-banner"),
             )
@@ -1078,78 +1078,27 @@ private fun EventList(
     // Remembered: the state also changes on every keystroke in the composer (draft), and the rows only
     // depend on these three fields; rebuilding them copied the whole timeline each time.
     val rows = remember(state.timeline, state.outgoing, state.typing) { chatRows(state) }
-    // Opening / closing a steps group or a sub-agent's steps grows and folds its rows (RowMotion.kt).
-    val motion = remember(state.sessionId) { RowToggleMotion() }
-    motion.ExpireGhosts()
-    val shown = remember(rows, motion.generation) { motion.onRows(rows) }
-    val rowCtx = remember(ctx, motion) { ctx.copy(onToggleCollapse = { key -> motion.arm(); ctx.onToggleCollapse(key) }) }
-    val toggleSteps: (String) -> Unit = remember(motion, onToggleSteps) { { id -> motion.arm(); onToggleSteps(id) } }
-    // Opening a session lands at the bottom; only then may scrolling to the top load older pages.
-    // Saveable: coming back from a sub-agent page keeps the reading position instead of jumping down.
-    var initialScrollDone by androidx.compose.runtime.saveable.rememberSaveable(state.sessionId) { mutableStateOf(false) }
-    LaunchedEffect(rows.isNotEmpty()) {
-        if (rows.isNotEmpty() && !initialScrollDone) {
-            listState.scrollToEnd()
-            initialScrollDone = true
-        }
-    }
-    FollowBottomEffects(listState, follow, rows, state.sendTick, settling = motion::settling)
-    LaunchedEffect(listState) {
-        snapshotFlow { listState.firstVisibleItemIndex }.collect { if (it <= 1 && initialScrollDone) onLoadOlder() }
-    }
-    if (rows.isEmpty()) {
-        Text(stringResource(R.string.session_no_events), style = COUITheme.textStyles.body2, color = COUITheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 24.dp + topInset, bottom = 24.dp))
-        return
-    }
-    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
-        // A readable measure in landscape / on tablets: the conversation keeps at most ~720dp of
-        // width, centred (lines ran ~1200 px wide in landscape). The list itself stays full width,
-        // so it still scrolls from anywhere on the screen.
-        val side = ((maxWidth - MAX_READING_WIDTH) / 2).coerceAtLeast(0.dp)
-        LazyColumn(state = listState, modifier = Modifier.fillMaxSize().testTag("event-list"), contentPadding = PaddingValues(start = side, end = side, top = topInset + 4.dp, bottom = bottomInset + 8.dp)) {
-            item(key = "older") {
-                Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) {
-                    when {
-                        state.loadingOlder -> RotatingProgressIndicator(size = 18.dp, ringDiameter = 14.4.dp, strokeWidth = 2.dp)
-                        state.hasMoreBefore -> LinkButton(stringResource(R.string.session_load_older), onLoadOlder)
-                        else -> Text(stringResource(R.string.session_start), style = COUITheme.textStyles.footnote2, color = COUITheme.colorScheme.onSurfaceVariantSummary)
-                    }
-                }
-            }
-            items(shown, key = { it.key }, contentType = {
-                when (it) {
-                    is TimelineRow.Event -> it.item.event.kind
-                    is TimelineRow.Steps -> "steps"
-                    is TimelineRow.Outgoing -> "outgoing"
-                    TimelineRow.Typing -> "typing"
-                }
-            }) { row ->
-                // New rows (a message, the reply replacing "replying…") fade in. Rows a toggle
-                // brings or takes away grow and fold instead (revealHeight). No placement spring:
-                // it re-aimed every frame while a row above grew or shrank (an ExpandBody, a
-                // folding group), so the rows below trailed behind and slid over its edge.
-                val reveal = rememberRowReveal(row.key, motion)
-                Box(
-                    Modifier.animateItem(
-                        fadeInSpec = if (row.key in motion.entering) null else androidx.compose.animation.core.tween(220),
-                        placementSpec = null,
-                        fadeOutSpec = androidx.compose.animation.core.tween(150),
-                    ).revealHeight(reveal),
-                ) {
-                    when (row) {
-                        is TimelineRow.Event -> TimelineEventRow(row.item, row.segment, rowCtx)
-                        is TimelineRow.Steps -> StepsHeader(row, toggleSteps)
-                        is TimelineRow.Outgoing -> OutgoingBubble(row.message, onRetryOutgoing, onDeleteOutgoing, onEditOutgoing, onWithdraw = onWithdrawOutgoing?.takeIf { state.online })
-                        TimelineRow.Typing -> TypingRow(rowCtx)
-                    }
-                }
-            }
-        }
-    }
+    TimelineList(
+        listKey = state.sessionId,
+        rows = rows,
+        ctx = ctx,
+        listState = listState,
+        follow = follow,
+        hasMoreBefore = state.hasMoreBefore,
+        loadingOlder = state.loadingOlder,
+        olderFailed = state.olderFailed,
+        onLoadOlder = onLoadOlder,
+        onToggleSteps = onToggleSteps,
+        emptyText = stringResource(R.string.session_no_events),
+        sendTick = state.sendTick,
+        bottomInset = bottomInset,
+        topInset = topInset,
+        outgoing = { m -> OutgoingBubble(m, onRetryOutgoing, onDeleteOutgoing, onEditOutgoing, onWithdraw = onWithdrawOutgoing?.takeIf { state.online }) },
+    )
 }
 
 @Composable
-private fun TimelineEventRow(item: RenderItem, segment: SegmentPosition, ctx: RenderContext) {
+internal fun TimelineEventRow(item: RenderItem, segment: SegmentPosition, ctx: RenderContext) {
     val outer = when (segment) {
         SegmentPosition.None -> PaddingValues(horizontal = 16.dp, vertical = 6.dp)
         // Step cards share the 16dp margin of the approval / diff cards and the bubbles around them.
@@ -1166,7 +1115,7 @@ private fun TimelineEventRow(item: RenderItem, segment: SegmentPosition, ctx: Re
 }
 
 @Composable
-private fun StepsHeader(row: TimelineRow.Steps, onToggle: (String) -> Unit) {
+internal fun StepsHeader(row: TimelineRow.Steps, onToggle: (String) -> Unit) {
     val dev = LocalDevColors.current
     // 0 = the open card's top segment (square bottom, flush with the first step), 1 = a closed card.
     // Opening squares the bottom at once, as the steps start growing under it; closing keeps it
@@ -1776,4 +1725,4 @@ private fun Modifier.edgeFade(scroll: androidx.compose.foundation.ScrollState): 
 private val HEADER_TAPER = 24.dp
 
 /** Widest the conversation column gets (landscape, tablets, unfolded foldables). */
-private val MAX_READING_WIDTH = 720.dp
+internal val MAX_READING_WIDTH = 720.dp

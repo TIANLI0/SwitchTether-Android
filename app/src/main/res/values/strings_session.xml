@@ -158,11 +158,12 @@
     <string name="subagent_view_process_steps">View process · %1$d steps</string>
     <string name="subagent_process_unavailable">The process of this sub-agent is not available on the computer.</string>
     <string name="subagent_main_session">All sub-agents</string>
-    <string name="subagent_older_omitted">Earlier steps are not shown.</string>
+    <string name="sessions_more_failed">Couldn’t load more sessions · Retry</string>
+    <string name="session_load_older_failed">Couldn’t load earlier messages · Retry</string>
     <string name="subagent_starting">Starting…</string>
     <string name="subagent_no_steps">No steps recorded.</string>
     <string name="subagent_children">Sub-agents it started</string>
-    <string name="subagent_following">Following live while it works.</string>
+    <string name="subagent_background_title">Background tasks</string>
     <string name="subagent_unfinished">Not finished</string>
     <string name="subagent_tree_title">Sub-agents</string>
     <string name="subagent_tree_empty">This session has not started any sub-agents.</string>

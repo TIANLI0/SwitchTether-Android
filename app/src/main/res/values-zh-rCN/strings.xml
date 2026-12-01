@@ -6,7 +6,6 @@
     <string name="action_ok">好</string>
     <string name="action_retry">重试</string>
     <string name="action_refresh">刷新</string>
-    <string name="action_load_more">加载更多</string>
     <string name="state_loading">正在加载…</string>
 
     <string name="tab_home">首页</string>
@@ -128,7 +127,6 @@
     <string name="session_end_summary">停止电脑上的智能体进程；之后发送消息会继续这段对话</string>
     <string name="session_end_confirm">要停止这个会话在电脑上的智能体进程吗？</string>
     <string name="model_attached_note">此会话由 VS Code 启动，请在 VS Code 中切换模型</string>
-    <string name="session_load_older">加载更早的事件</string>
     <string name="session_start">会话开始</string>
     <string name="session_no_events">暂无事件。</string>
     <string name="composer_hint">给智能体发消息</string>
@@ -314,6 +312,7 @@
     <string name="new_session_sensitive">敏感</string>
     <string name="new_session_prompt">第一条消息（可选）</string>
     <string name="new_session_prompt_hint">要让智能体做什么？</string>
+    <string name="new_session_prompt_continue_hint">接着说点什么（可选）</string>
     <string name="new_session_model">模型（可选）</string>
     <string name="new_session_model_hint">留空则使用智能体默认模型</string>
     <string name="new_session_permission">权限模式</string>
@@ -408,7 +407,6 @@
     <string name="notif_battery_fix_summary">省电策略可能让“任务完成”通知延迟，点按为 SwitchTether 解除限制。</string>
     <string name="new_session_options">选项</string>
     <string name="new_session_model_default">默认模型</string>
-    <string name="new_session_note">在电脑上新建一个普通会话（claude --resume、VS Code 历史里也能找到）；你在终端或 VS Code 里开着的会话不受影响。</string>
     <string name="perm_default_short">逐项确认</string>
     <string name="perm_accept_edits_short">自动编辑</string>
     <string name="perm_plan_short">仅规划</string>

@@ -209,10 +209,14 @@ class RemoteApi(
     suspend fun stopSubagent(sessionId: String, taskId: String, commandId: String): CommandResponse =
         command(commandId, url("v1/sessions", sessionId, "subagents", taskId, "stop"), CommandBody(commandId))
 
-    /** One sub-agent's own steps, newest page (read-only; the desktop tails its transcript). */
-    suspend fun subagentEvents(sessionId: String, agentId: String, limit: Int = 300): io.github.tianli0.switchtether.remote.session.SubagentPage {
+    /**
+     * One sub-agent's own steps (read-only; the desktop tails its transcript): the newest page, or
+     * with [before] the page of steps older than that seq.
+     */
+    suspend fun subagentEvents(sessionId: String, agentId: String, limit: Int = 300, before: Long? = null): io.github.tianli0.switchtether.remote.session.SubagentPage {
         val u = url("v1/sessions", sessionId, "subagents", agentId, "events").newBuilder()
             .addQueryParameter("limit", limit.toString())
+            .apply { if (before != null) addQueryParameter("before", before.toString()) }
             .build()
         val e = executeJson(Request.Builder().url(u).get().tagged().build())
         val page = withContext(Dispatchers.Default) { parseEventPage(e, limit, true) }

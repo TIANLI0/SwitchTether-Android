@@ -90,26 +90,26 @@ class SessionRacesTest {
     fun anOlderPageFetchedForAReplacedLogIsDiscarded() = runTest(dispatcher) {
         val repo = FakeSessionRepository().apply {
             detail = SessionDetail(summary(), caps(), emptyList())
-            events = (1L..450L).map { event("e$it", it, "system", """{"text":"$it"}""") }
+            events = (1L..TOTAL).map { event("e$it", it, "system", """{"text":"$it"}""") }
             hasMore = true
         }
         val vm = detailVm(repo)
         advanceUntilIdle()
-        assertEquals(151L, vm.state.value.log.minSeq)
+        assertEquals(TOTAL - PAGE + 1, vm.state.value.log.minSeq)
         val gate = CompletableDeferred<Unit>()
         repo.olderGate = gate
-        vm.loadOlder() // events 1..150 of the old log, still in flight
+        vm.loadOlder() // the oldest events of the old log, still in flight
         assertTrue(vm.state.value.loadingOlder)
         // The desktop restarted: a new sequence, the log is replaced by its newest page.
-        repo.events = (1000L..1399L).map { event("n$it", it, "system", """{"text":"$it"}""") }
+        repo.events = (1000L until 1000L + PAGE + 33).map { event("n$it", it, "system", """{"text":"$it"}""") }
         repo.refetchFlow.tryEmit("epoch_changed")
         advanceUntilIdle()
-        assertEquals(1100L, vm.state.value.log.minSeq)
+        assertEquals(1033L, vm.state.value.log.minSeq)
         gate.complete(Unit)
         advanceUntilIdle()
         val st = vm.state.value
-        assertEquals("no rows of the old log below a gap", 1100L, st.log.minSeq)
-        assertEquals(300, st.log.size)
+        assertEquals("no rows of the old log below a gap", 1033L, st.log.minSeq)
+        assertEquals(PAGE.toInt(), st.log.size)
         assertTrue("older rows of the new log can still be loaded", st.hasMoreBefore)
         assertFalse(st.loadingOlder)
         // The next request is made for the new log.
@@ -123,7 +123,7 @@ class SessionRacesTest {
     fun anOlderPageStillMergesWhenOnlyACatchUpRanMeanwhile() = runTest(dispatcher) {
         val repo = FakeSessionRepository().apply {
             detail = SessionDetail(summary(), caps(), emptyList())
-            events = (1L..450L).map { event("e$it", it, "system", """{"text":"$it"}""") }
+            events = (1L..TOTAL).map { event("e$it", it, "system", """{"text":"$it"}""") }
             hasMore = true
         }
         val vm = detailVm(repo)
@@ -136,7 +136,7 @@ class SessionRacesTest {
         gate.complete(Unit)
         advanceUntilIdle()
         assertEquals(1L, vm.state.value.log.minSeq)
-        assertEquals(450, vm.state.value.log.size)
+        assertEquals(TOTAL.toInt(), vm.state.value.log.size)
     }
 
     @Test
@@ -386,5 +386,11 @@ class SessionRacesTest {
         assertTrue(repo.sent.isEmpty())
         assertEquals(OutgoingStatus.FAILED, m.status)
         assertEquals(SessionDetailViewModel.SESSION_ENDED, m.error)
+    }
+
+    private companion object {
+        /** One and a half pages of events: the newest page loads first, the rest with one older page. */
+        val PAGE = io.github.tianli0.switchtether.ui.sessions.SessionDetailViewModel.PAGE.toLong()
+        val TOTAL = PAGE * 3 / 2
     }
 }

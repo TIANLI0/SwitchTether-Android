@@ -152,11 +152,12 @@
     <string name="subagent_view_process_steps">查看过程 · %1$d 步</string>
     <string name="subagent_process_unavailable">电脑上没有这个子 agent 的过程记录。</string>
     <string name="subagent_main_session">全部子 agent</string>
-    <string name="subagent_older_omitted">更早的步骤未显示。</string>
+    <string name="sessions_more_failed">更多会话加载失败，点按重试</string>
+    <string name="session_load_older_failed">更早的消息加载失败，点按重试</string>
     <string name="subagent_starting">正在启动…</string>
     <string name="subagent_no_steps">没有记录到步骤。</string>
     <string name="subagent_children">它启动的子 agent</string>
-    <string name="subagent_following">运行中，实时跟随。</string>
+    <string name="subagent_background_title">后台任务</string>
     <string name="subagent_unfinished">未完成</string>
     <string name="subagent_tree_title">子 agent</string>
     <string name="subagent_tree_empty">这个会话还没有启动子 agent。</string>

@@ -554,14 +554,15 @@ class ViewModelTest {
             events = (1L..450L).map { event("e$it", it, "system", """{"text":"$it"}""") }
             hasMore = true
         }
+        val page = io.github.tianli0.switchtether.ui.sessions.SessionDetailViewModel.PAGE
         val vm = detailVm(repo)
         advanceUntilIdle()
-        assertEquals(300, vm.state.value.items.size)
-        assertEquals(151L, vm.state.value.log.minSeq)
+        assertEquals(page, vm.state.value.items.size)
+        assertEquals(451L - page, vm.state.value.log.minSeq)
         vm.loadOlder()
         advanceUntilIdle()
-        assertEquals(450, vm.state.value.items.size)
-        assertEquals(1L, vm.state.value.log.minSeq)
+        assertEquals(2 * page, vm.state.value.items.size)
+        assertEquals(451L - 2 * page, vm.state.value.log.minSeq)
     }
 
     @Test

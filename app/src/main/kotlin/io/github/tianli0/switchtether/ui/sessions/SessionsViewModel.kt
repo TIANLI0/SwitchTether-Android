@@ -22,6 +22,12 @@ import kotlinx.coroutines.launch
 
 enum class SessionScope { LIVE, HISTORY, ALL }
 
+/**
+ * Sessions read per page. The list asks for the next page by itself a few rows before its end
+ * (SessionsScreen), so a small page keeps the first answer quick without a "load more" tap.
+ */
+internal const val SESSIONS_PAGE = 30
+
 data class SessionsState(
     // Everything by default (running sessions first): history must be visible on a fresh start.
     val scope: SessionScope = SessionScope.ALL,
@@ -31,6 +37,8 @@ data class SessionsState(
     val items: Loadable<List<SessionSummary>> = Loadable.Loading,
     val nextCursor: String? = null,
     val loadingMore: Boolean = false,
+    /** The next page could not be read: the list's end offers a retry instead of asking again by itself. */
+    val moreFailed: Boolean = false,
     val connection: ConnectionState = ConnectionState.Unpaired,
     /** Agents/projects seen so far (filter options). */
     val knownAgents: List<String> = emptyList(),
@@ -192,7 +200,7 @@ class SessionsViewModel(private val conn: ConnectionController, private val repo
             val changed = LinkedHashMap<String, SessionSummary?>()
             try {
                 changedDuringReload = changed
-                val page = repo.list(SessionQuery(s.agent, s.project, s.query.ifBlank { null }), limit = 100)
+                val page = repo.list(SessionQuery(s.agent, s.project, s.query.ifBlank { null }), limit = SESSIONS_PAGE)
                 // The answer was read before these live changes: they stay on top of it.
                 var items = page.items.filter { it.id !in changed || changed[it.id] != null }
                 changed.values.filterNotNull().forEach { items = upserted(items, it, s.query) }
@@ -212,10 +220,10 @@ class SessionsViewModel(private val conn: ConnectionController, private val repo
         val s = _state.value
         val cursor = s.nextCursor ?: return
         if (s.loadingMore) return
-        _state.update { it.copy(loadingMore = true) }
+        _state.update { it.copy(loadingMore = true, moreFailed = false) }
         moreJob = viewModelScope.launch {
             try {
-                val page = repo.list(SessionQuery(s.agent, s.project, s.query.ifBlank { null }), cursor = cursor, limit = 100)
+                val page = repo.list(SessionQuery(s.agent, s.project, s.query.ifBlank { null }), cursor = cursor, limit = SESSIONS_PAGE)
                 _state.update { st ->
                     val existing = st.items.valueOrNull.orEmpty()
                     val ids = existing.map { it.id }.toHashSet()
@@ -224,7 +232,7 @@ class SessionsViewModel(private val conn: ConnectionController, private val repo
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.update { it.copy(loadingMore = false) }
+                _state.update { it.copy(loadingMore = false, moreFailed = true) }
             }
         }
     }

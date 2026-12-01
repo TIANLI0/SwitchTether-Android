@@ -223,6 +223,19 @@ fun SessionsContent(
         },
     ) { inner ->
         BindScrollToTop(list)
+        // Endless list: a few rows before the end the next page is read, as in any feed. Again when a
+        // page arrives and the end is still near; a failed page waits for the retry link.
+        val nextCursor by androidx.compose.runtime.rememberUpdatedState(state.nextCursor)
+        val loadingMore by androidx.compose.runtime.rememberUpdatedState(state.loadingMore)
+        val moreFailed by androidx.compose.runtime.rememberUpdatedState(state.moreFailed)
+        val loadMore by androidx.compose.runtime.rememberUpdatedState(onLoadMore)
+        androidx.compose.runtime.LaunchedEffect(list) {
+            androidx.compose.runtime.snapshotFlow {
+                val info = list.layoutInfo
+                val last = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+                nextCursor != null && !loadingMore && !moreFailed && info.totalItemsCount > 0 && last >= info.totalItemsCount - 6
+            }.collect { if (it) loadMore() }
+        }
         val top = inner.calculateTopPadding()
         val sessionList: @Composable () -> Unit = {
             LazyColumn(
@@ -345,13 +358,14 @@ fun SessionsContent(
                 }
                 if (state.nextCursor != null) {
                     item(key = "more") {
-                        // The list's footer: a quiet link, as ColorOS lists end ("加载更多").
-                        Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
-                            LinkButton(
-                                text = if (state.loadingMore) stringResource(R.string.state_loading) else stringResource(R.string.action_load_more),
-                                onClick = onLoadMore,
-                                enabled = !state.loadingMore,
-                            )
+                        // The list's end while more is coming: a spinner (the next page loads by
+                        // itself), or a retry link when it could not be read.
+                        Box(Modifier.fillMaxWidth().padding(vertical = 8.dp).testTag("sessions-more"), contentAlignment = Alignment.Center) {
+                            if (state.moreFailed) {
+                                LinkButton(text = stringResource(R.string.sessions_more_failed), onClick = onLoadMore)
+                            } else {
+                                io.github.suqi8.coui.kmp.basic.RotatingProgressIndicator(color = io.github.suqi8.coui.kmp.theme.COUITheme.colorScheme.primary, size = 18.dp, ringDiameter = 14.4.dp, strokeWidth = 2.dp)
+                            }
                         }
                     }
                 }

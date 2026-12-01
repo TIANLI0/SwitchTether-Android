@@ -9,7 +9,6 @@
     <string name="action_ok">OK</string>
     <string name="action_retry">Retry</string>
     <string name="action_refresh">Refresh</string>
-    <string name="action_load_more">Load more</string>
     <string name="state_loading">Loading…</string>
 
     <!-- Tabs -->
@@ -138,7 +137,6 @@
     <string name="session_end_summary">Stops the agent process on the computer; sending a message later continues this conversation</string>
     <string name="session_end_confirm">Stop the agent process of this session on the computer?</string>
     <string name="model_attached_note">This session was started in VS Code; change the model there</string>
-    <string name="session_load_older">Load older events</string>
     <string name="session_start">Start of session</string>
     <string name="session_no_events">No events yet.</string>
     <string name="composer_hint">Message the agent</string>
@@ -330,6 +328,7 @@
     <string name="new_session_sensitive">SENSITIVE</string>
     <string name="new_session_prompt">First message (optional)</string>
     <string name="new_session_prompt_hint">What should the agent do?</string>
+    <string name="new_session_prompt_continue_hint">What to say next (optional)</string>
     <string name="new_session_model">Model (optional)</string>
     <string name="new_session_model_hint">Leave empty for the agent\'s default</string>
     <string name="new_session_permission">Permission mode</string>
@@ -424,7 +423,6 @@
     <string name="notif_battery_fix_summary">Battery saving may delay “task finished” alerts. Tap to exempt SwitchTether.</string>
     <string name="new_session_options">Options</string>
     <string name="new_session_model_default">Default model</string>
-    <string name="new_session_note">Starts an ordinary session on the computer (it shows up in claude --resume / VS Code history too). Sessions you have open in a terminal or VS Code stay as they are.</string>
     <string name="perm_default_short">Ask first</string>
     <string name="perm_accept_edits_short">Auto-edit</string>
     <string name="perm_plan_short">Plan only</string>

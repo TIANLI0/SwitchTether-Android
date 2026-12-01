@@ -547,38 +547,67 @@ fun NewSessionContent(
                 items(others, key = { it.path }) { r -> Chip(selected = false, onClick = { onSelect(r.path) }, label = r.name, modifier = Modifier.animateItem()) }
             }
         }
-        val resumable = state.resumable
-        if (resumable.isNotEmpty()) {
-            SmallTitle(stringResource(R.string.new_session_resume))
-            val count = resumable.size + 1
-            GroupCard(bottom = 16.dp) {
-                RadioButtonPreference(
-                    title = stringResource(R.string.new_session_resume_none),
-                    selected = state.resume == null,
-                    onClick = { onResume(null) },
-                    cardListPosition = cardListPositionOf(0, count),
-                    modifier = Modifier.testTag("resume-none"),
-                )
-                resumable.forEachIndexed { i, s ->
-                    RadioButtonPreference(
-                        title = io.github.tianli0.switchtether.domain.SessionNaming.rowTitle(sessionDisplayTitle(s)),
-                        summary = listOfNotNull(sessionProjectName(s) ?: s.cwd?.let(::folderName), relativeTime(s.lastActiveAtMs)).joinToString(" · "),
-                        selected = state.resume?.id == s.id,
-                        onClick = { onResume(s) },
-                        cardListPosition = cardListPositionOf(i + 1, count),
-                        modifier = Modifier.testTag("resume:" + s.id),
-                    )
-                }
-            }
-        }
+        // What to do comes right after where: the first message is what most launches need, so it
+        // is not pushed down by the list of earlier conversations.
         TextInput(
             value = state.prompt,
             onValueChange = onPrompt,
-            label = stringResource(R.string.new_session_prompt_hint),
+            label = stringResource(if (state.resume != null) R.string.new_session_prompt_continue_hint else R.string.new_session_prompt_hint),
             singleLine = false,
             maxLines = 5,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp).testTag("new-session-prompt"),
         )
+        val resumable = state.resumable
+        if (resumable.isNotEmpty()) {
+            // Continuing is the exception: one row saying what will happen, the choices fold out of it.
+            var showResume by rememberSaveable { mutableStateOf(false) }
+            val resumeTurn by androidx.compose.animation.core.animateFloatAsState(if (showResume) 180f else 0f, label = "resume-chevron")
+            val resumeExpanded = stringResource(R.string.state_expanded)
+            val resumeCollapsed = stringResource(R.string.state_collapsed)
+            val count = resumable.size + 1
+            GroupCard(bottom = 16.dp) {
+                BasicComponent(
+                    title = stringResource(R.string.new_session_resume),
+                    summary = state.resume?.let { io.github.tianli0.switchtether.domain.SessionNaming.rowTitle(sessionDisplayTitle(it)) }
+                        ?: stringResource(R.string.new_session_resume_none),
+                    startAction = { RowIcon(AppIcons.Sessions) },
+                    endActions = {
+                        io.github.suqi8.coui.kmp.basic.Icon(
+                            AppIcons.ChevronDown,
+                            contentDescription = null,
+                            tint = COUITheme.colorScheme.onSurfaceVariantSummary,
+                            modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = resumeTurn },
+                        )
+                    },
+                    onClick = { showResume = !showResume },
+                    cardListPosition = if (showResume) CardListPosition.Head else CardListPosition.Full,
+                    modifier = Modifier.testTag("resume-toggle").semantics {
+                        stateDescription = if (showResume) resumeExpanded else resumeCollapsed
+                    },
+                )
+                ExpandBody(showResume) {
+                    Column {
+                        RadioButtonPreference(
+                            title = stringResource(R.string.new_session_resume_none),
+                            selected = state.resume == null,
+                            onClick = { onResume(null); showResume = false },
+                            cardListPosition = cardListPositionOf(1, count + 1),
+                            modifier = Modifier.testTag("resume-none"),
+                        )
+                        resumable.forEachIndexed { i, s ->
+                            RadioButtonPreference(
+                                title = io.github.tianli0.switchtether.domain.SessionNaming.rowTitle(sessionDisplayTitle(s)),
+                                summary = listOfNotNull(sessionProjectName(s) ?: s.cwd?.let(::folderName), relativeTime(s.lastActiveAtMs)).joinToString(" · "),
+                                selected = state.resume?.id == s.id,
+                                onClick = { onResume(s); showResume = false },
+                                cardListPosition = cardListPositionOf(i + 2, count + 1),
+                                modifier = Modifier.testTag("resume:" + s.id),
+                            )
+                        }
+                    }
+                }
+            }
+        }
         // Model and permission mode: rarely changed, so folded into one summary row.
         val permLabel = permissionModeLabel(state.effectivePermissionMode ?: "default", state.agent)
         val expanded = stringResource(R.string.state_expanded)
@@ -641,12 +670,6 @@ fun NewSessionContent(
                 modifier = Modifier.padding(horizontal = PageDefaults.TextGutter).padding(bottom = 6.dp),
             )
         }
-        Text(
-            stringResource(R.string.new_session_note),
-            style = COUITheme.textStyles.footnote1,
-            color = COUITheme.colorScheme.onSurfaceVariantSummary,
-            modifier = Modifier.padding(horizontal = PageDefaults.TextGutter),
-        )
     }
 }
 

@@ -131,8 +131,8 @@ interface SessionRepository {
         emptyList()
     }
 
-    /** One sub-agent's own steps (read-only). */
-    suspend fun subagentEvents(id: String, agentId: String, limit: Int = 300): io.github.tianli0.switchtether.remote.session.SubagentPage =
+    /** One sub-agent's own steps (read-only): newest page, or the page older than [before]. */
+    suspend fun subagentEvents(id: String, agentId: String, limit: Int = 300, before: Long? = null): io.github.tianli0.switchtether.remote.session.SubagentPage =
         throw UnsupportedOperationException("sub-agent transcripts")
 
     suspend fun sendMessage(
@@ -436,8 +436,8 @@ class RemoteSessionRepository(
         emptyList() // older desktop (404 / 422) or no connection: the built-in list is used
     }
 
-    override suspend fun subagentEvents(id: String, agentId: String, limit: Int) =
-        conn.withApi { it.subagentEvents(id, agentId, limit) }
+    override suspend fun subagentEvents(id: String, agentId: String, limit: Int, before: Long?) =
+        conn.withApi { it.subagentEvents(id, agentId, limit, before) }
 
     override suspend fun sendMessage(
         id: String,

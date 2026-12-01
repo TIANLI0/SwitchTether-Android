@@ -446,7 +446,7 @@ internal fun TreeGutter(depth: Int, rails: List<Boolean>, last: Boolean) {
 
 @Composable
 /** Where a row sits in its group card for the press shape; an open row has its body below it, so its bottom edge is square. */
-private fun rowPosition(index: Int, count: Int, open: Boolean): CardListPosition = when (val p = cardListPositionOf(index, count)) {
+internal fun rowPosition(index: Int, count: Int, open: Boolean): CardListPosition = when (val p = cardListPositionOf(index, count)) {
     CardListPosition.Tail -> if (open) CardListPosition.Middle else p
     CardListPosition.Full -> if (open) CardListPosition.Head else p
     else -> p
@@ -550,7 +550,7 @@ private fun AgentCard(
 }
 
 @Composable
-private fun TaskRow(t: BackgroundTaskNode, now: Long, position: CardListPosition, onClick: () -> Unit) {
+internal fun TaskRow(t: BackgroundTaskNode, now: Long, position: CardListPosition, onClick: () -> Unit) {
     val st = t.mapState()
     Row(
         Modifier.fillMaxWidth().clip(groupRowShape(position)).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 9.dp),
@@ -573,7 +573,7 @@ private fun TaskRow(t: BackgroundTaskNode, now: Long, position: CardListPosition
 }
 
 @Composable
-private fun TaskCard(
+internal fun TaskCard(
     task: BackgroundTaskNode,
     canStop: Boolean,
     stopping: Boolean,
@@ -655,6 +655,38 @@ private fun TaskOutputBlock(st: TaskOutputState) {
                 }
             }
             st.error?.let { CardText(it, dev.danger) }
+        }
+    }
+}
+
+/**
+ * Background shells a sub-agent started (`run_in_background`), shown on that sub-agent's page:
+ * they are recorded in its own transcript, not in the session's Agent map. Read-only; a row opens
+ * its summary in place, as on the Agent map.
+ */
+@Composable
+fun BackgroundTasksSheet(show: Boolean, tasks: List<BackgroundTaskNode>, onDismiss: () -> Unit) {
+    var selected by rememberSaveable { mutableStateOf<String?>(null) }
+    // Durations of running tasks tick while the sheet is open.
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(show) {
+        while (show) {
+            now = System.currentTimeMillis()
+            delay(1_000)
+        }
+    }
+    io.github.tianli0.coui17.patterns.PanelSheet(show = show, title = stringResource(R.string.subagent_background_title), onDismissRequest = onDismiss, imePadding = false) {
+        Column(Modifier.fillMaxWidth().verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(bottom = 16.dp).testTag("subagent-background-sheet")) {
+            GroupCard {
+                Column {
+                    tasks.forEachIndexed { i, t ->
+                        val key = t.taskId ?: t.callId ?: "#$i"
+                        val open = selected == key
+                        TaskRow(t, now, rowPosition(i, tasks.size, open)) { selected = if (open) null else key }
+                        ExpandBody(open) { TaskCard(task = t, canStop = false, stopping = false, stopFailed = false, onStop = {}) }
+                    }
+                }
+            }
         }
     }
 }

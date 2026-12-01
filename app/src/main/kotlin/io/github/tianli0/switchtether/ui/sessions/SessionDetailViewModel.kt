@@ -93,6 +93,8 @@ data class SessionDetailState(
     val expandedSteps: Set<String> = emptySet(),
     val hasMoreBefore: Boolean = false,
     val loadingOlder: Boolean = false,
+    /** The last page of older events could not be read: the list offers a retry instead of loading again by itself. */
+    val olderFailed: Boolean = false,
     val connection: ConnectionState = ConnectionState.Unpaired,
     val draft: String = "",
     /** Images attached to the current draft (encoded base64, sent once on send). */
@@ -226,7 +228,11 @@ data class SessionDetailState(
         expandedSteps: Set<String> = this.expandedSteps,
         outgoing: List<OutgoingMessage> = this.outgoing,
     ): SessionDetailState {
-        val items = log.renderItems(collapsed).filter { it.event.id != ROLLING_STATUS_ID && !isLowValueSystem(it.event) }
+        // Sub-agents are not drawn in the conversation: they open on their own page.
+        val items = withoutSubagentRows(
+            log.renderItems(collapsed).filter { it.event.id != ROLLING_STATUS_ID && !isLowValueSystem(it.event) },
+            log.events,
+        )
         val pendingOut = reconcileOutgoing(outgoing, log)
         val busy = detail.valueOrNull?.summary?.let { it.isLive && it.status == "busy" } == true
         // One of our bubbles was just echoed: keep "正在回复…" even if the summary still says idle.
@@ -654,7 +660,7 @@ class SessionDetailViewModel(
         val st = _state.value
         val min = st.log.minSeq ?: return
         if (!st.hasMoreBefore || st.loadingOlder) return
-        _state.update { it.copy(loadingOlder = true) }
+        _state.update { it.copy(loadingOlder = true, olderFailed = false) }
         val generation = logGeneration
         viewModelScope.launch {
             try {
@@ -668,7 +674,7 @@ class SessionDetailViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.update { it.copy(loadingOlder = false) }
+                _state.update { it.copy(loadingOlder = false, olderFailed = true) }
             }
         }
     }
@@ -1374,7 +1380,8 @@ class SessionDetailViewModel(
 
         /** Bubble error: the computer restarted while sending (command status `unknown`). */
         const val OUTCOME_UNKNOWN = "outcome_unknown"
-        const val PAGE = 300
+        /** Events per page: the newest page opens the conversation, older ones load while scrolling up. */
+        const val PAGE = 100
         /** Minimum time between two timeline rebuilds while events stream in. */
         const val LIVE_BATCH_MS = 120L
         const val CATCH_UP_MAX_PAGES = 20

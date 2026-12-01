@@ -126,6 +126,32 @@ suspend fun LazyListState.smoothScrollToEnd() {
     scrollToEnd()
 }
 
+/**
+ * The user's own finger, read before the list scrolls: any drag towards older rows (finger moving
+ * down) stops following at once. Watching the first visible row for it was not enough while a step
+ * was running: content growing below re-pinned the list to its end between two frames of a slow
+ * drag, so the list felt stuck under the finger. Put it on the list's modifier.
+ */
+@Composable
+fun rememberFollowDragConnection(follow: FollowState, rows: List<TimelineRow>): androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+    val messages = remember(rows) { rows.count { it.isMessage() } }
+    val messagesNow by rememberUpdatedState(messages)
+    return remember(follow) {
+        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+            override fun onPreScroll(
+                available: androidx.compose.ui.geometry.Offset,
+                source: androidx.compose.ui.input.nestedscroll.NestedScrollSource,
+            ): androidx.compose.ui.geometry.Offset {
+                if (source == androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput && available.y > 0f && follow.following && !follow.autoScrolling) {
+                    follow.following = false
+                    follow.baseMessages = messagesNow
+                }
+                return androidx.compose.ui.geometry.Offset.Zero
+            }
+        }
+    }
+}
+
 /** Saveable: returning to the page keeps "not following" while the user was reading further up. */
 @Composable
 fun rememberFollowState() = androidx.compose.runtime.saveable.rememberSaveable(
@@ -192,7 +218,8 @@ fun FollowBottomEffects(
             if (lastSize > 0) prevLastSize = lastSize
             // A group the user just opened adds rows below it: jumping to the end would throw the
             // header they tapped out of view.
-            if (grew && follow.following && total > 0 && !atEnd && !isSettling()) {
+            // Never while the finger is on the list (or its fling runs): the user's scroll is not fought.
+            if (grew && follow.following && total > 0 && !atEnd && !isSettling() && !(listState.isScrollInProgress && !follow.autoScrolling)) {
                 // Scroll from the next frame's callback, never from inside the layout pass that
                 // reported the growth (a scroll forces a remeasure).
                 androidx.compose.runtime.withFrameNanos { }

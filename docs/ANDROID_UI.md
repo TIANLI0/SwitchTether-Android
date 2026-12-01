@@ -82,7 +82,10 @@ desktop would replay the stored failure for the old id). Offline: drafts are kep
 ## 5. Native agent renderer
 
 `SessionDetailViewModel` keeps an in-memory `AgentEventLog` (keyed by event id, ordered by seq).
-Initial page = newest 300 events (`hasMore` → "load older" via `before=minSeq`); live
+Initial page = newest 100 events (`SessionDetailViewModel.PAGE`), opened at the newest row; older pages (`before=minSeq`) load by
+themselves a few rows before the oldest loaded one, as in a messenger (no "load older" button; a
+failed page shows a retry row instead of looping, and while more exist no row sits above the first
+one, so a page prepended at the very top keeps the reading position); live
 `session.event` updates are upserted by id (streaming text grows in place); on reconnect/resync
 the newest page is reloaded. `renderItems()` attaches `tool_result` to its `tool_call` (by
 `callId`), folds separate `approval_resolved` into the request, computes sub-agent depth from
@@ -133,7 +136,8 @@ fetched). Links require a confirmation dialog before opening. Code: lightweight 
 - **Home:** connection card, live/waiting counts, usage today/month (honest "unavailable" state on
   503), live + recent sessions, quick links (incl. New session).
 - **Sessions:** search (debounced, server `q`), Live/History/All tabs, agent/project chips,
-  status/waitingFor/control/managed badges, paging; **New session** (toolbar +): "New
+  status/waitingFor/control/managed badges, endless paging (30 per page, the next page loads a few
+  rows before the end; a failed page shows a retry link); **New session** (toolbar +): "New
   SwitchTether-managed session" — agent (Claude Code/Codex), working-directory picker
   (`/v1/fs/roots`, `/v1/fs/list`, sensitive/blocked shown), optional first message, model,
   Claude permission mode (default/acceptEdits/plan; bypassPermissions intentionally not offered),
@@ -179,7 +183,7 @@ the accent is the brand blue `#1F6BFF` (dark: `#4A86FF`) fed into `lightColorSch
 
 | Screen | coui17 components |
 | :--- | :--- |
-| Shell | `BottomFloatingNavigationBar` (floating glass capsule over a `LayerBackdrop` of the page, `BottomFloatingAccessoryNavigationBar` with Search (→ the Sessions list, search open) and New session balls that split out of the capsule on Home and Sessions and melt back on Workspace / Manage, the Compact capsule metrics, hidden in place on detail pages: scale, alpha and a foreground blur that follows the system blur switch, `rememberCouiScaleVisibility`) + `BottomFloatingNavigationBarItem` (`icon`, plus `selectedIcon` where coui-icons has a Fill glyph); `NavigationRail` + `NavigationRailItem` (≥ 600 dp); `COUIIcons` |
+| Shell | `BottomFloatingNavigationBar` (floating glass capsule over a `LayerBackdrop` of the page, `BottomFloatingAccessoryNavigationBar` with Search (→ the Sessions list, search open) and New session balls (both the capsule's own glass and `onSurface` glyph — no accent fill) that split out of the capsule on Home and Sessions and melt back on Workspace / Manage, the Compact capsule metrics, hidden in place on detail pages: scale, alpha and a foreground blur that follows the system blur switch, `rememberCouiScaleVisibility`) + `BottomFloatingNavigationBarItem` (`icon`, plus `selectedIcon` where coui-icons has a Fill glyph); `NavigationRail` + `NavigationRailItem` (≥ 600 dp); `COUIIcons` |
 | Home | `Scaffold`, `TopAppBar` (large, subtitle = desktop), `Card` groups, `BasicComponent` (connection, session rows, states), `ArrowPreference` + icons (quick links), `SmallTitle`, `TextButton` |
 | Sessions | `TopAppBar`, `TextField`, `TabRowWithContour` (Live/History/All), `ChipTabGroup` (agents), `PullToRefresh`, `BasicComponent` rows in group cards, `EmptyState` (New session = capsule expansion) |
 | Session detail | Redesigned in Phase C, see §11 |
@@ -874,19 +878,22 @@ hub, search in Providers/MCP/Skills lists.
 Modelled on Claude Code's own view of sub-agents (the `⎿` lines under a Task, expandable into the
 agent's transcript):
 
-- **Inline branch**: under a Claude Code sub-agent row, while it runs, its latest 3 top-level steps
-  as tree lines (`├─` / `└─`, monospace) with "… 之前还有 N 步"; refreshed every 3 s (one request per
-  agent, throttled to 2.5 s). Finished agents keep the one-line summary. Always a "查看过程 · N 步 ›"
-  link (or "查看过程" before the count is known; "没有过程记录" when the desktop has none).
+- **Not in the conversation**: sub-agent rows and everything nested under them (or under the call
+  that started them) are left out of the session timeline (`withoutSubagentRows`); a permission
+  request or question raised inside one stays, at the top level. Sub-agents are reached through the
+  "N 个子 agent" capsule → Agent map → sub-agent page.
 - **Sub-agent page** (`Route.Subagent`): title = description, subtitle = type · state; breadcrumb
-  "全部子 agent › 父 agent › 当前" (each crumb opens that level); the agent's steps with the normal
-  renderers, read-only (approvals/answers BLOCKED); nested sub-agent rows open the next level; "它启动
-  的子 agent" lists direct children as branch rows. Polls every 2 s until `finished` (or 2 min idle).
+  "全部子 agent › 父 agent › 当前" (each crumb opens that level) and, under it, capsules for the agents
+  it started and the background shells it left running (from its own transcript; both open a sheet).
+  The steps are drawn by the conversation's own list (`TimelineList`: same rows, "N 步" blocks,
+  stick-to-bottom, "back to latest" pill, older pages while scrolling up via `…/events?before=`),
+  opened at the newest step, read-only (approvals/answers BLOCKED). Polls every 2 s until `finished`
+  (or 2 min idle), merging the newest page into what is loaded.
 - **Branch tree** (`Route.SubagentTree`, capsule "N 个子 agent" on the session page): every
   sub-agent depth-first with connector rails (`│  ├─`), status dot (running / done / not finished),
   type and time; tap opens the sub-agent page. Refreshes while any branch is running.
 - Codex: the same entry points (`Route.Subagent`/`SubagentTree` carry the agent id); the desktop serves the
-  events nested under the sub-agent row, so the nested rows in the main timeline and the page agree.
+  events nested under the sub-agent row.
 
 
 ## 16. Port forwarding (Workspace → 端口转发)
@@ -1154,8 +1161,10 @@ full", diff "show more" → links; approval and question buttons → `SmallButto
 
 ### 22.3 New session
 Agent tabs → 工作目录 (one `ArrowPreference` row; recent folders as chips under it) → first message
-→ 选项 (summary row whose chevron turns; expands to permission mode and model / effort) → why it
-cannot start, when it cannot. **启动** is the toolbar's confirm capsule (`start-session`), so it
+(right after the folder; "接着说点什么" when continuing) → 继续已有对话 (one row saying "新对话" or the
+chosen conversation; the choices fold out of it and it folds back on a pick) → 选项 (summary row
+whose chevron turns; expands to permission mode and model / effort) → why it cannot start, when it
+cannot. No explanatory footnote under the form. **启动** is the toolbar's confirm capsule (`start-session`), so it
 stays visible above the keyboard instead of sitting under the fold as a full-width button; the page
 variant shows it as a Small `Primary` top-bar action.
 
