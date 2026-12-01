@@ -152,7 +152,12 @@ class MonitorService : Service() {
     companion object {
         const val NOTIFICATION_ID = 7
         private const val WAKE_MAX_MS = 15 * 60_000L
-        private const val WAKE_RENEW_MAX_MS = 2 * 60 * 60_000L
+        /**
+         * Renewal stops here (the lock then lapses within one more [WAKE_MAX_MS]). Was two hours: a
+         * long task kept the CPU from sleeping that whole time. Afterwards the desktop's pings and the
+         * keep-alive alarm still wake the phone for the task's end.
+         */
+        private const val WAKE_RENEW_MAX_MS = 30 * 60_000L
         const val ACTION_STOP = "io.github.tianli0.switchtether.STOP_MONITOR"
         const val ACTION_STOP_FORWARDS = "io.github.tianli0.switchtether.STOP_FORWARDS"
 
