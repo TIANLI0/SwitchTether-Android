@@ -110,9 +110,12 @@ object DevType {
  *
  * ColorOS 17 glass materials (title-bar buttons, dialogs, sheets, the navigation capsule) use
  * coui17's blur; the library falls back to flat fills below Android 13 or with system blur off.
- * `COUI17Theme` keeps the Oplus-only native materials off (`platformMaterials = false`), so the
- * library never reflects into private `com.oplus.*` framework classes; the portable Compose blur
- * engine is used everywhere (see third_party/coui17/UPSTREAM.md).
+ * On ColorOS the Oplus native materials are on (`platformMaterials = true`): the title-bar gradient
+ * blur (ColorOS 17, OplusView SDK 40+) and the navigation capsule are drawn by the framework on the
+ * RenderThread instead of by coui17's multi-pass Compose shaders, which kept the GPU busy whenever
+ * anything under the bars moved. The library resolves the private `com.oplus.*` classes
+ * reflectively and falls back to its portable engine wherever they are missing or too old (see
+ * third_party/coui17/UPSTREAM.md).
  */
 @Composable
 fun SwitchTetherTheme(mode: ThemeMode = ThemeMode.SYSTEM, content: @Composable () -> Unit) {
@@ -128,6 +131,7 @@ fun SwitchTetherTheme(mode: ThemeMode = ThemeMode.SYSTEM, content: @Composable (
             ThemeMode.DARK -> io.github.tianli0.coui17.patterns.ThemeMode.Dark
         },
         accent = BrandAccent,
+        platformMaterials = true,
     ) {
         // One red: the developer palette's danger is the COUI scheme's error colour, the one the
         // library's own danger buttons and links use.

@@ -130,7 +130,6 @@ internal fun ProgressivePageLayout(
                         modifier = Modifier.fillMaxWidth(),
                         backdrop = backdrop,
                         containerColor = color,
-                        platformRenderer = false,
                         scrollFraction = {
                             val offset = source.offset?.invoke() ?: -behavior.state.contentOffset
                             (offset / fadeDistance).coerceIn(0f, 1f)

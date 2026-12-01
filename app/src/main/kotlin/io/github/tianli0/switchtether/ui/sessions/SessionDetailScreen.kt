@@ -812,7 +812,6 @@ fun SessionDetailContent(
                     backdrop = chatBackdrop,
                     containerColor = pageColor,
                     extraHeight = HEADER_TAPER,
-                    platformRenderer = false,
                 ) {
                     Column(Modifier.fillMaxWidth().padding(top = topInset)) {
                         topNotices()
