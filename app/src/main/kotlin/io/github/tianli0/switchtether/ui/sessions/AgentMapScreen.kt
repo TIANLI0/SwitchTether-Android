@@ -64,6 +64,7 @@ import io.github.tianli0.switchtether.ui.common.Loadable
 import io.github.tianli0.switchtether.ui.common.LoadableContent
 import io.github.tianli0.switchtether.ui.common.Page
 import io.github.tianli0.switchtether.ui.common.loadable
+import io.github.tianli0.switchtether.ui.common.pollDelay
 import io.github.tianli0.coui17.patterns.pageListPadding
 import io.github.tianli0.coui17.patterns.pageScroll
 import io.github.tianli0.switchtether.ui.common.rememberPageListState
@@ -164,6 +165,13 @@ class AgentMapViewModel(private val sessionId: String, private val repo: Session
     val stopping = MutableStateFlow<Set<String>>(emptySet())
     val stopFailed = MutableStateFlow<Set<String>>(emptySet())
 
+    /** Whether the page is on screen (started); polling pauses while it is not. */
+    private val visible = MutableStateFlow(true)
+
+    fun setVisible(on: Boolean) {
+        visible.value = on
+    }
+
     init {
         viewModelScope.launch {
             // Task output: full tools, or read-only from the output file for an observed session.
@@ -177,11 +185,8 @@ class AgentMapViewModel(private val sessionId: String, private val repo: Session
                 // Follow the map while anything on it is still working.
                 val m = _map.value.valueOrNull
                 val working = m != null && (m.agents.any { it.isRunning() } || m.backgroundTasks.any { it.mapState() == AgentMapState.Working })
-                if (!working && _map.value is Loadable.Ready) {
-                    delay(10_000) // a finished map can still grow (a new turn)
-                } else {
-                    delay(2_000)
-                }
+                // A finished map can still grow (a new turn).
+                visible.pollDelay(if (!working && _map.value is Loadable.Ready) 10_000 else 2_000)
             }
         }
     }
@@ -224,6 +229,10 @@ fun SubagentTreeScreen(
     focusTaskId: String? = null,
 ) {
     val vm = containerViewModel(key = "agent-map:$sessionId") { AgentMapViewModel(sessionId, it.sessions) }
+    androidx.lifecycle.compose.LifecycleStartEffect(vm) {
+        vm.setVisible(true)
+        onStopOrDispose { vm.setVisible(false) }
+    }
     val map by vm.map.collectAsStateWithLifecycle()
     val stopping by vm.stopping.collectAsStateWithLifecycle()
     val stopFailed by vm.stopFailed.collectAsStateWithLifecycle()

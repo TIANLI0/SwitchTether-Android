@@ -54,6 +54,7 @@ import io.github.tianli0.switchtether.ui.common.Loadable
 import io.github.tianli0.switchtether.ui.common.LoadableContent
 import io.github.tianli0.switchtether.ui.common.Page
 import io.github.tianli0.switchtether.ui.common.loadable
+import io.github.tianli0.switchtether.ui.common.pollDelay
 import io.github.tianli0.coui17.patterns.pageListPadding
 import io.github.tianli0.coui17.patterns.pageScroll
 import io.github.tianli0.switchtether.ui.common.rememberPageListState
@@ -68,7 +69,6 @@ import io.github.tianli0.switchtether.ui.theme.DevType
 import io.github.tianli0.switchtether.ui.theme.LocalDevColors
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.async
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -110,6 +110,13 @@ class SubagentViewModel(
     val previews = mutableStateMapOf<String, SubagentPreview>()
     private val previewAt = HashMap<String, Long>()
 
+    /** Whether the page is on screen (started); polling pauses while it is not. */
+    private val visible = MutableStateFlow(true)
+
+    fun setVisible(on: Boolean) {
+        visible.value = on
+    }
+
     init {
         viewModelScope.launch {
             var round = 0
@@ -123,7 +130,7 @@ class SubagentViewModel(
                     if (round == 1) refresh(withTree = true) // children list once more, then stop
                     break
                 }
-                delay(if (_state.value.page is Loadable.Failed) 5_000 else 2_000)
+                visible.pollDelay(if (_state.value.page is Loadable.Failed) 5_000 else 2_000)
             }
         }
     }
@@ -170,6 +177,10 @@ class SubagentViewModel(
 fun SubagentScreen(sessionId: String, agentId: String, title: String?, onBack: () -> Unit, onOpen: (Route) -> Unit, agent: String = "claude_code") {
     val container = appContainer()
     val vm = containerViewModel(key = "subagent:$sessionId:$agentId") { SubagentViewModel(sessionId, agentId, it.sessions) }
+    androidx.lifecycle.compose.LifecycleStartEffect(vm) {
+        vm.setVisible(true)
+        onStopOrDispose { vm.setVisible(false) }
+    }
     val state by vm.state.collectAsStateWithLifecycle()
     val online by container.connection.state.collectAsStateWithLifecycle()
     val meta = state.page.valueOrNull?.meta
