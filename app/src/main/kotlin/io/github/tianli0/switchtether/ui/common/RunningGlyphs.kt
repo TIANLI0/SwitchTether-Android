@@ -17,6 +17,7 @@ import com.airbnb.lottie.compose.animateLottieCompositionAsState
 import com.airbnb.lottie.compose.rememberLottieComposition
 import com.airbnb.lottie.compose.rememberLottieDynamicProperties
 import com.airbnb.lottie.compose.rememberLottieDynamicProperty
+import io.github.suqi8.coui.kmp.blur.damageBoundary
 import io.github.tianli0.switchtether.R
 
 /*
@@ -59,6 +60,8 @@ private fun LottieGlyph(@RawRes res: Int, tint: Color, running: Boolean, modifie
         composition = composition,
         progress = { if (running) progress else 0f },
         dynamicProperties = dynamic,
-        modifier = modifier.size(size),
+        // A looping glyph redraws every frame: keep that from re-rendering the window and the blur
+        // surfaces over the page (DamageBoundary.kt in coui-blur). Strokes stay inside the 32 grid.
+        modifier = modifier.size(size).damageBoundary(overflow = 2.dp),
     )
 }

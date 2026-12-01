@@ -191,7 +191,39 @@ Living log so work survives context limits. Newest entries at the bottom of each
   - SessionsScreen: the group card's row list is `remember(grouped, expanded)`.
   - Already fine: chat `items` have `key` and `contentType`; `RenderContext` is remembered and
     `@Immutable`; Markdown parsing is remembered.
-- Gaps: each Sessions group (running / idle / history) is ONE lazy item holding all of its rows in
-  a GroupCard, so a long group composes every row at once and scrolling it is not lazy; fixing that
-  means splitting the card into per-row items (left for the planned file split). Benchmark numbers
-  above are emulator-only; no physical-device measurements yet.
+- Since then: the Sessions list is one lazy item per row (`LazyGroupRow`), and Home reports drawn
+  through `ReportDrawnWhen` once its sessions load (or the connection is offline / incompatible).
+
+## GPU cost of glass pages (2026-12-01): damage boundaries
+- Symptom: on a page with a busy session the app drew continuously (a spinner), and every frame
+  re-rendered every blur surface of the page. Emulator Home with one running session: 10 offscreen
+  layer updates and ~37 GPU render passes per frame; the phone's session page at 60 Hz measured
+  GPU p50 ≈ 16 ms while nothing but a spinner moved.
+- Cause (HWUI, `libs/hwui/RenderNode.cpp` / `DamageAccumulator.cpp`): a `LayerBackdrop` page is
+  drawn on screen and again inside each glass surface, so its render nodes are met several times
+  per frame. On the second meeting of a node that changed, `prepareTreeImpl` pushes unbounded
+  damage (`DIRTY_MAX`) onto its parent; damage is clipped only at nodes with `clipToBounds`
+  (`getClipDamageToBounds`), and a Compose `GraphicsLayer` with `clip = true` always sets an outline,
+  so it clips through `setClipToOutline` and never stops damage. Result: every layer above or
+  sampling the page was damaged in full. Giving the spinner its own `graphicsLayer`, with or
+  without `clip = true`, changed nothing (measured).
+- Fix: coui17 patch 0030, `Modifier.damageBoundary(overflow)` (coui-blur): a raw
+  `android.graphics.RenderNode` with `setClipToBounds(true)` around a Compose layer that takes the
+  redraws, so the unbounded damage stops at the element's bounds (+ `overflow`). Used by coui's
+  rotating / indeterminate indicators and by the app's Lottie running glyphs (`RunningGlyphs.kt`).
+  Surfaces whose sampled area contains the element still update (the composer's blur when a
+  running step sits right above it), so nothing draws differently. The whole window is still
+  redrawn each frame: any Compose layer invalidation calls `AndroidComposeView.invalidate()`.
+- Measured with Perfetto + `setprop debug.hwui.skia_atrace_enabled true` (poke apps with
+  `service call activity 1599295570`, reset afterwards); count `drawLayer [...]` slices (layer
+  updates) per `Drawing ...` slice (frame). Emulator (CouCou_A17, sandbox, Compose blur engine):
+  Home 10 → 1 layer updates per frame (the running card's own layer, partial), ~120 → ~39 FillRect
+  ops per frame; busy session page: only the composer's three blur layers update. Phone (PKJ110,
+  ColorOS 17, `platformMaterials` on, so the title bar / nav capsule are system-drawn), same build
+  with the boundary disabled vs enabled: Home 3 → 1 layer updates per frame, session page 5 → 4,
+  RenderThread `flush commands` 3.85 → 2.15 ms per frame on the session page. GPU duration from
+  gfxinfo is not comparable on the phone: the GPU governor lowers the clock until the frame fills
+  its 16.7 ms, and its frequency is not readable without root.
+- A self-redrawing element added later (another spinner, a looping glyph, a ticking counter inside
+  a recorded page) needs `damageBoundary` too, with `overflow` covering anything it paints past
+  its bounds; otherwise it brings back the full re-render.
