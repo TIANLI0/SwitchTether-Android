@@ -194,6 +194,10 @@ fun SessionDetailScreen(
     val answerLabel = stringResource(R.string.render_submit_answer)
     val continueLabel = stringResource(R.string.continue_command)
     val forkLabel = stringResource(R.string.continue_command_fork)
+    val delegateLabel = stringResource(R.string.delegate_label)
+    val returnLabel = stringResource(R.string.delegation_return_label)
+    val stopDelegationLabel = stringResource(R.string.delegation_stop_label)
+    var showDelegate by rememberSaveable { mutableStateOf(false) }
 
     val summary = state.detail.valueOrNull?.summary
     val agent = summary?.agent ?: "unknown"
@@ -266,6 +270,9 @@ fun SessionDetailScreen(
             onRunInBackground = if (claudeTools) vm::runInBackground else null,
             isBackgrounding = { it in backgrounding },
             onRewindFiles = if (claudeTools && REWIND_FILES_ENABLED) vm::previewRewind else null,
+            onOpenSession = { id -> onOpenSession(id, null) },
+            onReturnDelegation = { id -> vm.returnDelegation(returnLabel, id) },
+            onCancelDelegation = { id -> vm.cancelDelegation(stopDelegationLabel, id) },
         )
     }
 
@@ -344,6 +351,18 @@ fun SessionDetailScreen(
                 }
             }
         },
+    )
+
+    DelegateSheet(
+        show = showDelegate,
+        target = state.delegateTarget,
+        options = state.delegateOptions,
+        optionsLoading = state.delegateOptionsLoading,
+        optionsFailed = state.delegateOptionsFailed,
+        onRetryOptions = vm::loadDelegateOptions,
+        parentAgent = agent,
+        onChange = vm::updateDelegateTarget,
+        onDismiss = { showDelegate = false },
     )
 
     var showPermission by rememberSaveable { mutableStateOf(false) }
@@ -445,7 +464,7 @@ fun SessionDetailScreen(
         onLoadOlder = vm::loadOlder,
         onToggleSteps = vm::toggleSteps,
         onDraft = vm::setDraft,
-        onSend = vm::send,
+        onSend = { vm.sendOrDelegate(delegateLabel) },
         onRetryOutgoing = vm::retrySend,
         onDeleteOutgoing = vm::deleteOutgoing,
         onEditOutgoing = vm::editOutgoing,
@@ -511,6 +530,18 @@ fun SessionDetailScreen(
             )
         },
         onSlashCommand = onSlashCommand,
+        delegation = remember(vm) {
+            DelegationActions(
+                onPickAgent = vm::pickDelegateAgent,
+                onEdit = {
+                    dismissIme()
+                    vm.loadDelegateOptions()
+                    showDelegate = true
+                },
+                onClear = vm::clearDelegateTarget,
+            )
+        },
+        onOpenParentSession = summary?.delegatedFrom?.let { from -> { onOpenSession(from.sessionId, null) } },
         onOpenProjectUsage = { onOpenRoute(io.github.tianli0.switchtether.ui.nav.Route.ProjectUsage(it)) },
         // Also here, not only on the Claude Code tools page: a Codex session SwitchTether started
         // has no tools page, and its process is just as much ours to end.
@@ -642,6 +673,10 @@ fun SessionDetailContent(
     permissionMenu: @Composable () -> Unit = {},
     /** A command picked from the "/" panel (null = no panel). */
     onSlashCommand: ((SlashEntry) -> Unit)? = null,
+    /** "@agent" in the composer (null = not offered). */
+    delegation: DelegationActions? = null,
+    /** This session does a task delegated from another one: its capsule opens that session. */
+    onOpenParentSession: (() -> Unit)? = null,
     /** "End session" in the info sheet (null = not offered: only a live session SwitchTether started). */
     onEndSession: (() -> Unit)? = null,
     /** "Usage of project …" in the cost sheet (null = not offered). */
@@ -781,8 +816,9 @@ fun SessionDetailContent(
         var topOverlayPx by remember { mutableStateOf(0) }
         // The "/" panel opens over the conversation: it is not part of what the list makes room for.
         var slashPanelPx by remember { mutableStateOf(0) }
+        var mentionPanelPx by remember { androidx.compose.runtime.mutableIntStateOf(0) }
         val density = androidx.compose.ui.platform.LocalDensity.current
-        val composerHeight = with(density) { (composerHeightPx - slashPanelPx).coerceAtLeast(0).toDp() }
+        val composerHeight = with(density) { (composerHeightPx - slashPanelPx - mentionPanelPx).coerceAtLeast(0).toDp() }
         // Title bar + notices + capsules: where the first message starts at rest.
         val topOverlay = with(density) { topOverlayPx.toDp() }.coerceAtLeast(topInset)
         val dropModifier = if (onIntake != null) {
@@ -832,6 +868,7 @@ fun SessionDetailContent(
                             onOpenDshWeb = onOpenDshWeb,
                             onOpenTerminal = summary?.terminalId?.let { tid -> { onOpenTerminal(tid) } },
                             onOpenChanges = onOpenChanges,
+                            onOpenParent = onOpenParentSession,
                         )
                     }
                 }
@@ -859,6 +896,7 @@ fun SessionDetailContent(
                             state, busy, onDraft, onSend, onInterrupt, onContinue, onPickImage, onRemoveImage, onRemoveAttachment, onModelClick, onPermissionClick,
                             permissionMenu = permissionMenu,
                             onViewImage = { ctx.onViewImage?.invoke(it) }, onSlashCommand = onSlashCommand, onSlashPanelHeight = { slashPanelPx = it },
+                            delegation = delegation, onMentionPanelHeight = { mentionPanelPx = it },
                             onIntake = onIntake, onDropHover = { fieldDropHover = it }, draftFlow = draftFlow,
                         )
                     }
@@ -919,6 +957,8 @@ private fun StatusChipRow(
     /** Background shells of the session: (all, still running). */
     backgroundTasks: Pair<Int, Int> = 0 to 0,
     onOpenChanges: (() -> Unit)? = null,
+    /** The session does a delegated task: a capsule back to the session it came from. */
+    onOpenParent: (() -> Unit)? = null,
 ) {
     val dev = LocalDevColors.current
     val s = state.detail.valueOrNull?.summary ?: return
@@ -950,6 +990,9 @@ private fun StatusChipRow(
             InfoChip(statusText, dot = if (waitingFor != null) dev.warn else statusColor, working = working, modifier = Modifier.testTag("chip-status"))
             if (onOpenTerminal != null) {
                 InfoChip(terminalLabel, icon = AppIcons.Terminal, onClick = onOpenTerminal, accent = dev.ok)
+            }
+            if (onOpenParent != null) {
+                InfoChip(stringResource(R.string.delegation_from_chip), icon = AppIcons.SubAgent, onClick = onOpenParent, modifier = Modifier.testTag("chip-delegated-from"))
             }
             if (onOpenSubagents != null && subagentCount > 0) {
                 // The ones running now; once none runs, how many there were.
@@ -1156,6 +1199,8 @@ private fun Composer(
     onViewImage: (io.github.tianli0.switchtether.ui.sessions.render.ImagePreview) -> Unit = {},
     onSlashCommand: ((SlashEntry) -> Unit)? = null,
     onSlashPanelHeight: (Int) -> Unit = {},
+    delegation: DelegationActions? = null,
+    onMentionPanelHeight: (Int) -> Unit = {},
     onIntake: ((DropPayload, Boolean) -> Unit)? = null,
     onDropHover: (Boolean) -> Unit = {},
     draftFlow: kotlinx.coroutines.flow.StateFlow<String>? = null,
@@ -1283,13 +1328,25 @@ private fun Composer(
             }
             SlashSuggestionPanel(suggestions, onSlashCommand, Modifier.onSizeChanged { onSlashPanelHeight(it.height) })
         }
+        // "@…": the agents a task can be handed to; once picked, the chip says where the next send goes.
+        val target = state.delegateTarget
+        if (delegation != null) {
+            val mentions = remember(draft, state.delegationAgents, target, state.canDelegate) { state.mentionSuggestionsFor(draft) }
+            MentionSuggestionPanel(mentions, delegation.onPickAgent, Modifier.onSizeChanged { onMentionPanelHeight(it.height) })
+            if (target != null) DelegateTargetBar(target, delegation.onEdit, delegation.onClear)
+        }
+        val delegating = target != null && delegation != null
         // One floating card, as ColorOS 17 groups a floating toolbar: the field, and under it the
         // keys that act on it (attach, run settings, stop, send) in a single row.
         // Files are uploaded right away, so attaching needs the connection (sending can still queue).
         val supportsAttachments = (state.canSend || state.canQueue) && s?.terminalId == null
-        val sendEnabled = (state.canSend || state.canQueue) &&
-            (draft.isNotBlank() || state.attachedImages.isNotEmpty() || state.draftAttachments.isNotEmpty()) &&
-            state.draftAttachments.all { it.ready }
+        val sendEnabled = if (delegating) {
+            state.canDelegate && draft.isNotBlank() && state.attachedImages.isEmpty() && state.draftAttachments.all { it.ready }
+        } else {
+            (state.canSend || state.canQueue) &&
+                (draft.isNotBlank() || state.attachedImages.isNotEmpty() || state.draftAttachments.isNotEmpty()) &&
+                state.draftAttachments.all { it.ready }
+        }
         val receiver = remember(onIntake) {
             onIntake?.let { intake -> composerContentListener(onHover = onDropHover, onFiles = { intake(it, true) }) }
         }
@@ -1298,12 +1355,13 @@ private fun Composer(
             value = draft,
             onValueChange = onDraft,
             placeholder = when {
+                delegating -> stringResource(R.string.delegate_hint, Formatters.agentLabel(target!!.agent))
                 state.canSend || state.canQueue -> stringResource(R.string.composer_hint)
                 state.online && state.detailFromCache -> stringResource(R.string.state_loading)
                 state.online -> stringResource(R.string.composer_send_unavailable)
                 else -> stringResource(R.string.composer_draft_hint)
             },
-            sendLabel = stringResource(R.string.session_send),
+            sendLabel = stringResource(if (delegating) R.string.delegate_send else R.string.session_send),
             sendIcon = AppIcons.Send,
             onSend = onSend,
             // Sending never blocks the field: the bubble shows the message's own progress.
@@ -1324,7 +1382,7 @@ private fun Composer(
             stop = if (showInterrupt) remember(onInterrupt, stopLabel) { StopKey(stopLabel, onInterrupt, Modifier.testTag("interrupt")) } else null,
             // Model and effort as plain text beside send, one tap from the picker (as Codex's
             // composer does): no capsule, icon or chevron to crowd the row.
-            model = if (showModel && s != null) {
+            model = if (showModel && s != null && !delegating) {
                 {
                     val model = s.model?.takeIf { it.isNotBlank() && it != "default" }?.let(::shortModelName) ?: stringResource(R.string.model_default)
                     val effort = s.effort?.takeIf { it.isNotBlank() && it != "default" }?.let { effortLabel(it) }
@@ -1356,7 +1414,7 @@ private fun Composer(
             // The permission mode as one bare icon (one per mode, the menu shows the same ones);
             // a mode that skips every approval shows the warning sign in the warning colour.
             val mode = state.detail.valueOrNull?.permissionMode
-            if (s != null && (showPermission || (mode != null && mode != "default"))) {
+            if (s != null && !delegating && (showPermission || (mode != null && mode != "default"))) {
                 val dangerous = mode != null && isDangerousPermissionMode(mode, state.permissionModes)
                 ComposerToolKey(
                     label = stringResource(R.string.composer_permission_mode, permissionModeLabel(mode, s.agent)),

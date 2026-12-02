@@ -165,6 +165,24 @@ interface SessionRepository {
 
     /** Starts a SwitchTether-managed session (§7.5); the success body is its SessionSummary. */
     suspend fun createSession(request: NewSessionRequest, commandId: String = newCommandId()): CommandOutcome
+
+    /**
+     * Hands a task from session [parentId] to another agent (§7.16); the success body is a
+     * [io.github.tianli0.switchtether.remote.protocol.DelegationView]. [body]'s command id is replaced.
+     */
+    suspend fun delegate(parentId: String, body: io.github.tianli0.switchtether.remote.protocol.DelegateBody, commandId: String = newCommandId()): CommandOutcome =
+        throw UnsupportedOperationException("delegation")
+
+    /** The computer's `GET /v1/capabilities` features (empty when unknown). */
+    suspend fun features(): Set<String> = emptySet()
+
+    /** Sends a delegated task's latest answer to the session it came from. */
+    suspend fun returnDelegation(delegationId: String, commandId: String = newCommandId()): CommandOutcome =
+        throw UnsupportedOperationException("delegation")
+
+    /** Stops a delegated task (its session stays). */
+    suspend fun cancelDelegation(delegationId: String, commandId: String = newCommandId()): CommandOutcome =
+        throw UnsupportedOperationException("delegation")
     suspend fun fsRoots(): List<FsEntry>
     suspend fun fsList(path: String): FsListing
 }
@@ -462,6 +480,17 @@ class RemoteSessionRepository(
 
     override suspend fun interrupt(id: String, commandId: String) =
         conn.command(commandId) { api, c -> api.interrupt(id, c) }
+
+    override suspend fun delegate(parentId: String, body: io.github.tianli0.switchtether.remote.protocol.DelegateBody, commandId: String) =
+        conn.command(commandId) { api, c -> api.delegate(parentId, body.copy(commandId = c)) }
+
+    override suspend fun features(): Set<String> = conn.withApi { it.features() }
+
+    override suspend fun returnDelegation(delegationId: String, commandId: String) =
+        conn.command(commandId) { api, c -> api.returnDelegation(delegationId, c) }
+
+    override suspend fun cancelDelegation(delegationId: String, commandId: String) =
+        conn.command(commandId) { api, c -> api.cancelDelegation(delegationId, c) }
 
     override suspend fun stop(id: String, commandId: String) =
         conn.command(commandId) { api, c -> api.stop(id, c) }

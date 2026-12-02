@@ -278,6 +278,18 @@ class RemoteApi(
     suspend fun cancelAttachment(sessionId: String, attachmentId: String): JsonElement =
         executeJson(Request.Builder().url(url("v1/sessions", sessionId, "attachments", attachmentId)).delete().tagged().build())
 
+    /** `POST /v1/sessions/{id}/delegations` (§7.16): the success body is a [io.github.tianli0.switchtether.remote.protocol.DelegationView]. */
+    suspend fun delegate(parentId: String, body: io.github.tianli0.switchtether.remote.protocol.DelegateBody): CommandResponse =
+        command(body.commandId, url("v1/sessions", parentId, "delegations"), body)
+
+    /** `POST /v1/delegations/{id}/return`: the child's latest answer goes to the parent's agent. */
+    suspend fun returnDelegation(delegationId: String, commandId: String): CommandResponse =
+        command(commandId, url("v1/delegations", delegationId, "return"), CommandBody(commandId))
+
+    /** `POST /v1/delegations/{id}/cancel`: interrupts the child; the delegation ends as interrupted. */
+    suspend fun cancelDelegation(delegationId: String, commandId: String): CommandResponse =
+        command(commandId, url("v1/delegations", delegationId, "cancel"), CommandBody(commandId))
+
     suspend fun interrupt(sessionId: String, commandId: String): CommandResponse =
         command(commandId, url("v1/sessions", sessionId, "interrupt"), CommandBody(commandId))
 

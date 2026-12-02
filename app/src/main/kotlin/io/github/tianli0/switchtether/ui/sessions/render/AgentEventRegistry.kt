@@ -72,6 +72,12 @@ data class RenderContext(
      * tools, or offline): the card keeps the plain allow / deny.
      */
     val onApprovePlan: ((requestId: String, mode: String, label: String) -> Unit)? = null,
+    /** Opens another session (a delegated task's session, or the one a task came from); null = not offered. */
+    val onOpenSession: ((sessionId: String) -> Unit)? = null,
+    /** Returns a delegated task's answer to this session (§7.16); null = not offered. */
+    val onReturnDelegation: ((delegationId: String) -> Unit)? = null,
+    /** Stops a delegated task still running; null = not offered. */
+    val onCancelDelegation: ((delegationId: String) -> Unit)? = null,
 )
 
 typealias EventRenderer = @Composable (item: RenderItem, ctx: RenderContext) -> Unit
@@ -98,6 +104,7 @@ object AgentEventRegistry {
         EventKinds.SYSTEM to { i, _ -> SystemRow(i) },
         EventKinds.USAGE to { i, c -> UsageRow(i, c) },
         EventKinds.UI to { i, c -> UiComponent(i, c) },
+        EventKinds.DELEGATION to { i, c -> DelegationCard(i, c) },
     )
 
     fun rendererFor(kind: String): EventRenderer = renderers[kind] ?: { i, _ -> GenericEventCard(i) }

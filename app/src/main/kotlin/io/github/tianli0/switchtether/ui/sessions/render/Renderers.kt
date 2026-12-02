@@ -182,6 +182,11 @@ private fun OutputBlock(eventId: String, text: String, truncated: Boolean, isErr
 @Composable
 fun UserMessage(item: RenderItem, ctx: RenderContext) {
     val d = item.event.data
+    // An answer returned from a delegated session (§7.16) is drawn as that, not as a long bubble.
+    val returned = remember(item.event) { io.github.tianli0.switchtether.remote.protocol.DelegationResult.of(d) }
+    if (returned != null) return DelegationResultBubble(returned, item, ctx)
+    // The first message of a delegated session says where the task came from.
+    val origin = remember(item.event) { io.github.tianli0.switchtether.remote.protocol.DelegationOrigin.of(d) }
     val imageItems = remember(item.event) { d["imageItems"].arr().orEmpty().mapNotNull { it.obj() } }
     val cleaned = remember(item.event) { InjectedText.clean(d.str("text").orEmpty()) }
     val text = cleaned.text
@@ -201,6 +206,7 @@ fun UserMessage(item: RenderItem, ctx: RenderContext) {
     val files = remember(attached) { attached.filter { a -> photoItems.none { it["path"] == a["path"] } }.mapNotNull { a -> a.str("name")?.let { it to a.str("path") } } }
     if (text.isBlank() && imageItems.isEmpty() && photoItems.isEmpty() && files.isEmpty()) return
     Column(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalAlignment = Alignment.End) {
+        if (origin != null) DelegationOriginLine(origin, ctx)
         if (context.isNotEmpty()) {
             SubtleMeta(
                 context.distinctBy { it.path to it.lines }.joinToString("  ·  ") { c ->

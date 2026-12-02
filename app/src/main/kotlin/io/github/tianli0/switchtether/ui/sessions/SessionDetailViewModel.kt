@@ -136,7 +136,26 @@ data class SessionDetailState(
     val detailFromCache: Boolean = false,
     /** Offline and nothing of this conversation is on the phone: shown instead of a spinner. */
     val notInSnapshot: Boolean = false,
+    /** Agents a task can be handed to from here ("@" in the composer); empty = the computer cannot (§7.16). */
+    val delegationAgents: List<String> = emptyList(),
+    /** The composer's "@agent" chip: the next send hands the draft to that agent. */
+    val delegateTarget: DelegateTarget? = null,
+    /** Models / effort levels / permission modes of [delegateTarget]'s agent (its sheet). */
+    val delegateOptions: io.github.tianli0.switchtether.remote.protocol.ModelOptions? = null,
+    val delegateOptionsLoading: Boolean = false,
+    val delegateOptionsFailed: Boolean = false,
 ) {
+    /** A task can be handed to another agent from this session: it has a folder and the computer is reachable. */
+    val canDelegate: Boolean get() = online && !detailFromCache && delegationAgents.isNotEmpty() &&
+        detail.valueOrNull?.summary?.let { !it.cwd.isNullOrBlank() && !it.id.startsWith("starting:") } == true
+
+    /** The agents the "@…" being typed can mean (empty when there is nothing to offer). */
+    fun mentionSuggestionsFor(draft: String): List<String> {
+        if (!canDelegate || delegateTarget != null) return emptyList()
+        val q = mentionQuery(draft) ?: return emptyList()
+        return mentionMatches(q, delegationAgents)
+    }
+
     val online: Boolean get() = connection is ConnectionState.Online
     fun cap(c: Capability): CapStatus = detail.valueOrNull?.capabilities?.status(c) ?: CapStatus.UNKNOWN
     val canSend: Boolean get() = online && cap(Capability.SEND_MESSAGE).usable
@@ -1343,6 +1362,153 @@ class SessionDetailViewModel(
         commands.run(label) { id -> repo.answer(sessionId, requestId, answers, id, action) }
     }
 
+    // ==== Delegation ("@agent" in the composer, docs/PROTOCOL.md §7.16): BEGIN ===========================
+
+    init {
+        // What the computer offers, read again after every reconnect (it may have been updated).
+        viewModelScope.launch {
+            conn.state.map { it is ConnectionState.Online }.distinctUntilChanged().collect { online -> if (online) loadDelegationAgents() }
+        }
+    }
+
+    private suspend fun loadDelegationAgents() {
+        val features = try {
+            repo.features()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return
+        }
+        val agents = if (DELEGATION_FEATURE in features) launcherAgents(features) else emptyList()
+        _state.update { if (it.delegationAgents == agents) it else it.copy(delegationAgents = agents) }
+    }
+
+    /** "@agent" picked from the panel: the typed "@…" becomes the chip, with the agent's last settings. */
+    fun pickDelegateAgent(agent: String) {
+        setDraft(withoutMention(_draft.value))
+        val target = lastDelegateTargets[agent] ?: DelegateTarget(agent)
+        _state.update { it.copy(delegateTarget = target, delegateOptions = null, delegateOptionsFailed = false) }
+        loadDelegateOptions()
+    }
+
+    fun updateDelegateTarget(target: DelegateTarget) {
+        _state.update { if (it.delegateTarget?.agent == target.agent) it.copy(delegateTarget = target) else it }
+    }
+
+    fun clearDelegateTarget() {
+        _state.update { it.copy(delegateTarget = null) }
+    }
+
+    /** Models, effort levels and permission modes of the chip's agent, for its sheet. */
+    fun loadDelegateOptions() {
+        val agent = _state.value.delegateTarget?.agent ?: return
+        if (!_state.value.online || _state.value.delegateOptionsLoading) return
+        _state.update { it.copy(delegateOptionsLoading = true, delegateOptionsFailed = false) }
+        viewModelScope.launch {
+            val o = try {
+                repo.modelOptions(agent, null)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+            _state.update { st ->
+                if (st.delegateTarget?.agent != agent) st.copy(delegateOptionsLoading = false)
+                else st.copy(delegateOptions = o ?: st.delegateOptions, delegateOptionsLoading = false, delegateOptionsFailed = o == null && st.delegateOptions == null)
+            }
+        }
+    }
+
+    /**
+     * The composer's send: with a delegate chip (or a typed "@codex …") the draft becomes a task for
+     * that agent; otherwise it is an ordinary message ([send]).
+     */
+    fun sendOrDelegate(delegateLabel: String) {
+        val st = _state.value
+        if (st.delegateTarget != null) return delegate(delegateLabel)
+        if (st.canDelegate && st.attachedImages.isEmpty()) {
+            val typed = parseMention(_draft.value, st.delegationAgents)
+            if (typed != null) {
+                val (agent, task) = typed
+                _state.update { it.copy(delegateTarget = lastDelegateTargets[agent] ?: DelegateTarget(agent)) }
+                setDraft(task)
+                return delegate(delegateLabel)
+            }
+        }
+        send()
+    }
+
+    /** Hands the draft (and its attached files) to the chip's agent (§7.16). */
+    fun delegate(label: String) {
+        val st = _state.value
+        val target = st.delegateTarget ?: return
+        val task = _draft.value.trim()
+        val files = st.draftAttachments
+        if (task.isEmpty() || !st.canDelegate || files.any { !it.ready }) return
+        viewModelScope.launch {
+            if (isDangerousPermissionMode(target.permissionMode, st.delegateOptions?.permissionModes.orEmpty()) &&
+                stepUp?.invoke(io.github.tianli0.switchtether.remote.protocol.StepUpScopes.TERMINAL) == false
+            ) return@launch
+            commands.run(label, onSuccess = { out ->
+                lastDelegateTargets[target.agent] = target
+                _state.update { cur ->
+                    cur.copy(
+                        delegateTarget = null,
+                        draftAttachments = cur.draftAttachments.filterNot { a -> files.any { f -> f.localId == a.localId } },
+                        sendTick = cur.sendTick + 1,
+                    )
+                }
+                if (_draft.value.trim() == task) {
+                    setDraft("")
+                    viewModelScope.launch { drafts.setDraft(sessionId, "") }
+                }
+                // The row shows at once; the desktop's own event (same id) replaces it.
+                (out.response.body as? JsonObject)?.let { showDelegation(it) }
+            }) { id -> repo.delegate(sessionId, target.body(task, files.mapNotNull { it.attachmentId }), id) }
+        }
+    }
+
+    private fun showDelegation(view: JsonObject) {
+        val v = io.github.tianli0.switchtether.remote.protocol.DelegationView.of(view) ?: return
+        _state.update { st ->
+            val id = "dlg:${v.delegationId}"
+            if (st.log[id] != null) return@update st
+            val event = AgentEvent(
+                id = id,
+                seq = (st.log.maxSeq ?: 0) + 1,
+                sessionId = sessionId,
+                ts = java.time.Instant.ofEpochMilli(v.createdAtMs.takeIf { it > 0 } ?: System.currentTimeMillis()).toString(),
+                kind = io.github.tianli0.switchtether.remote.protocol.EventKinds.DELEGATION,
+                data = view,
+            )
+            st.derive(log = st.log.upsert(event))
+        }
+    }
+
+    /** Sends a finished delegated task's answer to this session's agent. */
+    fun returnDelegation(label: String, delegationId: String) {
+        commands.run(label, onSuccess = { out ->
+            ((out.response.body as? JsonObject)?.get("delegation") as? JsonObject)?.let { updateDelegationRow(it) }
+        }) { id -> repo.returnDelegation(delegationId, id) }
+    }
+
+    /** Stops a delegated task that is still running. */
+    fun cancelDelegation(label: String, delegationId: String) {
+        commands.run(label, onSuccess = { out -> (out.response.body as? JsonObject)?.let { updateDelegationRow(it) } }) { id ->
+            repo.cancelDelegation(delegationId, id)
+        }
+    }
+
+    private fun updateDelegationRow(view: JsonObject) {
+        val v = io.github.tianli0.switchtether.remote.protocol.DelegationView.of(view) ?: return
+        _state.update { st ->
+            val old = st.log["dlg:${v.delegationId}"] ?: return@update st
+            if (old.data == view) st else st.derive(log = st.log.upsert(old.copy(data = view)))
+        }
+    }
+
+    // ==== Delegation: END ===========================================================================
+
     // ==== Slash commands ("/" panel over the composer): BEGIN ==========================================
     // The rules (built-in list, merge, filter, what a tap does) are pure functions in SlashCommands.kt,
     // and so are the derived `slashCommands` / `slashSuggestions` of the state. This block loads
@@ -1393,6 +1559,9 @@ class SessionDetailViewModel(
     // ==== Slash commands: END =========================================================================
 
     companion object {
+        /** The settings each agent was last delegated to with (this app process), keyed by agent. */
+        private val lastDelegateTargets = java.util.concurrent.ConcurrentHashMap<String, DelegateTarget>()
+
         /** [OutgoingMessage.error] marker: the session ended while the message waited. */
         const val SESSION_ENDED = "session_ended"
 

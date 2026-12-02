@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 委派：在输入框里 "@agent" 把任务交给另一个 agent（docs/ANDROID_UI.md §45）。 -->
+<resources>
+    <string name="delegate_send">委派</string>
+    <string name="delegate_label">委派任务</string>
+    <string name="delegate_hint">让 %1$s 做什么？</string>
+    <string name="delegate_to">委派给 %1$s</string>
+    <string name="delegate_clear">取消委派</string>
+    <string name="delegate_settings">委派设置</string>
+    <string name="delegate_sheet_title">委派给 %1$s</string>
+    <string name="delegate_mention_summary">在这个文件夹里把任务交给 %1$s</string>
+    <string name="delegate_context">附带的上下文</string>
+    <string name="delegate_recent_none">不附带对话</string>
+    <plurals name="delegate_recent_turns">
+        <item quantity="other">本会话最近 %1$d 轮对话</item>
+    </plurals>
+    <string name="delegate_turn_diff">本轮改动</string>
+    <string name="delegate_turn_diff_summary">上一轮改动的文件（diff）</string>
+    <string name="delegate_uncommitted">未提交改动</string>
+    <string name="delegate_uncommitted_summary">文件夹的 git diff（含已暂存）</string>
+    <string name="delegate_auto_return">完成后自动回传</string>
+    <string name="delegate_auto_return_summary">任务完成后立即把结果发给 %1$s</string>
+    <string name="delegate_note">%1$s 会在这个文件夹里新开一个会话来做，带上这里选的内容。它像普通会话一样会请求审批；回传之前，当前会话不会收到任何内容。</string>
+
+    <string name="delegation_card_title">已委派给 %1$s</string>
+    <string name="delegation_status_starting">正在启动</string>
+    <string name="delegation_status_running">进行中</string>
+    <string name="delegation_status_waiting">等你处理</string>
+    <string name="delegation_status_completed">已完成</string>
+    <string name="delegation_status_failed">失败</string>
+    <string name="delegation_status_interrupted">已停止</string>
+    <string name="delegation_context_files">附带 %1$s</string>
+    <string name="delegation_result">结果</string>
+    <string name="delegation_truncated">这里只显示了一部分，完整结果在它的会话里。</string>
+    <string name="delegation_open">打开</string>
+    <string name="delegation_return">回传给 %1$s</string>
+    <string name="delegation_return_again">再次回传</string>
+    <string name="delegation_returned_at">%1$s 已回传</string>
+    <string name="delegation_return_failed">回传失败：%1$s</string>
+    <string name="delegation_auto">完成后会自动回传</string>
+    <string name="delegation_stop">停止</string>
+    <string name="delegation_return_label">回传结果</string>
+    <string name="delegation_stop_label">停止委派任务</string>
+    <string name="delegation_returned_title">%1$s 的结果</string>
+    <string name="delegation_from_parent">来自另一会话的委派</string>
+    <string name="delegation_from_chip">委派任务</string>
+</resources>

@@ -233,6 +233,8 @@ data class SessionSummary(
      * (§10.1). Null when the desktop does not know (older desktops, observed sessions not loaded).
      */
     val activeTasks: Int? = null,
+    /** The session was started to do a task delegated from another session (§7.16). */
+    val delegatedFrom: DelegatedFrom? = null,
 ) {
     val isLive: Boolean get() = liveness == "live"
 
@@ -379,9 +381,12 @@ object EventKinds {
     const val USAGE = "usage"
     const val UI = "ui"
 
+    /** A task this session handed to another agent (§7.16); data = [DelegationView]. */
+    const val DELEGATION = "delegation"
+
     val ALL: Set<String> = setOf(
         USER_MESSAGE, ASSISTANT_MESSAGE, REASONING, TOOL_CALL, TOOL_RESULT, FILE_CHANGE, PLAN,
-        APPROVAL_REQUEST, APPROVAL_RESOLVED, QUESTION, SUBAGENT, STATUS, ERROR, SYSTEM, USAGE, UI,
+        APPROVAL_REQUEST, APPROVAL_RESOLVED, QUESTION, SUBAGENT, STATUS, ERROR, SYSTEM, USAGE, UI, DELEGATION,
     )
 }
 

@@ -2362,3 +2362,44 @@ per turn with the turn's share of the running total),
 `ComposeScreensTest` / `AttachedCodexScreenshotTest` (attached label in the info sheet), screenshots
 `ui-confirm-light`, `ui-confirm-destructive-dark`, `ui-new-session-*`, `cost-info-row`. Robolectric only;
 not yet seen on a device.
+
+## 45. Delegation: "@agent" in the composer (2026-12-03)
+
+Desktop side: docs/PROTOCOL.md §7.16 (feature `delegation`). A task typed in a session can be handed to another
+agent the computer runs; the answer comes back to this session only when the user returns it (or by itself
+with "完成后自动回传").
+
+- **Composer.** "@" at the start of the draft opens a panel above the card, like the "/" panel: the agents the
+  computer can start (`launcherAgents`, only with the `delegation` feature, only for a session with a folder),
+  each with its mark and "在这个文件夹里把任务交给 X". Picking one removes the typed "@…" and puts the
+  **delegate chip** above the card ("委派给 Codex · gpt-5.5 · 思考 高", chevron, ✕). While the chip is there the
+  placeholder says "让 Codex 做什么？", the send key is "委派", and the session's own model and permission keys
+  are hidden (they are not what the task runs with). "@codex fix it" typed in full (hardware keyboard, paste)
+  is delegated directly with that agent's last settings; "hello @codex" is an ordinary message. Rules:
+  `ui/sessions/Delegation.kt` (`mentionQuery`, `mentionMatches`, `parseMention`, `withoutMention`,
+  `DelegateTarget.body`).
+- **Delegate sheet** (tap the chip): model and effort (`ModelEffortChooser`, the agent's own lists from
+  `GET /v1/agents/{agent}/models`; none for DeepSeek Harness), permission mode (`PermissionModeOptions`;
+  a dangerous mode asks, and sending asks for the fingerprint like starting a session), context (none / last
+  1, 3, 5, 10 turns; 本轮改动; 未提交改动) and 完成后自动回传. Defaults: agent default model, last 3 turns,
+  this turn's changes, manual return. The last settings per agent are remembered for the app process.
+- **Sending** (`SessionDetailViewModel.sendOrDelegate` / `delegate`): one tracked command
+  `POST /v1/sessions/{id}/delegations` with the draft as task and the draft's uploaded files; on success the
+  chip, draft and files are cleared and the returned `DelegationView` is shown as a row at once (the desktop's
+  `delegation` event with the same id replaces it).
+- **Row** (`render/DelegationRenderers.kt`, `DelegationCard`): agent mark (spinning ring while it works),
+  "已委派给 Codex", model · effort · time, state with a dot (正在启动 / 进行中 / 等你处理 / 已完成 / 失败 / 已停止),
+  the task (3 lines, tap for all), the context files, the error, and once done the answer (8 lines, "显示全部").
+  Actions: 打开 (the child session's page), 停止 while it runs, "回传给 <this agent>" (filled) once there is an
+  answer, then "再次回传" with "HH:mm 已回传".
+- **Returned answer.** A `user_message` with `delegationResult` is drawn as "Codex 的结果" (mark, task, answer)
+  inside the user's bubble instead of the raw text the agent received.
+- **The delegated session.** Its first message shows "来自另一会话的委派 ›" above the bubble (opens the parent)
+  and the context files as attachments; the status capsule row has a "委派任务" capsule to the parent
+  (`SessionSummary.delegatedFrom`).
+
+Evidence: `DelegationTest` (rules, request body, pick → chip → send delegates and sends nothing to the
+session's agent, typed "@codex …", no offer without the feature or a folder), `DelegationModelsTest` (shared
+fixture), `DelegationScreenshotTest` (`delegation-light`, `delegation-dark`, `delegation-composer`; actions reach
+the callbacks). Robolectric only; not yet seen on a device. The delegate sheet itself is not captured (a
+`PanelSheet` dialog).

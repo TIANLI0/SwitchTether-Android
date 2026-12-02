@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Delegation: "@agent" in the composer hands a task to another agent (docs/ANDROID_UI.md §45). -->
+<resources>
+    <string name="delegate_send">Delegate</string>
+    <string name="delegate_label">Delegate task</string>
+    <string name="delegate_hint">What should %1$s do?</string>
+    <string name="delegate_to">To %1$s</string>
+    <string name="delegate_clear">Cancel delegation</string>
+    <string name="delegate_settings">Delegation settings</string>
+    <string name="delegate_sheet_title">Delegate to %1$s</string>
+    <string name="delegate_mention_summary">Hand a task to %1$s in this folder</string>
+    <string name="delegate_context">Context to hand over</string>
+    <string name="delegate_recent_none">No conversation</string>
+    <plurals name="delegate_recent_turns">
+        <item quantity="one">Last turn of this conversation</item>
+        <item quantity="other">Last %1$d turns of this conversation</item>
+    </plurals>
+    <string name="delegate_turn_diff">This turn\'s changes</string>
+    <string name="delegate_turn_diff_summary">What the last turn changed, as a diff</string>
+    <string name="delegate_uncommitted">Uncommitted changes</string>
+    <string name="delegate_uncommitted_summary">The folder\'s git diff, staged and unstaged</string>
+    <string name="delegate_auto_return">Return the answer automatically</string>
+    <string name="delegate_auto_return_summary">Sends the answer to %1$s as soon as the task is done</string>
+    <string name="delegate_note">%1$s runs the task as a new session in this folder, with what you choose here. It asks for approvals like any session; this conversation gets nothing until you return the answer.</string>
+
+    <string name="delegation_card_title">Delegated to %1$s</string>
+    <string name="delegation_status_starting">Starting</string>
+    <string name="delegation_status_running">Working</string>
+    <string name="delegation_status_waiting">Needs you</string>
+    <string name="delegation_status_completed">Done</string>
+    <string name="delegation_status_failed">Failed</string>
+    <string name="delegation_status_interrupted">Stopped</string>
+    <string name="delegation_context_files">With %1$s</string>
+    <string name="delegation_result">Answer</string>
+    <string name="delegation_truncated">Shortened here; the whole answer is in its session.</string>
+    <string name="delegation_open">Open</string>
+    <string name="delegation_return">Return to %1$s</string>
+    <string name="delegation_return_again">Return again</string>
+    <string name="delegation_returned_at">Returned at %1$s</string>
+    <string name="delegation_return_failed">Could not return: %1$s</string>
+    <string name="delegation_auto">Returns by itself when done</string>
+    <string name="delegation_stop">Stop</string>
+    <string name="delegation_return_label">Return answer</string>
+    <string name="delegation_stop_label">Stop delegated task</string>
+    <string name="delegation_returned_title">Answer from %1$s</string>
+    <string name="delegation_from_parent">Delegated from another session</string>
+    <string name="delegation_from_chip">Delegated task</string>
+</resources>
