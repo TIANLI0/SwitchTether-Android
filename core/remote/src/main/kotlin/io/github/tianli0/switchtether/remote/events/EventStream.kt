@@ -18,6 +18,10 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.longOrNull
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
@@ -58,6 +62,57 @@ sealed interface StreamFrame {
          */
         private fun seq(o: kotlinx.serialization.json.JsonObject, key: String): Long? =
             (o[key] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { !it.isString }?.content?.toLongOrNull()?.takeIf { it >= 0 }
+    }
+}
+
+/**
+ * Rebuilds streaming text that a socket opened with `textDelta=1` sends as appended parts
+ * (docs/PROTOCOL.md §6): `data.textAppend` + `data.textFrom` instead of the whole `data.text`.
+ * One per socket: it mirrors what the server sent on that socket, and a new socket starts empty
+ * (its first frame of every event is full again).
+ */
+class TextDeltaDecoder {
+    private val last = HashMap<String, String>()
+
+    /** [frame] with its streaming text rebuilt, or null when a delta cannot be applied (drop it: the final frame is full). */
+    fun decode(frame: StreamFrame): StreamFrame? {
+        if (frame !is StreamFrame.Event || frame.topic != "session.event") return frame
+        val ev = frame.data as? JsonObject ?: return frame
+        val id = (ev["id"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return frame
+        val inner = ev["data"] as? JsonObject
+        val streaming = (ev["streaming"] as? JsonPrimitive)?.booleanOrNull == true
+        val append = (inner?.get("textAppend") as? JsonPrimitive)?.takeIf { it.isString }?.content
+        var out: StreamFrame = frame
+        val text: String?
+        if (inner != null && append != null) {
+            val from = (inner["textFrom"] as? JsonPrimitive)?.takeIf { !it.isString }?.longOrNull
+            val base = last[id]
+            if (base == null || from == null || base.length.toLong() != from) {
+                last.remove(id)
+                return null
+            }
+            text = base + append
+            val rebuilt = LinkedHashMap(inner).apply {
+                remove("textAppend")
+                remove("textFrom")
+                put("text", JsonPrimitive(text))
+            }
+            out = frame.copy(data = JsonObject(LinkedHashMap(ev).apply { put("data", JsonObject(rebuilt)) }))
+        } else {
+            text = (inner?.get("text") as? JsonPrimitive)?.takeIf { it.isString }?.content
+        }
+        if (streaming && text != null) {
+            if (last.size >= MAX_EVENTS && id !in last) last.clear()
+            last[id] = text
+        } else {
+            last.remove(id)
+        }
+        return out
+    }
+
+    private companion object {
+        /** Same bound as the server's: a few events stream at once in practice. */
+        const val MAX_EVENTS = 64
     }
 }
 
@@ -158,6 +213,9 @@ class EventStreamClient(
         val intervalMs = java.util.concurrent.atomic.AtomicLong(pingIntervalMs)
         // The interval changed: the pinger's current wait starts over.
         val retime = Channel<Unit>(Channel.CONFLATED)
+        // Streaming text arrives as appended parts (requested in openEvents); OkHttp delivers one
+        // socket's messages in order on one thread.
+        val deltas = TextDeltaDecoder()
         // Stop at the first undeliverable frame. Drain what is already queued, then reconnect
         // from the consumer's last cursor so the server can replay the rest or request a resync.
         fun offer(signal: StreamSignal) {
@@ -170,7 +228,7 @@ class EventStreamClient(
 
             override fun onMessage(webSocket: WebSocket, text: String) {
                 lastRx.set(nowMs())
-                val frame = StreamFrame.parse(text)
+                val frame = deltas.decode(StreamFrame.parse(text)) ?: return
                 if (frame is StreamFrame.KeepAlive) {
                     val applied = (frame.intervalSec.coerceAtMost(MAX_KEEPALIVE_SEC) * 1000).coerceAtLeast(pingIntervalMs)
                     if (intervalMs.getAndSet(applied) != applied) retime.trySend(Unit)

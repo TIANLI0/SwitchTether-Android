@@ -715,6 +715,9 @@ class RemoteApi(
         val u = url("v1/events").newBuilder().apply {
             addQueryParameter("since", since.toString())
             epoch?.takeIf { it.isNotEmpty() }?.let { addQueryParameter("epoch", it) }
+            // Streaming text as appended parts (§6): long replies stay cheap over a slow relay.
+            // EventStreamClient rebuilds the text; older desktops ignore the parameter.
+            addQueryParameter("textDelta", "1")
         }.build()
         return readClient.newWebSocket(Request.Builder().url(u).header("X-Request-Id", UUID.randomUUID().toString()).build(), listener)
     }
