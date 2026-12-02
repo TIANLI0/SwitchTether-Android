@@ -459,7 +459,7 @@ private fun SmallAction(text: String, tag: String, onClick: () -> Unit) {
     ) { Text(text, style = COUITheme.textStyles.footnote1, color = COUITheme.colorScheme.primary) }
 }
 
-/** "正在回复…": the agent's mark, a breathing dot and the label with a light sweeping over it until its first output arrives. */
+/** "正在回复…": the agent's mark and the label with a pale band wiping through it until its first output arrives. */
 @Composable
 fun TypingRow(ctx: RenderContext) {
     val label = stringResource(R.string.session_typing)
@@ -472,8 +472,6 @@ fun TypingRow(ctx: RenderContext) {
         Spacer(Modifier.size(8.dp))
         Box(Modifier.clip(CircleShape).background(COUITheme.colorScheme.surfaceContainer).padding(horizontal = 12.dp, vertical = 6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                io.github.tianli0.coui17.patterns.PulseDot(COUITheme.colorScheme.primary, active = true, size = 7.dp)
-                Spacer(Modifier.size(8.dp))
                 Text(label, style = COUITheme.textStyles.footnote1, color = COUITheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.shimmer(true))
             }
         }

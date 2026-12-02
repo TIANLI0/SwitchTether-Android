@@ -88,17 +88,15 @@ fun stepStatusColor(status: StepStatus): Color {
 }
 
 /**
- * Compact trailing status: a breathing dot while running (the same "at work" mark as the session's
- * status capsule), a check when done, a labelled pill for failed / denied / interrupted (never
+ * Compact trailing status: nothing while running (the step's title shimmers instead: the app's only
+ * work-in-progress motion), a check when done, a labelled pill for failed / denied / interrupted (never
  * colour-only: [label] is always the accessible text).
  */
 @Composable
 fun StepStatusIndicator(status: StepStatus, label: String, modifier: Modifier = Modifier) {
     val color = stepStatusColor(status)
     when (status) {
-        StepStatus.Running, StepStatus.Pending -> Box(modifier.size(20.dp).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
-            io.github.tianli0.coui17.patterns.PulseDot(color, active = true, size = 8.dp)
-        }
+        StepStatus.Running, StepStatus.Pending -> Box(modifier.semantics { contentDescription = label })
         StepStatus.Completed -> Icon(AppIcons.Done, contentDescription = label, tint = color, modifier = modifier.size(18.dp))
         else -> StatusPill(label, color, modifier)
     }

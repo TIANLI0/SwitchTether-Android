@@ -84,6 +84,8 @@ data class SessionDetailState(
     val detail: Loadable<SessionDetail> = Loadable.Loading,
     val events: Loadable<Unit> = Loadable.Loading,
     val log: AgentEventLog = AgentEventLog.EMPTY,
+    /** Usage of the loaded turns (cost sheet, one usage line per turn); null = none reported. */
+    val usage: SessionUsageBreakdown? = null,
     val items: List<RenderItem> = emptyList(),
     /** [items] folded into chat rows and "N steps" blocks (see [buildTimeline]). */
     val timeline: List<TimelineRow> = emptyList(),
@@ -221,6 +223,9 @@ data class SessionDetailState(
     /** The desktop refuses to fork a session whose original is mid-turn. */
     val originalBusy: Boolean get() = detail.valueOrNull?.summary?.let { it.isLive && it.status == "busy" } == true
 
+    /** The turn whose usage line is the `usage` event with this id (one line per turn, §44). */
+    val turnUsage: Map<String, TurnUsage> get() = usage?.turns?.associateBy { it.lastEventId }.orEmpty()
+
     /** Rebuild derived rows after the log / collapse / expansion state changed. */
     fun derive(
         log: AgentEventLog = this.log,
@@ -229,12 +234,14 @@ data class SessionDetailState(
         outgoing: List<OutgoingMessage> = this.outgoing,
     ): SessionDetailState {
         // Sub-agents are not drawn in the conversation: they open on their own page.
+        val usage = if (log === this.log && this.usage != null) this.usage else sessionUsageBreakdown(log.events, detail.valueOrNull?.summary?.agent)
+        val usageLines = usage?.turns?.mapTo(HashSet()) { it.lastEventId }
         val items = withoutRepeatedNotices(
             withoutSubagentRows(
                 log.renderItems(collapsed).filter { it.event.id != ROLLING_STATUS_ID && !isLowValueSystem(it.event) },
                 log.events,
             ),
-        )
+        ).filter { usageLines == null || it.event.kind != io.github.tianli0.switchtether.remote.protocol.EventKinds.USAGE || it.event.id in usageLines }
         val pendingOut = reconcileOutgoing(outgoing, log)
         val busy = detail.valueOrNull?.summary?.let { it.isLive && it.status == "busy" } == true
         // One of our bubbles was just echoed: keep "正在回复…" even if the summary still says idle.
@@ -245,6 +252,7 @@ data class SessionDetailState(
             awaitingReply = awaiting,
             typing = showTypingRow(items, pendingOut, busy || awaiting),
             log = log,
+            usage = usage,
             collapsed = collapsed,
             expandedSteps = expandedSteps,
             items = items,

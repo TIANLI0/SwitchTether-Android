@@ -245,6 +245,7 @@ fun SessionDetailScreen(
             onToggleCollapse = vm::toggleCollapse,
             isCollapsed = { it in vm.state.value.collapsed },
             thoughtMs = vm.thinkingClock::durationMs,
+            turnUsageOf = { vm.state.value.turnUsage[it] },
             isThinking = vm.thinkingClock::isThinking,
             onLink = { link ->
                 // A link to a file on the desktop opens in the local viewer (pdf / image / video / audio / other app).
@@ -659,7 +660,9 @@ fun SessionDetailContent(
     var fieldDropHover by remember { mutableStateOf(false) }
     // Cost and tokens of the loaded turns (§26); the capsule only shows when a turn reported usage.
     var showCost by rememberSaveable { mutableStateOf(false) }
-    val usageBreakdown = remember(state.log, summary?.agent) { sessionUsageBreakdown(state.log.events, summary?.agent) }
+    // A turn's usage line opens the cost sheet.
+    val usageCtx = remember(ctx) { ctx.copy(onOpenUsage = { showCost = true }) }
+    val usageBreakdown = state.usage
     // Scans of the whole log, redone only when the log changes (not on every recomposition).
     val sessionLive = summary?.isLive == true
     val reportedActive = if (sessionLive) (summary?.activeTasks ?: 0) else 0
@@ -803,7 +806,7 @@ fun SessionDetailContent(
                         LoadingState(stringResource(R.string.state_loading), Modifier.padding(top = topOverlay))
                     }
                     is Loadable.Failed -> ErrorState(ev.error.title(), Modifier.padding(top = topOverlay), ev.error.detail, stringResource(R.string.action_retry), onReload)
-                    is Loadable.Ready -> EventList(state, ctx, listState, follow, onLoadOlder, onToggleSteps, onRetryOutgoing, onDeleteOutgoing, onEditOutgoing, onWithdrawOutgoing, bottomInset = composerHeight, topInset = topOverlay)
+                    is Loadable.Ready -> EventList(state, usageCtx, listState, follow, onLoadOlder, onToggleSteps, onRetryOutgoing, onDeleteOutgoing, onEditOutgoing, onWithdrawOutgoing, bottomInset = composerHeight, topInset = topOverlay)
                 }
             }
             CompositionLocalProvider(LocalGlassBackdrop provides chatBackdrop) {
@@ -942,9 +945,9 @@ private fun StatusChipRow(
                 s.isLive -> sessionStatusLabel(s, activeFallback)
                 else -> stringResource(R.string.badge_ended)
             }
-            // The dot breathes while the agent (or work it left running) is busy.
+            // While the agent (or work it left running) is busy, the capsule's words shimmer.
             val working = s.isLive && waitingFor == null && shownStatus in WORKING_STATUSES
-            InfoChip(statusText, dot = if (waitingFor != null) dev.warn else statusColor, pulse = working, modifier = Modifier.testTag("chip-status"))
+            InfoChip(statusText, dot = if (waitingFor != null) dev.warn else statusColor, working = working, modifier = Modifier.testTag("chip-status"))
             if (onOpenTerminal != null) {
                 InfoChip(terminalLabel, icon = AppIcons.Terminal, onClick = onOpenTerminal, accent = dev.ok)
             }
@@ -1010,7 +1013,7 @@ private fun StatusChipRow(
     }
 }
 
-/** Session states in which the agent is at work: the status capsule's dot breathes. */
+/** Session states in which the agent is at work: the status capsule's words shimmer. */
 private val WORKING_STATUSES = setOf("busy", "running")
 
 /**

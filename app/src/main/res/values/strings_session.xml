@@ -15,7 +15,7 @@
     <string name="step_unknown">Unknown</string>
     <string name="render_thinking">Thinking</string>
     <string name="render_thinking_now">Thinking…</string>
-    <string name="render_thought">Thought</string>
+    <string name="render_thought">Thought for a moment</string>
     <string name="render_thought_for">Thought for %1$s</string>
     <string name="render_input">Input</string>
     <string name="render_output">Output</string>
@@ -41,10 +41,12 @@
     <string name="resolved_by_desktop">on the computer</string>
     <string name="resolved_by_phone">on a phone</string>
     <string name="resolved_line">%1$s %2$s</string>
-    <string name="render_usage">Tokens: in %1$s · out %2$s · cache read %3$s · cache write %4$s</string>
+    <string name="render_turn_tokens">↑%1$s ↓%2$s</string>
+    <string name="render_turn_tokens_a11y">%1$s in, %2$s out</string>
+    <string name="render_turn_cache">cache %1$s</string>
+    <string name="render_turn_a11y">This turn: %1$s</string>
     <string name="render_system">System · %1$s</string>
     <!-- Claude Code reports the running total of the session with each turn, not the turn's own cost. -->
-    <string name="render_usage_cost_total">session so far %1$s</string>
     <!-- An MCP server asks the user something through the agent (elicitation). -->
     <string name="render_elicitation_server">MCP server %1$s asks</string>
     <string name="render_elicitation_accept">Accept</string>

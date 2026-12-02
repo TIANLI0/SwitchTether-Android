@@ -48,9 +48,12 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.state.ToggleableState
-import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -292,15 +295,21 @@ fun AssistantMessage(item: RenderItem, ctx: RenderContext) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             io.github.tianli0.switchtether.ui.common.AgentBadge(ctx.agent, size = 24.dp)
             Spacer(Modifier.size(8.dp))
-            Text(ctx.agentLabel, style = COUITheme.textStyles.footnote1, fontWeight = FontWeight.Medium, color = COUITheme.colorScheme.onSurface)
+            val streamingLabel = stringResource(R.string.render_streaming)
+            Text(
+                ctx.agentLabel,
+                style = COUITheme.textStyles.footnote1,
+                fontWeight = FontWeight.Medium,
+                color = COUITheme.colorScheme.onSurface,
+                // While the reply is still being written its author's name shimmers.
+                modifier = if (item.event.streaming) Modifier.shimmer(true).semantics { stateDescription = streamingLabel } else Modifier,
+            )
             Spacer(Modifier.size(6.dp))
             // Time first: on a narrow row the model id is what gets cut, not the time.
             val copyable = !item.event.streaming && !d.str("text").isNullOrBlank()
             SubtleMeta(listOfNotNull(shortClock(item.event.ts).ifEmpty { null }, d.str("model")).joinToString(" · "), Modifier.weight(1f, fill = copyable))
             if (item.event.streaming) {
-                val streamingLabel = stringResource(R.string.render_streaming)
-                Spacer(Modifier.size(8.dp))
-                io.github.tianli0.coui17.patterns.PulseDot(COUITheme.colorScheme.primary, active = true, size = 7.dp, modifier = Modifier.semantics { contentDescription = streamingLabel })
+                // The agent's name shimmers while the reply is written (see the label above).
             } else if (copyable) {
                 // Selecting text inside a scrolling list is fiddly on a phone: one tap copies the whole reply.
                 // The glyph (not the 36dp touch area) ends at the page's content edge.
@@ -453,22 +462,36 @@ private fun ImageThumb(bytes: ByteArray?, label: String?, onClick: () -> Unit, o
 }
 
 /**
- * A `reasoning` row. While the agent is still thinking (the event streams) its title reads
- * "思考中…" with a light band sweeping over it. Claude often keeps its thinking to itself (an empty
- * or redacted block): such a row has nothing to open, so once it is done it says "已思考" and, when
- * the next event tells, for how long ([thoughtMs]).
+ * A `reasoning` row, after Vercel AI Elements' `Reasoning`: while the agent thinks the title reads
+ * "思考中…" with a band sweeping over it, and thinking that comes with text opens by itself so it can
+ * be read as it is written, then folds 1 s after it ends (unless the user opened or closed it
+ * meanwhile). Once done the title says how long it took when the phone saw it ([thoughtMs]),
+ * "思考了片刻" otherwise. Claude often keeps its thinking to itself (an empty block): nothing to open.
  */
 @Composable
 fun Reasoning(item: RenderItem, thoughtMs: Long? = null, thinking: Boolean = item.event.streaming) {
     val d = item.event.data
     var open by rememberSaveable(item.key) { mutableStateOf(false) }
+    // Opened by the row itself while thinking (folds again when done); a tap takes over.
+    var autoOpened by rememberSaveable(item.key) { mutableStateOf(false) }
     val text = d.str("text").orEmpty()
     val secondary = COUITheme.colorScheme.onSurfaceVariantSummary
+    val hasText = text.isNotBlank()
+    androidx.compose.runtime.LaunchedEffect(thinking, hasText) {
+        if (thinking && hasText && !open && !autoOpened) {
+            open = true
+            autoOpened = true
+        } else if (!thinking && autoOpened) {
+            kotlinx.coroutines.delay(REASONING_AUTO_CLOSE_MS)
+            if (autoOpened) open = false
+            autoOpened = false
+        }
+    }
     val title = when {
         thinking -> stringResource(R.string.render_thinking_now)
         d.bool("summary") == true -> stringResource(R.string.render_reasoning_summary)
-        text.isNotBlank() -> stringResource(R.string.render_thinking)
         thoughtMs != null && thoughtMs >= 1_000 -> stringResource(R.string.render_thought_for, io.github.tianli0.switchtether.ui.sessions.durationText(thoughtMs))
+        hasText -> stringResource(R.string.render_thinking)
         else -> stringResource(R.string.render_thought)
     }
     Column(Modifier.fillMaxWidth()) {
@@ -481,23 +504,35 @@ fun Reasoning(item: RenderItem, thoughtMs: Long? = null, thinking: Boolean = ite
             // The preview line goes when it opens: the row shrinks with the body's motion, not in one frame.
             modifier = Modifier.animateContentSize(HeaderResize),
             // Some agents only report that they thought (redacted text): nothing to expand then.
-            onToggle = { if (text.isNotBlank()) open = !open },
+            onToggle = {
+                if (hasText) {
+                    open = !open
+                    autoOpened = false
+                }
+            },
             toggleLabel = stringResource(R.string.render_toggle),
             titleColor = secondary,
             iconTint = secondary,
             showArrow = text.isNotBlank(),
         )
-        ExpandBody(open && text.isNotBlank()) {
-            Row(Modifier.padding(start = 26.dp, end = 12.dp, bottom = 8.dp)) {
-                Box(Modifier.size(width = 2.dp, height = 20.dp).background(secondary.copy(alpha = 0.3f)))
-                Spacer(Modifier.size(12.dp))
+        ExpandBody(open && hasText) {
+            // A quiet rule the full height of the thought, under the row's icon.
+            val rule = secondary.copy(alpha = 0.25f)
+            Box(
+                Modifier.fillMaxWidth().padding(start = 25.dp, end = 12.dp, bottom = 8.dp).drawBehind {
+                    drawRect(rule, size = androidx.compose.ui.geometry.Size(2.dp.toPx(), size.height))
+                }.padding(start = 14.dp),
+            ) {
                 SelectionContainer {
-                    Text(text, style = COUITheme.textStyles.body2, fontStyle = FontStyle.Italic, color = secondary)
+                    Text(text, style = COUITheme.textStyles.body2, color = secondary)
                 }
             }
         }
     }
 }
+
+/** A thought that opened by itself folds this long after it ends (AI Elements' `AUTO_CLOSE_DELAY`). */
+private const val REASONING_AUTO_CLOSE_MS = 1_000L
 
 // ---------------------------------------------------------------------------------------------
 // Tools
@@ -547,8 +582,8 @@ fun ToolCall(item: RenderItem, ctx: RenderContext) {
             icon = categoryIcon(category),
             iconTint = if (status == StepStatus.Failed) dev.danger else COUITheme.colorScheme.primary,
             title = io.github.tianli0.switchtether.ui.sessions.stepTitle(item),
-            // A step at work: a band of the accent sweeps over its title.
-            titleModifier = Modifier.shimmer(status == StepStatus.Running || status == StepStatus.Pending, COUITheme.colorScheme.primary),
+            // A step at work: a pale band wipes through its title (Happy's busy title).
+            titleModifier = Modifier.shimmer(status == StepStatus.Running || status == StepStatus.Pending),
             subtitle = listOfNotNull(
                 d.str("name"),
                 fileRange,
@@ -562,6 +597,8 @@ fun ToolCall(item: RenderItem, ctx: RenderContext) {
             titleMaxLines = if (open) 4 else 2,
             modifier = Modifier.animateContentSize(HeaderResize),
         ) {
+            // While it runs: how long so far (Happy's tool header), where the check comes once done.
+            if (status == StepStatus.Running || status == StepStatus.Pending) RunningFor(item.event.ts)
             StepStatusIndicator(status, stepStatusLabel(status))
             if (item.hasChildren) {
                 io.github.tianli0.switchtether.ui.components.SubStepsToggle(
@@ -1488,26 +1525,82 @@ fun SystemRow(item: RenderItem) {
     }
 }
 
+/**
+ * What a turn used, once, under its reply (aligned with the reply's text): what the turn cost, its
+ * tokens in and out, what came from the prompt cache and how long it ran — `¥0.42 · ↑20 ↓3.1K ·
+ * 缓存 3.19M · 1 分 12 秒`. The turn's sums come from [RenderContext.turnUsageOf] (the conversation
+ * keeps only a turn's last usage row); the cost is what the turn added, not Claude Code's running
+ * total. A tap opens the cost sheet. Parts that are zero or unknown are left out.
+ */
 @Composable
-fun UsageRow(item: RenderItem) {
+fun UsageRow(item: RenderItem, ctx: RenderContext) {
     val d = item.event.data
-    val text = stringResource(
-        R.string.render_usage,
-        Formatters.tokens(d.long("inputTokens") ?: 0),
-        Formatters.tokens(d.long("outputTokens") ?: 0),
-        Formatters.tokens(d.long("cacheReadTokens") ?: 0),
-        Formatters.tokens(d.long("cacheWriteTokens") ?: 0),
-    ) + (
-        // Claude Code's `total_cost_usd`: the session's running total, not this turn's cost (a zero
-        // is a crash / startup-error result, nothing to show).
-        d.double("costUsd")?.takeIf { it.isFinite() && it > 0 }?.let {
-            " · " + stringResource(R.string.render_usage_cost_total, Formatters.usd(it, io.github.tianli0.switchtether.domain.LocalMoney.current))
-        } ?: ""
-        )
-    Box(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 2.dp), contentAlignment = Alignment.Center) {
-        Text(text, style = COUITheme.textStyles.footnote2, color = COUITheme.colorScheme.onSurfaceVariantSummary, textAlign = TextAlign.Center)
+    val turn = ctx.turnUsageOf(item.key)
+    val input = turn?.inputTokens ?: d.long("inputTokens") ?: 0L
+    val output = turn?.outputTokens ?: d.long("outputTokens") ?: 0L
+    val cacheRead = turn?.cacheReadTokens ?: d.long("cacheReadTokens") ?: 0L
+    // Without the turn's sums there is no turn cost: the event's own `costUsd` is a running total.
+    val cost = turn?.costUsd?.takeIf { it.isFinite() && it > 0 }
+    val duration = (turn?.durationMs ?: d.long("durationMs"))?.takeIf { it >= 1_000 }
+    val money = io.github.tianli0.switchtether.domain.LocalMoney.current
+    val muted = COUITheme.colorScheme.onSurfaceVariantSummary
+    val costText = cost?.let { Formatters.usd(it, money) }
+    val tokens = stringResource(R.string.render_turn_tokens, Formatters.tokens(input), Formatters.tokens(output))
+    val cache = cacheRead.takeIf { it > 0 }?.let { stringResource(R.string.render_turn_cache, Formatters.tokens(it)) }
+    val time = duration?.let { io.github.tianli0.switchtether.ui.sessions.durationText(it) }
+    val described = stringResource(
+        R.string.render_turn_a11y,
+        listOfNotNull(costText, stringResource(R.string.render_turn_tokens_a11y, Formatters.tokens(input), Formatters.tokens(output)), cache, time).joinToString("，"),
+    )
+    val line = androidx.compose.ui.text.buildAnnotatedString {
+        costText?.let {
+            withStyle(androidx.compose.ui.text.SpanStyle(color = COUITheme.colorScheme.onSurfaceSecondary, fontWeight = FontWeight.Medium)) { append(it) }
+            append(USAGE_SEPARATOR)
+        }
+        append(listOfNotNull(tokens, cache, time).joinToString(USAGE_SEPARATOR))
+    }
+    val open = ctx.onOpenUsage
+    Row(
+        Modifier
+            .padding(start = 26.dp, top = 2.dp)
+            .clip(SquircleShape(10.dp))
+            .then(if (open != null) Modifier.clickable(role = Role.Button, onClick = open) else Modifier)
+            .padding(horizontal = 6.dp, vertical = 5.dp)
+            .clearAndSetSemantics { contentDescription = described }
+            .testTag("turn-usage"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(line, style = COUITheme.textStyles.footnote2, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
+
+/**
+ * How long a step has been running ("12 秒"), counting up every second while it shows (frame-gated:
+ * nothing while the page is covered). From the step's own timestamp; nothing when it has none.
+ */
+@Composable
+private fun RunningFor(ts: String) {
+    val start = remember(ts) { io.github.tianli0.switchtether.ui.sessions.rfcMs(ts) } ?: return
+    val now by androidx.compose.runtime.produceState(System.currentTimeMillis(), start) {
+        while (true) {
+            kotlinx.coroutines.delay(1_000)
+            androidx.compose.runtime.withFrameMillis { }
+            value = System.currentTimeMillis()
+        }
+    }
+    val elapsed = (now - start).coerceAtLeast(0)
+    if (elapsed < 1_000) return
+    Text(
+        io.github.tianli0.switchtether.ui.sessions.durationText(elapsed),
+        style = COUITheme.textStyles.footnote2,
+        color = COUITheme.colorScheme.onSurfaceVariantSummary,
+        maxLines = 1,
+        modifier = Modifier.padding(end = 6.dp),
+    )
+}
+
+/** Between the parts of a usage line. */
+private const val USAGE_SEPARATOR = "  ·  "
 
 @Composable
 fun UiComponent(item: RenderItem, ctx: RenderContext) {

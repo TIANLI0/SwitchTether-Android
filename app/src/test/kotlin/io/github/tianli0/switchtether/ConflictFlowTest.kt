@@ -132,15 +132,16 @@ class ConflictFlowTest {
         assertNull(vm.state.value.navigatingTo)
         assertEquals(listOf("old.txt"), (vm.state.value.listing as Loadable.Ready).value.entries.map { it.name })
         await { (vm.state.value.listing as? Loadable.Ready)?.value?.entries?.map { it.name } == listOf("new.txt") }
+        server.takeRequest(5, TimeUnit.SECONDS)!!
 
         // A failed re-read keeps the folder on screen instead of an error page.
         server.enqueue(json(200, """{"path":"D:/b","entries":[]}"""))
         vm.browse("D:/b")
-        await { vm.currentDir() == "D:/b" }
+        server.takeRequest(5, TimeUnit.SECONDS)!!
+        await { vm.currentDir() == "D:/b" && vm.state.value.navigatingTo == null }
+        Thread.sleep(100)
         server.enqueue(json(500, """{"error":{"code":"internal","message":"x"}}"""))
         vm.browse("D:/a")
-        server.takeRequest(5, TimeUnit.SECONDS)!!
-        server.takeRequest(5, TimeUnit.SECONDS)!!
         server.takeRequest(5, TimeUnit.SECONDS)!!
         Thread.sleep(200)
         assertEquals(listOf("new.txt"), (vm.state.value.listing as Loadable.Ready).value.entries.map { it.name })

@@ -63,6 +63,8 @@ data class TurnUsage(
     val cacheWriteTokens: Long,
     val costUsd: Double?,
     val durationMs: Long?,
+    /** The turn's last counted `usage` event: where the conversation shows the turn's usage line. */
+    val lastEventId: String = "",
 ) {
     val totalTokens: Long get() = inputTokens + outputTokens + cacheReadTokens + cacheWriteTokens
 }
@@ -142,6 +144,7 @@ fun sessionUsageBreakdown(events: List<AgentEvent>, agent: String? = null): Sess
             costUsd = if (delta == null) t.costUsd else (t.costUsd ?: 0.0) + delta,
             durationMs = e.data.long("durationMs")?.let { (t.durationMs ?: 0) + it } ?: t.durationMs,
             ts = e.ts.ifEmpty { t.ts },
+            lastEventId = e.id,
         )
     }
     close()

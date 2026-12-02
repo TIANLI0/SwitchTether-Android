@@ -101,7 +101,7 @@ unknown kinds → `GenericEventCard`; `ui` events dispatch again on `data.compon
 | :--- | :--- | :--- |
 | `user_message` | tinted bubble, markdown, source label, image count | ✅ |
 | `assistant_message` | markdown (native), model label, streaming pill | ✅ |
-| `reasoning` | collapsible italic text (first line when collapsed), summary flag; "思考中…" with a sweep while going on, "已思考 · N 秒" for private thinking (§44) | ✅ |
+| `reasoning` | collapsible text (first line when collapsed), summary flag; "思考中…" with a sweep while going on (opens by itself, folds 1 s after), "思考了 N 秒" / "思考了片刻" after (§44) | ✅ |
 | `tool_call` | dense card: category tag (SH/EDIT/READ/FIND/WEB/MCP/TASK/…), title, status pill, expandable input (command as bash block, else labelled fields, §43) + attached result shaped by tool (§43), progress while running, sub-agent show/hide | ✅ |
 | `tool_result` | monospace block, exit code / error color, 4 KB preview + "show all", "load full output" through `…/payload` (chunked, memory only) | ✅ |
 | `file_change` | change pill, path, +/−, native unified-diff view (gutters, colors, hunk headers, show-more) | ✅ |
@@ -113,7 +113,7 @@ unknown kinds → `GenericEventCard`; `ui` events dispatch again on `data.compon
 | `status` | compact state pill + detail; `status:current` in header | ✅ |
 | `error` | red card, selectable | ✅ |
 | `system` | muted divider-style row (`subtype: text`) | ✅ |
-| `usage` | Σ in/out/cache tokens + cost | ✅ |
+| `usage` | one line per turn under the reply: turn cost · ↑in ↓out · cache · duration, opens the cost sheet (§44) | ✅ |
 | `ui` | registry by `component`; built-ins `core.progress`, `core.keyValue`; JSON fallback | ✅ (partial: 2 built-ins) |
 | unknown | generic card with kind + pretty JSON | ✅ |
 
@@ -2301,20 +2301,36 @@ permission mode, Harness web UI, branch, this turn's changes. Gone from the row,
 (tap the row): project and model (the subtitle says them), how it is attached, how far the phone may act,
 and cost and tokens (a "费用与用量" row that opens the cost sheet).
 
-**Work in progress** reads the same everywhere: a dot that breathes (`PulseDot`, coui-patterns: a halo
-grows out of it and fades every 1.6 s) and a band of light sweeping over the label (`Modifier.shimmer`).
-The state capsule's dot breathes while the agent works; a running step has a breathing dot instead of a
-spinner and the accent sweeps over its title; "正在回复…" and a streaming reply's header use the dot, the
-former also the sweep. Both animate in the draw phase inside a damage boundary (COUI17 patch 0030), so
-they do not re-render the blur surfaces over the page.
+**Work in progress is the text shimmering, and nothing else** — no dots, no spinners. That is how
+the well-made open-source agent clients do it (read in their sources on 2026-12-02: Happy, the open
+Claude Code phone client, also native Compose; Cline; Zed; opcode): a label that sweeps while the work
+goes on. `Modifier.shimmer` (coui-patterns) follows Happy's: a pale band (`ShimmerDefaults.sheen`, the
+ink 15% into the ground) wipes through the letters, which keep their own colour, 1.6 s a sweep with
+no rest, the band's centre travelling from half the text's width before it to half past it and
+fading out 0.3 of the width to each side. What shimmers: the state capsule's words while the agent
+works (its dot stays still), a running step's title (with how long it has run, "12 秒", where the
+check comes once done), "正在回复…", a streaming reply's author name, "思考中…". It runs in the draw
+phase only inside a damage boundary (COUI17 patch 0030), so it does not re-render the blur surfaces
+over the page. Tried first and dropped after a look on the phone: a breathing halo dot (too faint), a
+morphing shape after Material 3 Expressive's loading indicator and Claude Code's asterisk spinner.
 
 **Thinking.** Claude often keeps its thinking private: the block streams with no text and no complete
 copy follows, so the row stayed an empty "思考过程" for good. `ThinkingClock` (session page) knows a block is
 going on from its first streaming event until the conversation moves on (any other event but token counts
 and status, or the block arriving complete); the row says "思考中…" with the sweep meanwhile, then
-"已思考 · 12 秒" (time seen live on the phone) or "已思考" (a page read later: record timestamps say when a
-block was written, not how long it took, so no duration is made up). A block with text keeps "思考过程"
-and opens as before.
+"思考了 12 秒" (time seen live on the phone) or "思考了片刻" (a page read later: record timestamps say when a
+block was written, not how long it took, so no duration is made up). As in AI Elements' `Reasoning`,
+thinking that comes with text opens by itself while it is written and folds 1 s after it ends, unless
+the user tapped it meanwhile; its text hangs off a rule the full height of the thought.
+
+**One usage line per turn**, under the reply and aligned with its text: what the turn cost (what it
+added to Claude Code's running total, not the total), ↑ tokens in ↓ out, what came from the prompt
+cache and how long it ran — `¥0.42 · ↑20 ↓3.1K · 缓存 3.19M · 1 分 12 秒`, plain text without an icon; a
+tap opens the cost sheet.
+The session's running total lives in the cost sheet and the info sheet. Per-message counts of the same
+turn (transcripts report one per reply) are no longer lines of their own: `SessionDetailState.usage`
+keeps `sessionUsageBreakdown` and the conversation keeps only each turn's last counted `usage` row
+(`TurnUsage.lastEventId`).
 
 **Confirmations press with a filled capsule.** `ConfirmDialog` (app and coui-patterns), `FormDialog` and a
 `ChoiceDialog` with a confirm button fill their confirming action with the accent; a destructive one
@@ -2340,7 +2356,8 @@ the finger brings it into view further down — is simply there. It used to grow
 came into view, so the rows below kept being pushed while the list was dragged.
 
 Evidence: `PolishTest` (opened steps scrolled into view later, `ThinkingClock` live / seeded / no made-up
-duration, `canEndFromList`, sealed workspace snapshot per computer surviving a restart),
+duration, `canEndFromList`, sealed workspace snapshot per computer surviving a restart, one usage line
+per turn with the turn's share of the running total),
 `ConflictFlowTest.aFolderOpenedBeforeShowsAtOnceAndIsReadAgainBehindIt`, `CostScreenshotTest.costInTheSessionInfoSheet`,
 `ComposeScreensTest` / `AttachedCodexScreenshotTest` (attached label in the info sheet), screenshots
 `ui-confirm-light`, `ui-confirm-destructive-dark`, `ui-new-session-*`, `cost-info-row`. Robolectric only;

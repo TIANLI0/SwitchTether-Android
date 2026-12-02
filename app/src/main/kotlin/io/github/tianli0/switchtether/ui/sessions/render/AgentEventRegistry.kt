@@ -38,6 +38,10 @@ data class RenderContext(
     val onToggleCollapse: (eventId: String) -> Unit,
     val isCollapsed: (eventId: String) -> Boolean,
     val onLink: (String) -> Unit,
+    /** The turn a `usage` row sums up (one line per turn), null = show the event's own counts. */
+    val turnUsageOf: (eventId: String) -> io.github.tianli0.switchtether.ui.sessions.TurnUsage? = { null },
+    /** Opens the session's cost sheet from a usage line (null = not offered). */
+    val onOpenUsage: (() -> Unit)? = null,
     /** How long the agent thought, for a finished `reasoning` row (null = not known). */
     val thoughtMs: (eventId: String) -> Long? = { null },
     /**
@@ -92,7 +96,7 @@ object AgentEventRegistry {
         EventKinds.STATUS to { i, _ -> StatusRow(i) },
         EventKinds.ERROR to { i, _ -> ErrorRow(i) },
         EventKinds.SYSTEM to { i, _ -> SystemRow(i) },
-        EventKinds.USAGE to { i, _ -> UsageRow(i) },
+        EventKinds.USAGE to { i, c -> UsageRow(i, c) },
         EventKinds.UI to { i, c -> UiComponent(i, c) },
     )
 

@@ -99,6 +99,40 @@ class PolishTest {
         assertFalse(middle.isThinking("r1"))
     }
 
+    private fun usage(id: String, input: Long, output: Long, cost: Double? = null, durationMs: Long? = null) = AgentEvent(
+        id = id,
+        kind = EventKinds.USAGE,
+        data = kotlinx.serialization.json.buildJsonObject {
+            put("inputTokens", kotlinx.serialization.json.JsonPrimitive(input))
+            put("outputTokens", kotlinx.serialization.json.JsonPrimitive(output))
+            cost?.let { put("costUsd", kotlinx.serialization.json.JsonPrimitive(it)) }
+            durationMs?.let { put("durationMs", kotlinx.serialization.json.JsonPrimitive(it)) }
+        },
+    )
+
+    @Test
+    fun eachTurnShowsOneUsageLineWithWhatTheTurnAddedToTheRunningTotal() {
+        val events = listOf(
+            ev("u1", EventKinds.USER_MESSAGE, text = "first"),
+            ev("a1", EventKinds.ASSISTANT_MESSAGE, text = "one"),
+            usage("x1", 10, 100, cost = 0.30, durationMs = 4_000),
+            ev("u2", EventKinds.USER_MESSAGE, text = "second"),
+            ev("a2", EventKinds.ASSISTANT_MESSAGE, text = "two"),
+            // A per-message count (no cost) of the same turn: not a line of its own.
+            usage("m2", 5, 50),
+            usage("x2", 20, 300, cost = 0.75, durationMs = 9_000),
+        ).mapIndexed { i, e -> e.copy(seq = i + 1L) }
+        val state = io.github.tianli0.switchtether.ui.sessions.SessionDetailState(sessionId = "s")
+            .derive(log = io.github.tianli0.switchtether.remote.session.AgentEventLog.of(events))
+        val lines = state.items.filter { it.event.kind == EventKinds.USAGE }.map { it.event.id }
+        assertEquals(listOf("x1", "x2"), lines)
+        val second = state.turnUsage.getValue("x2")
+        // Claude Code reports a running total: the second turn added 0.45, not 0.75.
+        assertEquals(0.45, second.costUsd!!, 1e-9)
+        assertEquals(300L, second.outputTokens)
+        assertEquals(9_000L, second.durationMs)
+    }
+
     private fun session(live: Boolean, managed: Boolean, origin: String = if (managed) "managed" else "external") =
         SessionSummary(id = "claude:x", agent = "claude", status = if (live) "busy" else "completed", liveness = if (live) "live" else "ended", managed = managed, origin = origin)
 

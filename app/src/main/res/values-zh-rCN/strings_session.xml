@@ -13,8 +13,8 @@
     <string name="step_unknown">未知</string>
     <string name="render_thinking">思考过程</string>
     <string name="render_thinking_now">思考中…</string>
-    <string name="render_thought">已思考</string>
-    <string name="render_thought_for">已思考 · %1$s</string>
+    <string name="render_thought">思考了片刻</string>
+    <string name="render_thought_for">思考了 %1$s</string>
     <string name="render_input">输入</string>
     <string name="render_output">输出</string>
     <string name="render_file">文件</string>
@@ -39,9 +39,11 @@
     <string name="resolved_by_desktop">（在电脑上）</string>
     <string name="resolved_by_phone">（在手机上）</string>
     <string name="resolved_line">%1$s%2$s</string>
-    <string name="render_usage">Token：输入 %1$s · 输出 %2$s · 缓存读取 %3$s · 缓存写入 %4$s</string>
+    <string name="render_turn_tokens">↑%1$s ↓%2$s</string>
+    <string name="render_turn_tokens_a11y">输入 %1$s，输出 %2$s</string>
+    <string name="render_turn_cache">缓存 %1$s</string>
+    <string name="render_turn_a11y">本轮用量：%1$s</string>
     <string name="render_system">系统 · %1$s</string>
-    <string name="render_usage_cost_total">会话累计 %1$s</string>
     <string name="render_elicitation_server">MCP 服务器 %1$s 请求</string>
     <string name="render_elicitation_accept">接受</string>
     <string name="render_elicitation_decline">拒绝</string>
