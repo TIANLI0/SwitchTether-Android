@@ -827,7 +827,6 @@ fun SessionDetailContent(
                             onOpenDshWeb = onOpenDshWeb,
                             onOpenTerminal = summary?.terminalId?.let { tid -> { onOpenTerminal(tid) } },
                             onOpenChanges = onOpenChanges,
-                            onModel = onModelClick,
                             costLabel = usageBreakdown?.let { costChipLabel(it) },
                             onOpenCost = { showCost = true },
                         )
@@ -912,7 +911,6 @@ private fun StatusChipRow(
     /** Background shells of the session: (all, still running). */
     backgroundTasks: Pair<Int, Int> = 0 to 0,
     onOpenChanges: (() -> Unit)? = null,
-    onModel: () -> Unit,
     /** Cost capsule label (money, or tokens without a cost); null = no usage reported yet. */
     costLabel: String? = null,
     onOpenCost: () -> Unit = {},
@@ -1004,11 +1002,6 @@ private fun StatusChipRow(
             }
             if (onOpenTools != null) {
                 InfoChip(toolsLabel, icon = AppIcons.SessionTools, onClick = onOpenTools, accent = dev.warn, modifier = Modifier.testTag("chip-tools"))
-            }
-            val mode = state.detail.valueOrNull?.permissionMode
-            if (state.canPickPermission && mode != null && mode != "default") {
-                val dangerous = isDangerousPermissionMode(mode, state.permissionModes)
-                InfoChip(permissionModeLabel(mode, s.agent), icon = permissionModeIcon(mode, dangerous), onClick = onModel, accent = if (dangerous) dev.warn else dev.info)
             }
             if (onOpenDshWeb != null) {
                 val webLabel = stringResource(R.string.dsh_web_chip)
