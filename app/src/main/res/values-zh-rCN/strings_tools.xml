@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tool_label_pattern">匹配</string>
+    <string name="tool_label_path">位置</string>
+    <string name="tool_label_file_filter">文件</string>
+    <string name="tool_label_file_type">文件类型</string>
+    <string name="tool_label_output_mode">显示</string>
+    <string name="tool_label_options">选项</string>
+    <string name="tool_label_query">搜索</string>
+    <string name="tool_label_url">网页</string>
+    <string name="tool_label_prompt">提示词</string>
+    <string name="tool_label_description">说明</string>
+    <string name="tool_label_agent_type">Agent 类型</string>
+    <string name="tool_label_model">模型</string>
+    <string name="tool_label_message">内容</string>
+    <string name="tool_label_recipient">发给</string>
+    <string name="tool_label_skill">技能</string>
+    <string name="tool_label_arguments">参数</string>
+    <string name="tool_label_tools">工具</string>
+    <string name="tool_label_allowed_domains">仅限网站</string>
+    <string name="tool_label_blocked_domains">排除网站</string>
+    <string name="tool_label_name">名称</string>
+    <string name="tool_label_task">任务</string>
+    <string name="tool_label_todos">待办</string>
+    <string name="tool_label_content">内容</string>
+    <string name="tool_label_server">服务器</string>
+    <string name="tool_label_uri">资源</string>
+
+    <string name="tool_mode_content">匹配的行</string>
+    <string name="tool_mode_files">匹配的文件</string>
+    <string name="tool_mode_count">每个文件的匹配数</string>
+
+    <string name="tool_opt_ignore_case">忽略大小写</string>
+    <string name="tool_opt_line_numbers">显示行号</string>
+    <string name="tool_opt_multiline">跨行匹配</string>
+    <string name="tool_opt_context">前后各 %d 行</string>
+    <string name="tool_opt_before">前 %d 行</string>
+    <string name="tool_opt_after">后 %d 行</string>
+    <string name="tool_opt_head_limit">最多 %d 条</string>
+    <string name="tool_opt_offset">跳过 %d 条</string>
+
+    <string name="tool_out_tools_loaded">已加载</string>
+    <string name="tool_out_no_results">没有结果</string>
+    <plurals name="tool_out_links">
+        <item quantity="other">%d 个结果</item>
+    </plurals>
+    <plurals name="tool_out_files">
+        <item quantity="other">%d 个文件</item>
+    </plurals>
+    <plurals name="tool_out_matches">
+        <item quantity="other">%d 处匹配</item>
+    </plurals>
+    <plurals name="tool_show_more">
+        <item quantity="other">再显示 %d 项</item>
+    </plurals>
+    <string name="tool_show_less">收起</string>
+</resources>

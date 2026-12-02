@@ -135,7 +135,7 @@ internal fun TimelineList(
                 val reveal = rememberRowReveal(row.key, motion)
                 Box(
                     Modifier.animateItem(
-                        fadeInSpec = if (row.key in motion.entering) null else androidx.compose.animation.core.tween(220),
+                        fadeInSpec = if (motion.isEntering(row.key)) null else androidx.compose.animation.core.tween(220),
                         placementSpec = null,
                         fadeOutSpec = androidx.compose.animation.core.tween(150),
                     ).revealHeight(reveal),

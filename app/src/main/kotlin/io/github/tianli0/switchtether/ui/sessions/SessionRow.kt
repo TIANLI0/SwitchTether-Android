@@ -5,6 +5,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
 import androidx.compose.foundation.background
 import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.Column
@@ -141,24 +145,79 @@ fun statusLabel(status: String): String = when (status) {
 }
 
 /**
- * The long-press menu of a session row: follow it in Live Updates, or stop. Opens at the finger
- * ([touch] is recorded by `Modifier.preciseClickAnchor` on the list holding the rows).
+ * The long-press menu of a session row (Home and the session list): follow it in Live Updates and,
+ * for a live session SwitchTether started, end it (after a confirmation, as on its own page).
+ * Opens at the finger ([touch] is recorded by `Modifier.preciseClickAnchor` on the list holding
+ * the rows). A session started on the computer is only observed and offers no "end".
  */
 @Composable
 fun PinMenu(session: SessionSummary?, pinned: Boolean, touch: io.github.suqi8.coui.kmp.basic.PreciseClickState, onDismiss: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val shownSession = io.github.tianli0.switchtether.ui.common.rememberLast(session)
     val shownPinned = io.github.tianli0.switchtether.ui.common.rememberLast(pinned.takeIf { session != null }) == true
+    val container = io.github.tianli0.switchtether.ui.appContainer()
+    val conn by container.connection.state.collectAsStateWithLifecycle()
+    val online = conn is io.github.tianli0.switchtether.connection.ConnectionState.Online
+    val ender = io.github.tianli0.switchtether.ui.containerViewModel { c -> EndSessionViewModel(c.sessions, c::noteLocalAction) }
+    var confirmEnd by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    // Home has a menu per group: only the one that ended the session shows how the command went.
+    val menuKey = androidx.compose.runtime.saveable.rememberSaveable { java.util.UUID.randomUUID().toString() }
+    val endLabel = stringResource(R.string.session_end)
+    val canEnd = shownSession?.let { canEndFromList(it, online) } == true
     io.github.tianli0.coui17.patterns.GlassMenu(
         show = session != null,
-        entries = listOf(
+        entries = listOfNotNull(
             io.github.tianli0.coui17.patterns.MenuEntry(stringResource(if (shownPinned) R.string.pin_remove else R.string.pin_add)) {
                 shownSession?.let { io.github.tianli0.switchtether.ui.common.togglePin(context, it) }
+            },
+            if (canEnd) {
+                io.github.tianli0.coui17.patterns.MenuEntry(endLabel, danger = true) { confirmEnd = shownSession?.id }
+            } else {
+                null
             },
         ),
         onDismiss = onDismiss,
         touch = touch,
     )
+    io.github.tianli0.switchtether.ui.common.ConfirmDialog(
+        show = confirmEnd != null,
+        title = endLabel,
+        message = stringResource(R.string.session_end_confirm),
+        confirmText = endLabel,
+        onConfirm = {
+            confirmEnd?.let { ender.end(it, endLabel, menuKey) }
+            confirmEnd = null
+        },
+        onDismiss = { confirmEnd = null },
+        destructive = true,
+    )
+    val prompt by ender.commands.prompt.collectAsStateWithLifecycle()
+    io.github.tianli0.switchtether.ui.common.CommandPromptDialog(prompt?.takeIf { ender.startedBy == menuKey }, ender.commands::checkStatus, ender.commands::retry, ender.commands::dismiss)
+}
+
+/**
+ * Whether a session row offers "end session": the session runs, SwitchTether started it (its
+ * process is ours to end) and the computer can be reached. Same rule as the session page's.
+ */
+fun canEndFromList(session: SessionSummary, online: Boolean): Boolean =
+    online && session.isLive && (session.managed || session.origin == "managed")
+
+/** Ends a SwitchTether-started session from a list's long-press menu (`POST …/stop`, tracked like any command). */
+class EndSessionViewModel(
+    private val repo: io.github.tianli0.switchtether.domain.SessionRepository,
+    private val onLocalAction: (String, io.github.tianli0.switchtether.remote.notify.LocalAction) -> Unit,
+) : androidx.lifecycle.ViewModel() {
+    val commands = io.github.tianli0.switchtether.ui.common.CommandTracker(viewModelScope) { repo.commandStatus(it) }
+
+    /** Which menu ended the last session (it shows the command's outcome). */
+    var startedBy: String? = null
+        private set
+
+    fun end(sessionId: String, label: String, menu: String? = null) {
+        startedBy = menu
+        onLocalAction(sessionId, io.github.tianli0.switchtether.remote.notify.LocalAction.STOP)
+        commands.run(label) { id -> repo.stop(sessionId, id) }
+    }
 }
 
 /** No-break space: keeps a subtitle segment ("Claude Code") on one line. */

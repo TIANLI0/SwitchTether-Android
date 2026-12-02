@@ -126,6 +126,8 @@ class SheetGalleryScreenshotTest {
             show = true,
             title = "新建会话",
             onDismissRequest = {},
+            // As in the app: always the full height, so switching the agent does not move its top.
+            fullHeight = true,
             confirm = SheetConfirm("启动", enabled = canStart, testTag = "start-session", onClick = onStart),
         ) {
             NewSessionContent(state, busy = false, onAgent = {}, onSelect = {}, onPickFolder = {}, onPrompt = {}, onModel = {}, onPermissionMode = {})
@@ -168,6 +170,28 @@ class SheetGalleryScreenshotTest {
                 )
             }
         }
+    }
+
+    @Test
+    fun confirmationPressesWithAFilledAccentCapsule() {
+        page(ThemeMode.LIGHT) {
+            io.github.tianli0.switchtether.ui.common.ConfirmDialog(
+                show = true, title = "切换分支", message = "切换到 fix/login？未提交的改动会带过去。",
+                confirmText = "切换", onConfirm = {}, onDismiss = {},
+            )
+        }
+        shot("ui-confirm-light")
+    }
+
+    @Test
+    fun destructiveConfirmationIsFilledRed() {
+        page(ThemeMode.DARK) {
+            io.github.tianli0.switchtether.ui.common.ConfirmDialog(
+                show = true, title = "结束会话", message = "结束电脑上这个会话的智能体进程？",
+                confirmText = "结束会话", onConfirm = {}, onDismiss = {}, destructive = true,
+            )
+        }
+        shot("ui-confirm-destructive-dark")
     }
 
     @Test

@@ -12,6 +12,9 @@
     <string name="step_interrupted">已中断</string>
     <string name="step_unknown">未知</string>
     <string name="render_thinking">思考过程</string>
+    <string name="render_thinking_now">思考中…</string>
+    <string name="render_thought">已思考</string>
+    <string name="render_thought_for">已思考 · %1$s</string>
     <string name="render_input">输入</string>
     <string name="render_output">输出</string>
     <string name="render_file">文件</string>

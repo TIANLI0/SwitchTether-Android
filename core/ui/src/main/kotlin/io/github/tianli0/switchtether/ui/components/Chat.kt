@@ -21,7 +21,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.suqi8.coui.kmp.basic.Icon
-import io.github.suqi8.coui.kmp.basic.RotatingProgressIndicator
 import io.github.suqi8.coui.kmp.basic.Text
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.runtime.remember
@@ -89,15 +88,16 @@ fun stepStatusColor(status: StepStatus): Color {
 }
 
 /**
- * Compact trailing status: a spinner while running, a check when done, a labelled pill for
- * failed / denied / interrupted (never colour-only: [label] is always the accessible text).
+ * Compact trailing status: a breathing dot while running (the same "at work" mark as the session's
+ * status capsule), a check when done, a labelled pill for failed / denied / interrupted (never
+ * colour-only: [label] is always the accessible text).
  */
 @Composable
 fun StepStatusIndicator(status: StepStatus, label: String, modifier: Modifier = Modifier) {
     val color = stepStatusColor(status)
     when (status) {
         StepStatus.Running, StepStatus.Pending -> Box(modifier.size(20.dp).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
-            RotatingProgressIndicator(color = color, size = 18.dp, ringDiameter = 14.4.dp, strokeWidth = 2.dp)
+            io.github.tianli0.coui17.patterns.PulseDot(color, active = true, size = 8.dp)
         }
         StepStatus.Completed -> Icon(AppIcons.Done, contentDescription = label, tint = color, modifier = modifier.size(18.dp))
         else -> StatusPill(label, color, modifier)

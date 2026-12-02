@@ -82,6 +82,7 @@ fun ShareRootEffects(paired: Boolean, verificationPending: Boolean) {
         cancelText = stringResource(R.string.share_cancel),
         onConfirm = inbox::acknowledgeUnpaired,
         onCancel = { cancelShare(context, inbox) },
+        recommendedButton = io.github.suqi8.coui.kmp.layout.AlertDialogButton.Positive,
     )
 }
 

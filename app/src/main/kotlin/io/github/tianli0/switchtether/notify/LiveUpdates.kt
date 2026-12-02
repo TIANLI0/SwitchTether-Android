@@ -339,6 +339,8 @@ class LiveUpdates(
         val twinRank = conversations[twin]?.second ?: 0
         val keepNew = rank > twinRank
         if (keepNew) {
+            // Its last summary must not bring the card back when a slot frees ([fillSlots]).
+            liveSeen.remove(twin)
             unpin(twin, userInitiated = false, refill = false)
             // The conversation keeps its card, now under the id that can be controlled.
             if (s.id !in _pins.value) pin(s, manual = false)
@@ -387,6 +389,8 @@ class LiveUpdates(
         if (!autoPinPhoneSessions) return
         liveSeen.values
             .filter { it.isLive && it.id !in _pins.value && it.id !in unpinned && (it.status == "busy" || it.status == "waiting" || it.waitingFor != null) }
+            // One card per conversation: a twin of a followed session stays hidden.
+            .filter { s -> conversationKey(s).let { key -> key == null || _pins.value.none { conversations[it]?.first == key } } }
             .sortedByDescending { it.lastActiveAtMs ?: it.createdAtMs ?: 0L }
             .forEach { if (_pins.value.size < MAX_PINS) pin(it, manual = false) }
     }
@@ -399,6 +403,10 @@ class LiveUpdates(
         val listed = runCatching { api.sessions(limit = 50).items.filter { it.isLive } }.getOrNull() ?: return
         // A session the stream reported on while the list was read: the list is older, skip it.
         val live = listed.filter { streamMark[it.id] == marks[it.id] }
+        // Running sessions the computer no longer lists (it restarted, or they ended while the
+        // stream was down) must not be pinned again from their last summary.
+        val listedIds = listed.mapTo(HashSet()) { it.id }
+        synchronized(lock) { liveSeen.keys.retainAll { it in listedIds || streamMark[it] != marks[it] } }
         if (baselineMs == 0L) {
             // Initial baseline: record existing live tasks without mis-pinning historical/old ones.
             live.forEach { knownLive.add(it.id) }
@@ -421,13 +429,22 @@ class LiveUpdates(
         val mark = streamMark[id]
         val result = runCatching { api.session(id) }
         if (result.exceptionOrNull()?.let { e -> generateSequence(e) { it.cause }.any { (it as? io.github.tianli0.switchtether.remote.api.ApiException)?.httpStatus == 404 } } == true) {
-            // The computer no longer knows this session (removed, or the pin is from an older run):
-            // a card for it would open an empty page.
-            unpin(id, userInitiated = false)
+            onNotFound(id)
             return
         }
         val detail = result.getOrNull() ?: return
         applyRefresh(id, detail.summary, detail.pendingRequests, streamMovedSince = streamMark[id] != mark)
+    }
+
+    /**
+     * The computer no longer knows this session (removed, or an id from before the desktop
+     * restarted): a card for it would open an empty page. Its last summary is forgotten too, or the
+     * freed slot would pin it again at once — with a twin under the new id that was a card
+     * withdrawn and re-posted several times a second.
+     */
+    internal fun onNotFound(id: String): Unit = synchronized(lock) {
+        liveSeen.remove(id)
+        unpin(id, userInitiated = false)
     }
 
     /**

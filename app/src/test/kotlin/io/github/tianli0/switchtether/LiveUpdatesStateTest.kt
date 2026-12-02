@@ -137,6 +137,27 @@ class LiveUpdatesStateTest {
     }
 
     @Test
+    fun aSessionTheComputerForgotIsNotPinnedAgainNextToItsTwin() {
+        // The desktop restarted: the IDE conversation came back under its own id, and the old
+        // `attached:` id answers 404. The freed slot re-pinned the old id from its last summary and
+        // the twin check withdrew it again, several times a second (a flickering duplicate card).
+        val live = live()
+        val old = summary(id = "attached:old", control = "full", status = "busy").copy(nativeId = "conv-3")
+        live.pin(old, manual = false)
+        live.onStreamUpsert(old)
+        val now = summary(id = "claude:conv-3", control = "full", status = "busy").copy(nativeId = "conv-3")
+        live.onStreamUpsert(now)
+        assertEquals(setOf(old.id), live.pins.value)
+
+        live.onNotFound(old.id)
+        assertEquals(setOf(now.id), live.pins.value)
+        val before = posts.count { it.sessionId == old.id }
+        repeat(3) { live.onStreamUpsert(now) }
+        assertEquals(setOf(now.id), live.pins.value)
+        assertEquals(before, posts.count { it.sessionId == old.id })
+    }
+
+    @Test
     fun anObservedTwinNeverPinsNextToTheTakenOverSession() {
         val live = live()
         val attached = summary(id = "attached:abc", control = "full", status = "busy").copy(nativeId = "conv-2")

@@ -79,6 +79,8 @@ class TerminalViewModel(
     private val saveColumns: (Int) -> Unit = {},
     /** The desktop's terminal API, null while not online. Tests pass a fake. */
     private val terminalApi: () -> TerminalApi? = { conn.apiOrNull()?.let(::RemoteTerminalApi) },
+    /** The Workspace tab's last-known terminals, shown until the first live list arrives. */
+    private val snapshots: WorkspaceSnapshots? = null,
 ) : ViewModel() {
     private val _state = MutableStateFlow(TerminalUiState(fontSp = initialFontSp.coerceIn(8, 22), columns = initialColumns.takeIf { it in COLUMN_CHOICES } ?: 0))
     val state: StateFlow<TerminalUiState> = _state.asStateFlow()
@@ -93,7 +95,19 @@ class TerminalViewModel(
     private var resizeJob: Job? = null
     private var lastSize: Pair<Int, Int>? = null
 
+    /** A live list has been read: the snapshot no longer applies. */
+    private var listedLive = false
+
     init {
+        snapshots?.let { snaps ->
+            viewModelScope.launch {
+                val snap = snaps.load() ?: return@launch
+                _state.update { st ->
+                    if (listedLive || st.terminals.isNotEmpty() || st.shells.isNotEmpty()) st
+                    else st.copy(terminals = snap.terminals, shells = snap.shells)
+                }
+            }
+        }
         viewModelScope.launch {
             conn.state.distinctUntilChangedBy { it::class }.collect { s ->
                 _state.update { it.copy(online = s is ConnectionState.Online) }
@@ -115,7 +129,9 @@ class TerminalViewModel(
         viewModelScope.launch {
             val r = runCatching { api.terminals() }
             r.onSuccess { list: TerminalList ->
+                listedLive = true
                 _state.update { st -> st.copy(shells = list.shells, terminals = list.terminals, error = null) }
+                snapshots?.update { it.copy(terminals = list.terminals, shells = list.shells) }
             }.onFailure { e -> _state.update { it.copy(error = ConnectionManager.describe(e)) } }
         }
     }

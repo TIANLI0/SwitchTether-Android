@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Tool call details: labelled input fields and formatted output (docs/ANDROID_UI.md). -->
+<resources>
+    <string name="tool_label_pattern">Pattern</string>
+    <string name="tool_label_path">In</string>
+    <string name="tool_label_file_filter">Files</string>
+    <string name="tool_label_file_type">File type</string>
+    <string name="tool_label_output_mode">Show</string>
+    <string name="tool_label_options">Options</string>
+    <string name="tool_label_query">Search for</string>
+    <string name="tool_label_url">Page</string>
+    <string name="tool_label_prompt">Prompt</string>
+    <string name="tool_label_description">Description</string>
+    <string name="tool_label_agent_type">Agent type</string>
+    <string name="tool_label_model">Model</string>
+    <string name="tool_label_message">Message</string>
+    <string name="tool_label_recipient">To</string>
+    <string name="tool_label_skill">Skill</string>
+    <string name="tool_label_arguments">Arguments</string>
+    <string name="tool_label_tools">Tools</string>
+    <string name="tool_label_allowed_domains">Only these sites</string>
+    <string name="tool_label_blocked_domains">Not these sites</string>
+    <string name="tool_label_name">Name</string>
+    <string name="tool_label_task">Task</string>
+    <string name="tool_label_todos">To-dos</string>
+    <string name="tool_label_content">Content</string>
+    <string name="tool_label_server">Server</string>
+    <string name="tool_label_uri">Resource</string>
+
+    <string name="tool_mode_content">Matching lines</string>
+    <string name="tool_mode_files">Matching files</string>
+    <string name="tool_mode_count">Matches per file</string>
+
+    <string name="tool_opt_ignore_case">Ignore case</string>
+    <string name="tool_opt_line_numbers">Line numbers</string>
+    <string name="tool_opt_multiline">Across lines</string>
+    <string name="tool_opt_context">%d lines around</string>
+    <string name="tool_opt_before">%d lines before</string>
+    <string name="tool_opt_after">%d lines after</string>
+    <string name="tool_opt_head_limit">First %d</string>
+    <string name="tool_opt_offset">Skip %d</string>
+
+    <string name="tool_out_tools_loaded">Loaded</string>
+    <string name="tool_out_no_results">No results</string>
+    <plurals name="tool_out_links">
+        <item quantity="one">%d result</item>
+        <item quantity="other">%d results</item>
+    </plurals>
+    <plurals name="tool_out_files">
+        <item quantity="one">%d file</item>
+        <item quantity="other">%d files</item>
+    </plurals>
+    <plurals name="tool_out_matches">
+        <item quantity="one">%d match</item>
+        <item quantity="other">%d matches</item>
+    </plurals>
+    <plurals name="tool_show_more">
+        <item quantity="one">Show %d more</item>
+        <item quantity="other">Show %d more</item>
+    </plurals>
+    <string name="tool_show_less">Show less</string>
+</resources>

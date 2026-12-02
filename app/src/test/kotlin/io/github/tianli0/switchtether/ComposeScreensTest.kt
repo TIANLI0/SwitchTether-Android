@@ -288,10 +288,15 @@ class ComposeScreensTest {
         rule.onNodeWithTag("interrupt").assertExists()
         assertTrue(rule.onAllNodesWithText("Read-only on the phone").fetchSemanticsNodes().isEmpty())
         assertTrue(rule.onAllNodesWithTag("continue").fetchSemanticsNodes().isEmpty())
-        rule.onNodeWithText("Attached · VS Code").assertExists()
+        // How it is attached is no capsule any more (§44): the info sheet says it.
+        rule.onNodeWithText("Attached · VS Code").assertDoesNotExist()
         // The capsule's text is its label (no duplicate description: TalkBack read it twice).
         rule.onNodeWithText("Open terminal").performClick()
         assertEquals("t-7", opened)
+        // The row's free end (its middle is a capsule here), as a finger would.
+        rule.onNodeWithTag("session-info-row").performTouchInput { click(androidx.compose.ui.geometry.Offset(width - 4f, centerY)) }
+        rule.waitForIdle()
+        rule.onNodeWithText("Attached · VS Code").assertExists()
     }
 
     @Test

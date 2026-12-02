@@ -48,7 +48,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.suqi8.coui.kmp.basic.Icon
-import io.github.suqi8.coui.kmp.basic.RotatingProgressIndicator
+import io.github.tianli0.coui17.patterns.shimmer
 import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import io.github.tianli0.switchtether.R
@@ -459,7 +459,7 @@ private fun SmallAction(text: String, tag: String, onClick: () -> Unit) {
     ) { Text(text, style = COUITheme.textStyles.footnote1, color = COUITheme.colorScheme.primary) }
 }
 
-/** "正在回复…": the agent's mark and a small spinner until its first output arrives. */
+/** "正在回复…": the agent's mark, a breathing dot and the label with a light sweeping over it until its first output arrives. */
 @Composable
 fun TypingRow(ctx: RenderContext) {
     val label = stringResource(R.string.session_typing)
@@ -472,9 +472,9 @@ fun TypingRow(ctx: RenderContext) {
         Spacer(Modifier.size(8.dp))
         Box(Modifier.clip(CircleShape).background(COUITheme.colorScheme.surfaceContainer).padding(horizontal = 12.dp, vertical = 6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                RotatingProgressIndicator(color = COUITheme.colorScheme.primary, size = 12.dp, ringDiameter = 9.6.dp, strokeWidth = 2.dp)
-                Spacer(Modifier.size(6.dp))
-                Text(label, style = COUITheme.textStyles.footnote1, color = COUITheme.colorScheme.onSurfaceVariantSummary)
+                io.github.tianli0.coui17.patterns.PulseDot(COUITheme.colorScheme.primary, active = true, size = 7.dp)
+                Spacer(Modifier.size(8.dp))
+                Text(label, style = COUITheme.textStyles.footnote1, color = COUITheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.shimmer(true))
             }
         }
     }

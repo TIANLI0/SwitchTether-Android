@@ -521,7 +521,7 @@ private fun AgentCard(
             AgentMapState.Failed, AgentMapState.Stopped -> node.summary?.takeIf { it != node.description }?.let { CardText(it, dev.danger) }
             AgentMapState.Finished -> {}
         }
-        (node.result ?: node.summary.takeIf { st == AgentMapState.Finished })?.takeIf { it.isNotBlank() }?.let {
+        (node.result?.let { io.github.tianli0.switchtether.remote.session.ToolView.cleanAgentResult(it) }?.takeIf { it.isNotBlank() } ?: node.summary.takeIf { st == AgentMapState.Finished })?.takeIf { it.isNotBlank() }?.let {
             SelectionContainer { Text(it, style = COUITheme.textStyles.footnote1, color = COUITheme.colorScheme.onSurface, maxLines = 12, overflow = TextOverflow.Ellipsis) }
         }
         node.prompt?.takeIf { it.isNotBlank() }?.let { p ->

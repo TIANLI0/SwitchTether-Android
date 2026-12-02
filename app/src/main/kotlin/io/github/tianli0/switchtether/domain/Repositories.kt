@@ -397,7 +397,10 @@ class RemoteSessionRepository(
     override suspend fun detail(id: String) = conn.withApi { it.session(id) }
 
     override suspend fun events(id: String, before: Long?, after: Long?, limit: Int): EventPage {
-        val page = conn.withApi { it.sessionEvents(id, before, after, limit) }
+        // The conversation's own events: a sub-agent's steps are read on its page (older desktops
+        // send them anyway, so they are dropped here too).
+        val page = conn.withApi { it.sessionEvents(id, before, after, limit, scope = "main") }
+            .let { p -> p.copy(events = io.github.tianli0.switchtether.remote.session.SubagentInternals.drop(p.events)) }
         if (cache != null && before == null && after == null) {
             serverId()?.let { sid ->
                 lastServerId = sid

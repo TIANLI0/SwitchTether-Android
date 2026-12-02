@@ -8,7 +8,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -153,7 +155,7 @@ class CostScreenshotTest {
     }
 
     @Test
-    fun costCapsuleOnTheSessionPage() {
+    fun costInTheSessionInfoSheet() {
         val state = SessionDetailState(
             sessionId = "s1",
             detail = Loadable.Ready(SessionDetail(summary(control = "full", status = "idle").copy(managed = true, title = "修复登录测试偶发失败", gitBranch = "fix/login"), caps(send = "VERIFIED", approve = "VERIFIED", interrupt = "VERIFIED"), emptyList())),
@@ -171,11 +173,14 @@ class CostScreenshotTest {
                 onContinue = {}, onRetryConnection = {}, onOpenProjectUsage = {},
             )
         }
-        rule.onNodeWithTag("chip-cost", useUnmergedTree = true).assertIsDisplayed()
-        shot("cost-capsule")
-        rule.onNodeWithTag("chip-cost", useUnmergedTree = true).performClick()
+        // The cost is no longer a capsule over the conversation: it is a row of the info sheet.
+        rule.onAllNodesWithTag("chip-cost", useUnmergedTree = true).assertCountEquals(0)
+        rule.onNodeWithTag("session-info-row").performClick()
+        rule.onNodeWithTag("info-cost").assertIsDisplayed()
+        shot("cost-info-row")
+        rule.onNodeWithTag("info-cost").performClick()
         rule.onNodeWithTag("cost-total").assertIsDisplayed()
-        shot("cost-capsule-sheet")
+        shot("cost-info-sheet")
     }
 
     private fun totals(cost: Double, tokens: Long) = UsageTotals(requests = 12, costUsd = cost, inputTokens = tokens / 10, outputTokens = tokens / 10, cacheReadTokens = tokens * 8 / 10, lastMs = System.currentTimeMillis() - 3_600_000)

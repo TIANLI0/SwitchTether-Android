@@ -223,7 +223,8 @@ private fun opLabel(op: String): String = stringResource(
 @Composable
 fun GitPane(state: FilesUiState, vm: FilesViewModel, ui: GitUi = rememberGitUi()) {
     val tabStates = key(state.repo) { rememberSaveableStateHolder() }
-    if (state.git == null && state.repo != null) LaunchedEffect(state.repo) { vm.loadGit() }
+    // A repository already shown opens at once; it is read again behind it when that is a while ago.
+    if (state.repo != null) LaunchedEffect(state.repo) { if (vm.state.value.git == null) vm.loadGit() else vm.revalidateGit() }
     GitNoticeHost(state, vm)
     val detail = state.gitDiff ?: state.gitShow
     val back = rememberPredictiveBack(enabled = detail != null || state.gitCommit != null) {

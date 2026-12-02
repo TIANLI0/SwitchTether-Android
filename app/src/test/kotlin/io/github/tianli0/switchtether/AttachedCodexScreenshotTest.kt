@@ -117,7 +117,8 @@ class AttachedCodexScreenshotTest {
         // chat (<Documents>/Codex/<date>/<slug>) has no project, so its folder is not shown as one.
         rule.onNodeWithText("未命名会话").assertExists()
         rule.onNodeWithText("fix-flaky-login-test", substring = true).assertDoesNotExist()
-        rule.onNodeWithText("已接管 · Codex Desktop").assertExists()
+        // How it is attached is in the info sheet, not a capsule over the conversation (§44).
+        rule.onNodeWithText("已接管 · Codex Desktop").assertDoesNotExist()
         // Busy with nothing typed: the field, and stop in the send key's place.
         rule.onNodeWithTag("composer").assertExists()
         // Full control: no read-only / blocked tip and no "continue on phone".

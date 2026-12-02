@@ -101,8 +101,8 @@ unknown kinds → `GenericEventCard`; `ui` events dispatch again on `data.compon
 | :--- | :--- | :--- |
 | `user_message` | tinted bubble, markdown, source label, image count | ✅ |
 | `assistant_message` | markdown (native), model label, streaming pill | ✅ |
-| `reasoning` | collapsible italic text (first line when collapsed), summary flag | ✅ |
-| `tool_call` | dense card: category tag (SH/EDIT/READ/FIND/WEB/MCP/TASK/…), title, status pill, expandable input (command as bash block, else JSON) + attached result, progress while running, sub-agent show/hide | ✅ |
+| `reasoning` | collapsible italic text (first line when collapsed), summary flag; "思考中…" with a sweep while going on, "已思考 · N 秒" for private thinking (§44) | ✅ |
+| `tool_call` | dense card: category tag (SH/EDIT/READ/FIND/WEB/MCP/TASK/…), title, status pill, expandable input (command as bash block, else labelled fields, §43) + attached result shaped by tool (§43), progress while running, sub-agent show/hide | ✅ |
 | `tool_result` | monospace block, exit code / error color, 4 KB preview + "show all", "load full output" through `…/payload` (chunked, memory only) | ✅ |
 | `file_change` | change pill, path, +/−, native unified-diff view (gutters, colors, hunk headers, show-more) | ✅ |
 | `plan` | checklist ☐ ◐ ☑ with done count | ✅ |
@@ -2246,3 +2246,102 @@ by project with project-less "chats"), so the 会话 list does too (`sessionList
 
 Tests: `SessionProjectGroupsTest` (fixture, older desktops, grouping and order, preview / open,
 filter, 实时 not grouped). Robolectric only; not yet seen on a device.
+
+## 43. Tool details without JSON; sub-agents off the conversation; Home that keeps up (2026-12-02)
+
+**Tool details** (`core:remote` `ToolView`, app `render/ToolDetails.kt`). An expanded tool call never
+shows its input as JSON. `ToolView.inputFields` turns it into labelled fields by tool name across
+Claude Code, Codex, OpenCode, DeepSeek Harness and Antigravity: Grep / Glob / list (pattern, where,
+file filter, what to show, options as chips such as "忽略大小写" or "前后各 2 行"), WebSearch / web_search
+/ codesearch (query, site filters), WebFetch (page as a link, prompt), ToolSearch (the tools it loads),
+Skill, SendMessage, TodoWrite / update_plan / todowrite (a checklist), Agent / Task / spawn_agent
+(description, type, model, prompt), failed Read / Edit / Write (old / new text as code). Any other key
+(MCP tools, new built-ins) keeps its own name, humanized, with its value as text, chips or a link;
+a nested object reads `key: value · key: value`. The approval card uses the same fields.
+
+`ToolView.output` gives the result its shape: WebSearch → result links (title and address, tap opens
+the browser) plus the prose under them, without the model-only reminder; Glob and Grep file lists →
+file rows that open the file; Grep `content` → matches grouped by file with line numbers, context lines
+dimmed; Grep `count` → counts per file; ToolSearch `tool_reference` blocks → "已加载" chips; a JSON
+answer → its message or fields; WebFetch / Skill / SendMessage → Markdown. Failed results and anything
+else stay monospace text. Lists fold after 8 rows, long text after 1,200 characters; a cut preview keeps
+"load full output".
+
+**Sub-agents stay on their own page.** The conversation asks for `GET …/events?scope=main` (desktop
+PROTOCOL.md §7.5) and `SubagentInternals.drop` removes what ran inside a sub-agent from older desktops'
+pages and from the live stream before it reaches the log, so many agents working no longer fill the
+conversation. The call that starts a sub-agent is hidden from its first event (before its row exists;
+it used to flash in the stream), and so is a hand-back report delivered as a message
+(`<agent-message …>[Subagent hand-back]`, Claude Code 2.1.33x). Repeated "智能体进程已启动" for the same
+model and token lines of turns that used no tokens are left out. Agent map and sub-agent rows drop the
+model-only bookkeeping (`<usage>`, `agentId: … SendMessage`, "report was delivered…").
+
+**Home keeps up.** Running agents' and tasks' times count up every second (frame-gated, nothing while
+Home is covered). The Agent maps of busy sessions are read every 4 s while Home is on screen, and at
+once when the stream reports a sub-agent or a background shell. The list is read again when Home comes
+back after more than 5 s, every 20 s while any session is live (60 s otherwise), when a stream event
+shows work in a session the list has as not running (its `session.upserted` was lost), and a read that
+hangs is given up after 25 s so it cannot hold off the next.
+
+Evidence: `core:remote` `ToolViewTest` (real Claude Code 2.1.332 shapes: Grep, Glob, WebSearch,
+WebFetch, ToolSearch, SubagentHandback, Agent result stub), app `ViewModelTest`
+(`homeCatchesUpWithAChangeTheEventStreamDidNotDeliver`,
+`homeRereadsTheListWhenTheStreamShowsWorkInASessionListedAsIdle`); emulator run against `dev_server`
+with a phone-started Claude Code session using sub-agents.
+
+## 44. Fewer capsules, motion for work in progress, confirmations that press, a Workspace that keeps (2026-12-02)
+
+**New session** opens at the panel's full height whatever the form holds (`PanelSheet(fullHeight = true)`,
+coui-patterns): switching the agent tab changes the rows (Harness's web row, conversations to continue,
+model options) and the wrapping panel jumped each time.
+
+**Session capsules.** Over the conversation: the state (one capsule: what it waits for, e.g. "等待审批",
+replaces "等待中" plus a second capsule), terminal, sub-agents, background tasks, session tools,
+permission mode, Harness web UI, branch, this turn's changes. Gone from the row, all in the info sheet
+(tap the row): project and model (the subtitle says them), how it is attached, how far the phone may act,
+and cost and tokens (a "费用与用量" row that opens the cost sheet).
+
+**Work in progress** reads the same everywhere: a dot that breathes (`PulseDot`, coui-patterns: a halo
+grows out of it and fades every 1.6 s) and a band of light sweeping over the label (`Modifier.shimmer`).
+The state capsule's dot breathes while the agent works; a running step has a breathing dot instead of a
+spinner and the accent sweeps over its title; "正在回复…" and a streaming reply's header use the dot, the
+former also the sweep. Both animate in the draw phase inside a damage boundary (COUI17 patch 0030), so
+they do not re-render the blur surfaces over the page.
+
+**Thinking.** Claude often keeps its thinking private: the block streams with no text and no complete
+copy follows, so the row stayed an empty "思考过程" for good. `ThinkingClock` (session page) knows a block is
+going on from its first streaming event until the conversation moves on (any other event but token counts
+and status, or the block arriving complete); the row says "思考中…" with the sweep meanwhile, then
+"已思考 · 12 秒" (time seen live on the phone) or "已思考" (a page read later: record timestamps say when a
+block was written, not how long it took, so no duration is made up). A block with text keeps "思考过程"
+and opens as before.
+
+**Confirmations press with a filled capsule.** `ConfirmDialog` (app and coui-patterns), `FormDialog` and a
+`ChoiceDialog` with a confirm button fill their confirming action with the accent; a destructive one
+("结束会话", delete) is filled red with a white label (COUI17 patch 0031,
+`WindowAlertDialog(filledDangerButton = true)`); the red label on a grey capsule read as text.
+
+**Home and the session list: long press → 结束会话** for a live session SwitchTether started, while the
+computer is reachable (`canEndFromList`, the session page's rule); it confirms (filled red) and runs
+`POST …/stop` as a tracked command. A session started on the computer is only observed and offers no
+"end".
+
+**Workspace keeps what it showed.** The tab's terminals, shells, shared folders and last repository are kept
+in the sealed offline snapshot (`SessionCache.updateWorkspace`, `workspace.bin`, Keystore key, bound to the
+computer's id) and painted at once on the next start or while the computer is away; the live reads replace
+them, a failed read keeps them. Folders opened before (48, per hidden-files setting) open at once and are
+read again behind what is shown; a repository opened before shows its status, history and stashes at once,
+and the Git page reads it again when it comes back into view after more than 15 s (`revalidateGit`); a
+re-read never swaps what is shown for a spinner or an error page.
+
+**Scrolling through opened steps no longer drags.** Rows of an opened "N steps" group grow in only while
+that toggle's motion runs (`RowToggleMotion.isEntering`, 300 ms); a row of the group composed later — when
+the finger brings it into view further down — is simply there. It used to grow from nothing every time it
+came into view, so the rows below kept being pushed while the list was dragged.
+
+Evidence: `PolishTest` (opened steps scrolled into view later, `ThinkingClock` live / seeded / no made-up
+duration, `canEndFromList`, sealed workspace snapshot per computer surviving a restart),
+`ConflictFlowTest.aFolderOpenedBeforeShowsAtOnceAndIsReadAgainBehindIt`, `CostScreenshotTest.costInTheSessionInfoSheet`,
+`ComposeScreensTest` / `AttachedCodexScreenshotTest` (attached label in the info sheet), screenshots
+`ui-confirm-light`, `ui-confirm-destructive-dark`, `ui-new-session-*`, `cost-info-row`. Robolectric only;
+not yet seen on a device.

@@ -91,8 +91,27 @@ private fun io.github.tianli0.switchtether.remote.session.SubagentNode.isRunning
 /** Most recently active first; the id breaks ties so a live update never reshuffles equal rows. */
 private val RECENT_FIRST: Comparator<SessionSummary> = compareByDescending<SessionSummary> { it.lastActiveAtMs ?: 0L }.thenBy { it.id }
 
-/** How often Home refreshes running agents / tasks while something runs. */
-private const val ACTIVITY_POLL_MS = 10_000L
+/** How often Home looks at running agents / tasks (and whether the list is due) while on screen. */
+internal const val ACTIVITY_POLL_MS = 4_000L
+
+/**
+ * Coming back to Home re-reads the list when the last good read is older than this: a change the
+ * event stream did not deliver (a reconnect, the app frozen in the background) otherwise stayed
+ * until pulled by hand.
+ */
+internal const val LIST_STALE_MS = 5_000L
+
+/**
+ * While any session is live, the list is also re-read this often (Home on screen only): the event
+ * stream keeps it current, this catches what a relay or a frozen app let through.
+ */
+internal const val LIST_POLL_MS = 20_000L
+
+/** With nothing live, a slower re-read still picks up sessions started on the computer. */
+internal const val LIST_IDLE_POLL_MS = 60_000L
+
+/** A list read that hangs (a dead relay socket) must not hold off every later one. */
+private const val LIST_READ_TIMEOUT_MS = 25_000L
 
 /** Shortest gap between two Agent map fetches of one session. */
 private const val ACTIVITY_MIN_GAP_MS = 4_000L
@@ -110,6 +129,8 @@ class HomeViewModel(
     /** Fallback when the desktop does not report its zone; "today" is the computer's day otherwise. */
     private val zone: ZoneId = ZoneId.systemDefault(),
     private val nowSec: () -> Long = { System.currentTimeMillis() / 1000 },
+    /** Monotonic ms (tests move it). */
+    private val nowMs: () -> Long = { System.nanoTime() / 1_000_000 },
 ) : ViewModel() {
     private val _state = MutableStateFlow(
         HomeState(
@@ -124,6 +145,10 @@ class HomeViewModel(
      * Declared before `init`, which can already refresh (an unconfined dispatcher runs it at once).
      */
     private val activityFetchedAt = HashMap<String, Long>()
+
+    /** When the session list was last read successfully ([nowMs]); null: never, or the last read failed. */
+    @Volatile private var listReadAt: Long? = null
+    @Volatile private var listLoad: kotlinx.coroutines.Job? = null
 
     /** Live changes that arrive while a list request is in flight (one map per request). */
     private val changedDuringFetch = ArrayList<MutableMap<String, SessionSummary?>>()
@@ -185,7 +210,15 @@ class HomeViewModel(
                         }
                     }
                     SessionChange.ApprovalsChanged -> refreshSessions()
-                    is SessionChange.Event -> Unit
+                    is SessionChange.Event -> {
+                        val e = ch.event
+                        // A sub-agent or background shell started / moved / ended: its line under the row.
+                        if (e.kind == "subagent" || (e.kind == "tool_call" && e.data["background"]?.toString() == "true")) {
+                            if (_state.value.live.any { it.id == e.sessionId }) refreshActivity(only = e.sessionId)
+                        }
+                        // A turn in progress in a session the list shows as finished.
+                        if (e.kind == "user_message" || e.kind == "tool_call" || e.kind == "assistant_message" || e.kind == "reasoning") nudgeList(e.sessionId)
+                    }
                 }
             }
         }
@@ -225,13 +258,43 @@ class HomeViewModel(
      * progress), not at all when nothing does; a status change refetches on its own.
      */
     suspend fun followActivity() {
+        // Back on Home (from another page, or the app from the background): the list and what
+        // runs inside the sessions may have changed meanwhile.
+        refreshListIfOlderThan(LIST_STALE_MS)
+        if (_state.value.connection is ConnectionState.Online) refreshActivity()
         while (true) {
             kotlinx.coroutines.delay(ACTIVITY_POLL_MS)
             val st = _state.value
-            if (st.connection is ConnectionState.Online &&
-                (st.activity.values.any { !it.isEmpty } || st.live.any { it.status == "busy" })
-            ) refreshActivity()
+            if (st.connection !is ConnectionState.Online) continue
+            if (st.activity.values.any { !it.isEmpty } || st.live.any { it.status == "busy" || (it.activeTasks ?: 0) > 0 }) refreshActivity()
+            // Events keep the list current; this catches what they missed (a failed read is
+            // retried on the next tick).
+            refreshListIfOlderThan(if (st.live.isNotEmpty()) LIST_POLL_MS else LIST_IDLE_POLL_MS)
         }
+    }
+
+    /** Last list re-read asked for by a stream event that disagreed with the list (monotonic ms). */
+    private var nudgedAt = 0L
+
+    /**
+     * The stream reports activity in a session Home lists as not running (its `session.upserted`
+     * was lost, e.g. over a relay that reconnected): read the list again, at most every few seconds.
+     */
+    private fun nudgeList(sessionId: String) {
+        val s = _state.value.sessions.valueOrNull?.firstOrNull { it.id == sessionId } ?: return
+        if (s.isLive && s.status == "busy") return
+        val now = nowMs()
+        if (now - nudgedAt < ACTIVITY_MIN_GAP_MS) return
+        nudgedAt = now
+        refreshListIfOlderThan(ACTIVITY_MIN_GAP_MS)
+    }
+
+    private fun refreshListIfOlderThan(ms: Long) {
+        if (_state.value.connection !is ConnectionState.Online) return
+        val at = listReadAt
+        if (at != null && nowMs() - at < ms) return
+        if (listLoad?.isActive == true) return
+        refreshSessions()
     }
 
 
@@ -277,10 +340,14 @@ class HomeViewModel(
         val changed = LinkedHashMap<String, SessionSummary?>()
         changedDuringFetch += changed
         val fetched = try {
-            loadable { sessions.list(SessionQuery(), limit = 50).items }
+            loadable {
+                kotlinx.coroutines.withTimeoutOrNull(LIST_READ_TIMEOUT_MS) { sessions.list(SessionQuery(), limit = 50).items }
+                    ?: throw java.io.InterruptedIOException("session list timed out")
+            }
         } finally {
             changedDuringFetch.remove(changed)
         }
+        listReadAt = if (fetched is Loadable.Ready) nowMs() else null
         // The answer was read before these live changes: they stay on top of it.
         val r = if (fetched is Loadable.Ready && changed.isNotEmpty()) {
             Loadable.Ready(changed.values.filterNotNull() + fetched.value.filter { it.id !in changed })
@@ -299,7 +366,7 @@ class HomeViewModel(
             }
         }
         if (r is Loadable.Ready) refreshActivity()
-    }
+    }.also { listLoad = it }
 
     /** Pull-to-refresh: reload sessions and usage, showing the indicator until the list is back. */
     fun pullRefresh() {

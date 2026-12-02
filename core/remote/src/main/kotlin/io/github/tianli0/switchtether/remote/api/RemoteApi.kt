@@ -172,11 +172,13 @@ class RemoteApi(
 
     suspend fun session(sessionId: String): SessionDetail = parseSessionDetail(getJson(url("v1/sessions", sessionId)))
 
-    suspend fun sessionEvents(sessionId: String, before: Long? = null, after: Long? = null, limit: Int = 200): EventPage {
+    /** [scope] `main`: without the steps that ran inside sub-agents (PROTOCOL.md §10; older desktops ignore it). */
+    suspend fun sessionEvents(sessionId: String, before: Long? = null, after: Long? = null, limit: Int = 200, scope: String? = null): EventPage {
         val u = url("v1/sessions", sessionId, "events").newBuilder().apply {
             before?.let { addQueryParameter("before", it.toString()) }
             after?.let { addQueryParameter("after", it.toString()) }
             addQueryParameter("limit", limit.toString())
+            scope?.let { addQueryParameter("scope", it) }
         }.build()
         val e = executeJson(Request.Builder().url(u).get().tagged().build())
         return withContext(Dispatchers.Default) { parseEventPage(e, limit, after == null) }

@@ -111,6 +111,42 @@ class ConflictFlowTest {
     }
 
     @Test
+    fun aFolderOpenedBeforeShowsAtOnceAndIsReadAgainBehindIt() {
+        server.enqueue(json(200, """{"path":"D:/a","entries":[{"name":"old.txt","path":"D:/a/old.txt","kind":"file"}]}"""))
+        vm.browse("D:/a")
+        await { vm.currentDir() == "D:/a" }
+        server.enqueue(json(200, """{"path":"D:/b","entries":[]}"""))
+        vm.browse("D:/b")
+        await { vm.currentDir() == "D:/b" }
+        server.takeRequest(5, TimeUnit.SECONDS)!!
+        server.takeRequest(5, TimeUnit.SECONDS)!!
+
+        // Back to a: shown from the cache in the same call, no spinner, while the desktop is read again.
+        server.enqueue(
+            MockResponse.Builder().setHeader("Content-Type", "application/json")
+                .body("""{"path":"D:/a","entries":[{"name":"new.txt","path":"D:/a/new.txt","kind":"file"}]}""")
+                .bodyDelay(400, TimeUnit.MILLISECONDS).build(),
+        )
+        vm.browse("D:/a")
+        assertEquals("D:/a", vm.currentDir())
+        assertNull(vm.state.value.navigatingTo)
+        assertEquals(listOf("old.txt"), (vm.state.value.listing as Loadable.Ready).value.entries.map { it.name })
+        await { (vm.state.value.listing as? Loadable.Ready)?.value?.entries?.map { it.name } == listOf("new.txt") }
+
+        // A failed re-read keeps the folder on screen instead of an error page.
+        server.enqueue(json(200, """{"path":"D:/b","entries":[]}"""))
+        vm.browse("D:/b")
+        await { vm.currentDir() == "D:/b" }
+        server.enqueue(json(500, """{"error":{"code":"internal","message":"x"}}"""))
+        vm.browse("D:/a")
+        server.takeRequest(5, TimeUnit.SECONDS)!!
+        server.takeRequest(5, TimeUnit.SECONDS)!!
+        server.takeRequest(5, TimeUnit.SECONDS)!!
+        Thread.sleep(200)
+        assertEquals(listOf("new.txt"), (vm.state.value.listing as Loadable.Ready).value.entries.map { it.name })
+    }
+
+    @Test
     fun navigatingDuringRefreshKeepsTheNewDirectory() {
         server.enqueue(json(200, """{"path":"D:\\p","entries":[]}"""))
         vm.browse("D:\\p")

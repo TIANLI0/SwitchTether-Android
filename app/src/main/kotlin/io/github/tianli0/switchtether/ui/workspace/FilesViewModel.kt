@@ -51,7 +51,9 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -163,6 +165,20 @@ private val HISTORY_OPS = setOf(GitOps.COMMIT, GitOps.PULL, GitOps.CHECKOUT, Git
 /** Commits per history page. */
 private const val LOG_PAGE = 50
 
+/** Folders kept for opening again at once ([FilesViewModel.browse]). */
+private const val LISTING_CACHE = 48
+
+/** A repository shown longer than this is read again when its page comes back into view. */
+private const val GIT_STALE_MS = 15_000L
+
+/** What the Git page showed for one repository, kept to show it again at once. */
+private data class GitSnapshot(
+    val status: Loadable<RepoStatus>,
+    val log: Loadable<List<GitCommit>>?,
+    val logMore: Boolean,
+    val stashes: Loadable<List<io.github.tianli0.switchtether.remote.protocol.GitStash>>?,
+)
+
 class FilesViewModel(
     private val conn: ConnectionController,
     private val gate: StepUpGate,
@@ -170,6 +186,9 @@ class FilesViewModel(
     private val store: FileStore? = null,
     /** Uploads run as user-initiated data transfer jobs (docs/ANDROID_UI.md §36); downloads do so inside [FileStore]. */
     private val transfers: io.github.tianli0.switchtether.transfer.TransferRunner = io.github.tianli0.switchtether.transfer.DirectTransfers,
+    /** The Workspace tab's last-known folders and repository, shown until the live reads arrive. */
+    private val snapshots: WorkspaceSnapshots? = null,
+    private val clock: () -> Long = System::currentTimeMillis,
     private val defaultRepo: suspend () -> String?,
 ) : ViewModel() {
     private val _state = MutableStateFlow(FilesUiState())
@@ -177,13 +196,54 @@ class FilesViewModel(
     private var uploadJob: Job? = null
     private val resolver: ContentResolver get() = resolverProvider()
 
+    /** The shared folders were read from the desktop (not only from the snapshot). */
+    private var rootsLive = false
+
+    /**
+     * Folders opened before (path and hidden-files setting → listing), most recent last: opening one
+     * again shows it at once and reads it again behind it, instead of a spinner every time.
+     */
+    private val listings = object : LinkedHashMap<String, FsListing>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, FsListing>?) = size > LISTING_CACHE
+    }
+
+    /** Status, history and stashes of repositories opened before, shown at once when one is opened again. */
+    private val gitCache = HashMap<String, GitSnapshot>()
+    private var gitLoadedAt = 0L
+
     init {
+        snapshots?.let { snaps ->
+            viewModelScope.launch {
+                val snap = snaps.load() ?: return@launch
+                _state.update { st ->
+                    st.copy(
+                        roots = if (st.roots !is Loadable.Ready && snap.roots.isNotEmpty()) Loadable.Ready(snap.roots) else st.roots,
+                        repo = st.repo ?: snap.repo,
+                    )
+                }
+            }
+            // The repository opened last is the one the hub shows next time.
+            viewModelScope.launch {
+                _state.map { it.repo }.distinctUntilChanged().collect { repo ->
+                    if (repo != null) snaps.update { it.copy(repo = repo) }
+                }
+            }
+        }
         viewModelScope.launch {
             conn.state.distinctUntilChangedBy { it::class }.collect { s ->
                 _state.update { it.copy(online = s is ConnectionState.Online) }
-                if (s is ConnectionState.Online && _state.value.roots !is Loadable.Ready) loadRoots()
+                if (s is ConnectionState.Online && !rootsLive) loadRoots()
             }
         }
+    }
+
+    private fun listingKey(path: String, hidden: Boolean) = (if (hidden) "1|" else "0|") + path
+
+    /** Keeps a listing just read for [path] (also under the path the desktop answered with). */
+    private fun keepListing(path: String, hidden: Boolean, r: Loadable<FsListing>) {
+        val l = (r as? Loadable.Ready)?.value ?: return
+        listings[listingKey(path, hidden)] = l
+        if (l.path.isNotBlank() && l.path != path) listings[listingKey(l.path, hidden)] = l
     }
 
     private fun api(): RemoteApi? = conn.apiOrNull()
@@ -192,7 +252,12 @@ class FilesViewModel(
         val api = api() ?: return
         viewModelScope.launch {
             val r = loadable { api.fsRoots().roots }
-            _state.update { it.copy(roots = r) }
+            // A failed read keeps the folders already shown (from the snapshot or before).
+            _state.update { if (r is Loadable.Failed && it.roots is Loadable.Ready) it else it.copy(roots = r) }
+            (r as? Loadable.Ready)?.value?.let { roots ->
+                rootsLive = true
+                snapshots?.update { it.copy(roots = roots) }
+            }
             if (_state.value.listing == null) r.valueOrNull?.firstOrNull()?.let { browse(it.path) }
             if (_state.value.repo == null) _state.update { it.copy(repo = runCatching { defaultRepo() }.getOrNull() ?: r.valueOrNull?.firstOrNull()?.path) }
         }
@@ -209,17 +274,28 @@ class FilesViewModel(
         browseJob?.cancel()
         refreshJob?.cancel()
         searchJob?.cancel()
+        val hidden = _state.value.showHidden
+        val cached = listings[listingKey(path, hidden)]
         _state.update {
             it.copy(
-                listing = if (it.listing is Loadable.Ready) it.listing else Loadable.Loading,
-                navigatingTo = path, refreshing = false, query = "", results = null, file = null, viewer = null,
+                // A folder seen before opens at once (and is read again behind it).
+                listing = cached?.let { l -> Loadable.Ready(l) } ?: if (it.listing is Loadable.Ready) it.listing else Loadable.Loading,
+                navigatingTo = if (cached != null) null else path, refreshing = false, query = "", results = null, file = null, viewer = null,
                 editing = false, conflict = null, confirmDiscard = false,
             )
         }
         browseJob = viewModelScope.launch {
-            val r = loadable { api.fsList(path, _state.value.showHidden) }
+            val r = loadable { api.fsList(path, hidden) }
             ensureActive()
-            _state.update { it.copy(listing = r, navigatingTo = null) }
+            keepListing(path, hidden, r)
+            _state.update { st ->
+                when {
+                    // Shown from the cache: a failed re-read keeps it; the user may have moved on.
+                    cached != null && r is Loadable.Failed -> st
+                    cached != null && (st.listing as? Loadable.Ready)?.value?.path != cached.path -> st
+                    else -> st.copy(listing = r, navigatingTo = null)
+                }
+            }
         }
     }
 
@@ -255,8 +331,10 @@ class FilesViewModel(
         if (_state.value.refreshing || _state.value.navigatingTo != null) return
         _state.update { it.copy(refreshing = true) }
         refreshJob = viewModelScope.launch {
-            val r = loadable { api.fsList(path, _state.value.showHidden) }
+            val hidden = _state.value.showHidden
+            val r = loadable { api.fsList(path, hidden) }
             ensureActive()
+            keepListing(path, hidden, r)
             _state.update { it.copy(listing = r, refreshing = false) }
         }
     }
@@ -503,7 +581,9 @@ class FilesViewModel(
         val api = api() ?: return
         if (currentDir() != dir) return
         viewModelScope.launch {
-            val r = loadable { api.fsList(dir, _state.value.showHidden) }
+            val hidden = _state.value.showHidden
+            val r = loadable { api.fsList(dir, hidden) }
+            keepListing(dir, hidden, r)
             // The user may have opened another folder meanwhile: keep that one.
             _state.update { if (it.navigatingTo == null && (it.listing as? Loadable.Ready)?.value?.path == dir) it.copy(listing = r) else it }
         }
@@ -640,12 +720,13 @@ class FilesViewModel(
     // ---- git ------------------------------------------------------------------------------------------
 
     fun setRepo(path: String) {
+        val cached = gitCache[path]
         _state.update {
             // Another repository: the session's "latest turn" no longer applies.
             val sameRepo = samePath(it.repo, path)
             it.copy(
-                repo = path, git = null, gitLog = null, gitDiff = null, gitShow = null, gitBranches = null,
-                gitCommit = null, gitStashes = null, gitLogMore = false,
+                repo = path, git = cached?.status, gitLog = cached?.log, gitDiff = null, gitShow = null, gitBranches = null,
+                gitCommit = null, gitStashes = cached?.stashes, gitLogMore = cached?.logMore == true,
                 turnFiles = if (sameRepo) it.turnFiles else emptyList(),
                 turnCwd = if (sameRepo) it.turnCwd else null,
                 onlyTurn = sameRepo && it.onlyTurn,
@@ -656,20 +737,30 @@ class FilesViewModel(
 
     /** Opens the review of a session's changes: its folder's repository, the latest turn's files first. */
     fun openReview(cwd: String, turnFiles: List<String>) {
+        val cached = gitCache[cwd]
         _state.update {
             it.copy(
-                repo = cwd, git = null, gitLog = null, gitDiff = null, gitShow = null, gitBranches = null,
-                gitCommit = null, gitStashes = null, gitLogMore = false,
+                repo = cwd, git = cached?.status, gitLog = cached?.log, gitDiff = null, gitShow = null, gitBranches = null,
+                gitCommit = null, gitStashes = cached?.stashes, gitLogMore = cached?.logMore == true,
                 turnFiles = turnFiles, turnCwd = cwd, onlyTurn = turnFiles.isNotEmpty(), commitMessage = "",
             )
         }
         loadGit()
     }
 
+    /**
+     * The Git page came into view with the repository already shown: read it again behind what is
+     * shown when that is older than [GIT_STALE_MS] (it may have changed on the computer meanwhile).
+     */
+    fun revalidateGit() {
+        if (_state.value.git is Loadable.Ready && clock() - gitLoadedAt > GIT_STALE_MS) loadGit()
+    }
+
     fun loadGit() {
         val api = api() ?: return
         val repo = _state.value.repo ?: return
-        _state.update { it.copy(git = Loadable.Loading) }
+        // What is shown stays while it is read again; only a repository not shown yet waits on a spinner.
+        _state.update { if (it.git is Loadable.Ready) it else it.copy(git = Loadable.Loading) }
         viewModelScope.launch {
             val st = loadable { api.gitStatus(repo) }
             val log = loadable { api.gitLog(repo, limit = LOG_PAGE).commits }
@@ -681,6 +772,8 @@ class FilesViewModel(
                 // A folder inside a repository opens that repository: one entry per repository,
                 // not one per subfolder that was browsed (the same status under another name).
                 val root = (st as? Loadable.Ready)?.value?.root?.takeIf { r -> r.isNotBlank() && !samePath(r, repo) }
+                // A failed re-read keeps what is shown (the refresh button says it failed via the notice-less path).
+                if (st is Loadable.Failed && it.git is Loadable.Ready) return@update it
                 it.copy(
                     repo = root ?: repo,
                     git = st,
@@ -690,6 +783,12 @@ class FilesViewModel(
                     gitManage = manage,
                     gitStashes = stashes,
                 )
+            }
+            if (st is Loadable.Ready) {
+                gitLoadedAt = clock()
+                val snap = GitSnapshot(st, log.takeIf { l -> l is Loadable.Ready }, (log as? Loadable.Ready)?.value?.size == LOG_PAGE, stashes?.takeIf { s -> s is Loadable.Ready })
+                gitCache[repo] = snap
+                _state.value.repo?.let { shown -> gitCache[shown] = snap }
             }
         }
     }

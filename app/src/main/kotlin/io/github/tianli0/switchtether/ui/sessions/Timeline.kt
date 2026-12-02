@@ -3,6 +3,7 @@ package io.github.tianli0.switchtether.ui.sessions
 import io.github.tianli0.switchtether.remote.protocol.AgentEvent
 import io.github.tianli0.switchtether.remote.protocol.EventKinds
 import io.github.tianli0.switchtether.remote.protocol.bool
+import io.github.tianli0.switchtether.remote.protocol.long
 import io.github.tianli0.switchtether.remote.protocol.str
 import io.github.tianli0.switchtether.remote.session.RenderItem
 import io.github.tianli0.coui17.patterns.SegmentPosition
@@ -129,22 +130,46 @@ fun stepTitle(item: RenderItem): String {
 /** Kinds raised inside a sub-agent that still belong in the conversation: the user has to answer them. */
 private val ACTIONABLE_KINDS = setOf(EventKinds.APPROVAL_REQUEST, EventKinds.QUESTION)
 
+/** Tool calls that start a sub-agent (Claude Code, Codex, OpenCode, DeepSeek Harness). */
+private val SPAWN_TOOLS = setOf("agent", "task", "spawn_agent")
+
+/** Whether [e] is a call that starts a sub-agent, before (or without) the sub-agent's own row. */
+fun startsSubagentCall(e: AgentEvent): Boolean {
+    if (e.kind != EventKinds.TOOL_CALL) return false
+    val name = e.data.str("name")?.lowercase() ?: return false
+    return name in SPAWN_TOOLS || name.startsWith("subagent") && name != "subagenthandback" ||
+        (e.data.str("category") == "task" && (e.data["input"] as? kotlinx.serialization.json.JsonObject)?.get("prompt") != null)
+}
+
+/**
+ * Claude Code 2.1.33x delivers a sub-agent's report to its caller as a message
+ * (`<agent-message from="…">[Subagent hand-back] …`); older desktops pass it on as a user message.
+ */
+fun isSubagentHandback(e: AgentEvent): Boolean =
+    e.kind == EventKinds.USER_MESSAGE && e.data.str("text")?.trimStart()?.startsWith("<agent-message") == true
+
 /**
  * The conversation without its sub-agents: a sub-agent's row and everything that ran inside it
  * (rows nested under it or under the call that started it) are left out; they are read on the
  * sub-agent's own page (the capsule over the conversation → Agent map → sub-agent). A permission
  * request or question raised inside a sub-agent stays, at the top level, since it waits for the user.
+ * The call that starts a sub-agent is left out from the moment it appears (its row follows), and so
+ * is the report it hands back.
  */
 fun withoutSubagentRows(items: List<RenderItem>, events: List<AgentEvent>): List<RenderItem> {
-    val subagents = events.filter { it.kind == EventKinds.SUBAGENT }
-    if (subagents.isEmpty()) return items
     // A sub-agent is known by its event id, its parent (the call that started it) and that call's id.
     val roots = HashSet<String>()
-    subagents.forEach { s ->
-        roots += s.id
-        s.parentId?.let(roots::add)
-        s.data.str("callId")?.let(roots::add)
+    events.forEach { e ->
+        if (e.kind == EventKinds.SUBAGENT) {
+            roots += e.id
+            e.parentId?.let(roots::add)
+            e.data.str("callId")?.let(roots::add)
+        } else if (startsSubagentCall(e)) {
+            roots += e.id
+            e.data.str("callId")?.let(roots::add)
+        }
     }
+    if (roots.isEmpty() && items.none { isSubagentHandback(it.event) }) return items
     val byId = HashMap<String, AgentEvent>(events.size)
     val byCallId = HashMap<String, AgentEvent>()
     events.forEach { e ->
@@ -170,8 +195,30 @@ fun withoutSubagentRows(items: List<RenderItem>, events: List<AgentEvent>): List
         when {
             item.event.kind == EventKinds.SUBAGENT -> null
             startsSubagent(item.event) -> null
-            item.depth > 0 && insideSubagent(item.event) -> if (item.event.kind in ACTIONABLE_KINDS) item.copy(depth = 0) else null
+            isSubagentHandback(item.event) -> null
+            // Whatever its depth: a page of events can start inside a sub-agent whose call is not loaded.
+            insideSubagent(item.event) -> if (item.event.kind in ACTIONABLE_KINDS) item.copy(depth = 0) else null
             else -> item
+        }
+    }
+}
+
+/**
+ * Rows that only repeat what is already on screen: "agent process started" for the same model again
+ * (Claude Code reports it at every turn, also the turns a sub-agent's hand-back starts) and token
+ * lines of turns that used no tokens.
+ */
+fun withoutRepeatedNotices(items: List<RenderItem>): List<RenderItem> {
+    var lastInit: String? = null
+    return items.filter { item ->
+        val e = item.event
+        when {
+            e.kind == EventKinds.SYSTEM && e.data.str("subtype") == "init" -> {
+                val key = e.data.str("model") ?: e.data.str("text").orEmpty()
+                (key != lastInit).also { lastInit = key }
+            }
+            e.kind == EventKinds.USAGE -> listOf("inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens").any { (e.data.long(it) ?: 0L) > 0L }
+            else -> true
         }
     }
 }

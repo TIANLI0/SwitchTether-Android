@@ -98,6 +98,10 @@ class AppContainer(private val context: Context) {
     )
 
     val sessions: SessionRepository = RemoteSessionRepository(connection, sessionCache, appScope) { pairingStore.current()?.serverId }
+
+    /** The Workspace tab's last-known terminals, folders and repository (sealed with the offline snapshot). */
+    val workspaceSnapshots: io.github.tianli0.switchtether.ui.workspace.WorkspaceSnapshots =
+        io.github.tianli0.switchtether.ui.workspace.CachedWorkspaceSnapshots(sessionCache, appScope) { pairingStore.current()?.serverId }
     val management: ManagementRepository = RemoteManagementRepository(connection, cache = sessionCache, serverId = { pairingStore.current()?.serverId })
 
     val pairing: PairingRepository = DefaultPairingRepository(

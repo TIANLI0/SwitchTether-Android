@@ -38,7 +38,7 @@ internal val RowExpandEasing = CubicBezierEasing(0.3f, 0f, 0.1f, 1f)
  * Any other change (streaming, a new page) is not armed and keeps the list's own fade.
  */
 @Stable
-class RowToggleMotion {
+class RowToggleMotion(private val now: () -> Long = SystemClock::uptimeMillis) {
     private var armedAt = Long.MIN_VALUE / 2
     private var armed = false
     private var previous: List<TimelineRow>? = null
@@ -47,6 +47,16 @@ class RowToggleMotion {
     /** Keys of rows that came in with the last toggle; read once when such a row is first composed. */
     internal var entering: Set<String> = emptySet()
         private set
+
+    /**
+     * Whether the row [key] is composed as part of the last toggle, so it grows in. Only during
+     * that toggle's motion: a row of an opened group that is composed later — scrolled into view
+     * further down — is simply there. (It used to grow from nothing whenever it came into view, so
+     * the rows below kept being pushed while the finger moved: scrolling through opened steps felt
+     * sticky.)
+     */
+    internal fun isEntering(key: String): Boolean =
+        key in entering && now() - armedAt < ROW_EXPAND_MS
 
     /** Keys of the ghosts still folding away. */
     internal var leavingKeys by mutableStateOf(emptySet<String>())
@@ -58,21 +68,21 @@ class RowToggleMotion {
 
     /** The user opened or closed a group: animate the rows this changes. */
     fun arm() {
-        armedAt = SystemClock.uptimeMillis()
+        armedAt = now()
         armed = true
     }
 
     /** True while a toggle's rows are still moving: the list must not jump to its end meanwhile. */
-    fun settling(): Boolean = SystemClock.uptimeMillis() - armedAt < ROW_EXPAND_MS + SETTLE_MARGIN_MS
+    fun settling(): Boolean = now() - armedAt < ROW_EXPAND_MS + SETTLE_MARGIN_MS
 
     /** Feeds the rows of this composition; returns them with the ghosts of closed rows in place. */
     internal fun onRows(rows: List<TimelineRow>): List<TimelineRow> {
         val old = previous
         previous = rows
-        val now = SystemClock.uptimeMillis()
-        if (old != null && old !== rows && armed && now - armedAt < ARM_WINDOW_MS) {
+        val at = now()
+        if (old != null && old !== rows && armed && at - armedAt < ARM_WINDOW_MS) {
             armed = false
-            armedAt = now
+            armedAt = at
             val diff = toggleDiff(old, rows)
             entering = diff.entering
             val live = rows.mapTo(HashSet()) { it.key }
@@ -152,7 +162,7 @@ internal fun RowToggleMotion.ExpireGhosts() {
  */
 @Composable
 internal fun rememberRowReveal(key: String, motion: RowToggleMotion): Animatable<Float, *> {
-    val reveal = remember { Animatable(if (key in motion.entering) 0f else 1f) }
+    val reveal = remember { Animatable(if (motion.isEntering(key)) 0f else 1f) }
     val target = if (key in motion.leavingKeys) 0f else 1f
     LaunchedEffect(target) {
         if (reveal.value != target) reveal.animateTo(target, tween(ROW_EXPAND_MS, easing = RowExpandEasing))

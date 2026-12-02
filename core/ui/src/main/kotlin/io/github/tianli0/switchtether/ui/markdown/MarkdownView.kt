@@ -37,6 +37,12 @@ import io.github.tianli0.switchtether.ui.code.CodeBlockView
 import io.github.tianli0.switchtether.ui.theme.LocalDevColors
 
 /**
+ * Body text style of [MarkdownView] where it sits inside a denser card (tool output: `body2`);
+ * null = the conversation's `body1`.
+ */
+val LocalMarkdownBodyStyle = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.ui.text.TextStyle?> { null }
+
+/**
  * Native Compose markdown renderer (no WebView). Parsing is memoized per [markdown] string, so a
  * streaming message that grows re-parses only when its text changes.
  */
@@ -74,7 +80,7 @@ private fun MdBlockView(
     val colors = inlineColors()
     val textColor = COUITheme.colorScheme.onSurface
     // Explicit SansSerif + FontSynthesis.All ensures **bold** renders reliably for both Latin and CJK.
-    val baseBody = COUITheme.textStyles.body1.copy(fontFamily = FontFamily.SansSerif, fontSynthesis = FontSynthesis.All)
+    val baseBody = (LocalMarkdownBodyStyle.current ?: COUITheme.textStyles.body1).copy(fontFamily = FontFamily.SansSerif, fontSynthesis = FontSynthesis.All)
     when (block) {
         is MdBlock.Heading -> {
             val style = when (block.level) {

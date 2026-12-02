@@ -14,7 +14,10 @@ import io.github.suqi8.coui.kmp.window.WindowAlertDialog
 import io.github.tianli0.switchtether.R
 import io.github.tianli0.switchtether.remote.command.CommandStatus
 
-/** COUI confirmation with a filled primary action and a distinct destructive action. */
+/**
+ * COUI confirmation whose confirming action is a filled capsule: the accent, or red when it
+ * [destructive]ly ends or deletes something (a red label alone read as text, not as the button).
+ */
 @Composable
 fun ConfirmDialog(
     show: Boolean,
@@ -38,6 +41,7 @@ fun ConfirmDialog(
         style = AlertDialogStyle.Bottom,
         recommendedButton = AlertDialogButton.Positive,
         dangerButton = if (destructive) AlertDialogButton.Positive else null,
+        filledDangerButton = true,
         content = content,
     )
 }

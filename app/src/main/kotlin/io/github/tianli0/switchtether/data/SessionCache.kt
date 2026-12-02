@@ -1,10 +1,13 @@
 package io.github.tianli0.switchtether.data
 
 import io.github.tianli0.switchtether.remote.protocol.AgentEvent
+import io.github.tianli0.switchtether.remote.protocol.FsEntry
 import io.github.tianli0.switchtether.remote.protocol.ModelOptions
 import io.github.tianli0.switchtether.remote.protocol.ProtocolJson
 import io.github.tianli0.switchtether.remote.protocol.QuotaView
 import io.github.tianli0.switchtether.remote.protocol.SessionSummary
+import io.github.tianli0.switchtether.remote.protocol.ShellInfo
+import io.github.tianli0.switchtether.remote.protocol.TerminalInfo
 import io.github.tianli0.switchtether.remote.protocol.UsageSummary
 import io.github.tianli0.switchtether.security.BlobCipher
 import java.io.File
@@ -42,6 +45,19 @@ data class ManagementSnapshot(
 )
 
 /**
+ * The Workspace tab as last seen from one computer: its terminals and shells, the shared folders
+ * and the repository last opened. Painted at once when the tab opens (also after a restart and
+ * while the computer is away); the live reads replace it.
+ */
+data class WorkspaceSnapshot(
+    val terminals: List<TerminalInfo> = emptyList(),
+    val shells: List<ShellInfo> = emptyList(),
+    val roots: List<FsEntry> = emptyList(),
+    val repo: String? = null,
+    val savedAtMs: Long = 0L,
+)
+
+/**
  * Offline snapshot of what the phone last saw from a paired computer, shown while the computer is
  * asleep / unreachable and before the first connection of a fresh start ("离线快照 · 10:42"). The
  * computer stays the source of truth: the first successful load replaces everything here.
@@ -52,6 +68,8 @@ data class ManagementSnapshot(
  * - **Conversation events**: `filesDir/session-cache/<server>/events/<session>.bin` (bounded by
  *   [maxConversations], [maxEventsPerConversation], and [maxBytes], LRU evicted from memory + disk)
  * - **Quota & usage summaries**: `filesDir/session-cache/<server>/management.bin`
+ * - **Workspace hub** (terminals, shells, shared folders, last repository):
+ *   `filesDir/session-cache/<server>/workspace.bin`
  *
  * Everything is keyed by the computer's server id, so two computers never mix. [clear] (unpair,
  * revoke, "clear caches") drops memory, deletes the files and destroys the key. Earlier versions
@@ -83,6 +101,15 @@ class SessionCache(
         val summaries: List<StoredSummaryEntry> = emptyList(),
     )
 
+    @Serializable
+    private data class StoredWorkspace(
+        val savedAtMs: Long,
+        val terminals: List<TerminalInfo> = emptyList(),
+        val shells: List<ShellInfo> = emptyList(),
+        val roots: List<FsEntry> = emptyList(),
+        val repo: String? = null,
+    )
+
     private data class Key(val serverId: String, val sessionId: String)
 
     private class Entry(val snapshot: EventsSnapshot, val bytes: Long)
@@ -92,6 +119,7 @@ class SessionCache(
     private val lists = HashMap<String, ListSnapshot>()
     private val presentations = HashMap<String, List<ConversationPresentation>>()
     private val managementMap = HashMap<String, ManagementSnapshot>()
+    private val workspaceMap = HashMap<String, WorkspaceSnapshot>()
 
     /** Access-ordered: iteration starts at the least recently used conversation. */
     private val conversations = LinkedHashMap<Key, Entry>(16, 0.75f, true)
@@ -104,6 +132,8 @@ class SessionCache(
     private fun eventsDir(serverId: String) = File(serverDir(serverId), "events")
     private fun eventFile(serverId: String, sessionId: String) = File(eventsDir(serverId), safe(sessionId) + ".bin")
     private fun managementFile(serverId: String) = File(serverDir(serverId), "management.bin")
+    private fun workspaceFile(serverId: String) = File(serverDir(serverId), "workspace.bin")
+    private fun workspaceAad(serverId: String) = "switchtether-workspace:v1:$serverId".toByteArray(Charsets.UTF_8)
 
     private fun listAad(serverId: String) = "switchtether-session-list:v1:$serverId".toByteArray(Charsets.UTF_8)
     private fun eventsAad(serverId: String, sessionId: String) =
@@ -286,11 +316,43 @@ class SessionCache(
         Unit
     }
 
+    /** Last-known Workspace hub of [serverId] (memory first, then encrypted disk). */
+    fun loadWorkspace(serverId: String): WorkspaceSnapshot? = synchronized(lock) {
+        dropLegacy()
+        workspaceMap[serverId]?.let { return it }
+        val c = cipher ?: return null
+        val snap = runCatching {
+            val sealed = workspaceFile(serverId).takeIf { it.isFile }?.readBytes() ?: return null
+            val plain = c.open(sealed, workspaceAad(serverId)) ?: return null
+            ProtocolJson.decodeFromString(StoredWorkspace.serializer(), plain.toString(Charsets.UTF_8))
+        }.getOrNull()?.let { WorkspaceSnapshot(it.terminals, it.shells, it.roots, it.repo, it.savedAtMs) }
+        snap?.also { workspaceMap[serverId] = it }
+    }
+
+    /** Changes part of the Workspace hub of [serverId] ([change] gets the last one, or an empty one). */
+    fun updateWorkspace(serverId: String, change: (WorkspaceSnapshot) -> WorkspaceSnapshot) = synchronized(lock) {
+        val before = loadWorkspace(serverId) ?: WorkspaceSnapshot()
+        val snap = change(before).copy(savedAtMs = now())
+        if (snap.copy(savedAtMs = before.savedAtMs) == before) return@synchronized
+        workspaceMap[serverId] = snap
+        val c = cipher ?: return@synchronized
+        runCatching {
+            val encoded = ProtocolJson.encodeToString(
+                StoredWorkspace.serializer(),
+                StoredWorkspace(snap.savedAtMs, snap.terminals, snap.shells, snap.roots, snap.repo),
+            )
+            val sealed = c.seal(encoded.toByteArray(Charsets.UTF_8), workspaceAad(serverId))
+            if (sealed != null) write(workspaceFile(serverId), sealed) else workspaceFile(serverId).delete()
+        }
+        Unit
+    }
+
     /** Drops everything kept for one computer (it was replaced by another pairing). */
     fun forget(serverId: String) = synchronized(lock) {
         lists.remove(serverId)
         presentations.remove(serverId)
         managementMap.remove(serverId)
+        workspaceMap.remove(serverId)
         val it = conversations.entries.iterator()
         while (it.hasNext()) {
             val e = it.next()
@@ -308,6 +370,7 @@ class SessionCache(
         lists.clear()
         presentations.clear()
         managementMap.clear()
+        workspaceMap.clear()
         conversations.clear()
         totalBytes = 0
         dir.deleteRecursively()

@@ -121,7 +121,7 @@ data class SubagentState(
     ): SubagentState {
         // As in the conversation: the rolling status is not a row, and agents it started open on
         // their own page (the capsule under the title) instead of being drawn inline.
-        val items = withoutSubagentRows(log.renderItems(collapsed).filter { it.event.kind != EventKinds.STATUS }, log.events)
+        val items = withoutRepeatedNotices(withoutSubagentRows(log.renderItems(collapsed).filter { it.event.kind != EventKinds.STATUS }, log.events))
         return copy(
             log = log,
             collapsed = collapsed,

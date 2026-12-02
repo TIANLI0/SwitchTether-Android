@@ -24,6 +24,7 @@ import io.github.tianli0.switchtether.ui.common.CommandPrompt
 import io.github.tianli0.switchtether.ui.common.Loadable
 import io.github.tianli0.switchtether.ui.common.UiError
 import io.github.tianli0.switchtether.ui.home.HomeViewModel
+import kotlinx.coroutines.launch
 import io.github.tianli0.switchtether.ui.onboarding.CodeError
 import io.github.tianli0.switchtether.ui.onboarding.PairingUiState
 import io.github.tianli0.switchtether.ui.onboarding.PairingViewModel
@@ -596,6 +597,55 @@ class ViewModelTest {
         assertEquals(1, st.waitingCount)
         val failed = st.usageToday as Loadable.Failed
         assertEquals(UiError.Kind.BACKEND_UNAVAILABLE, failed.error.kind)
+    }
+
+    @Test
+    fun homeCatchesUpWithAChangeTheEventStreamDidNotDeliver() = runTest(dispatcher) {
+        val repo = FakeSessionRepository().apply { sessions = listOf(summary("a", status = "busy")) }
+        val mgmt = object : ManagementRepository by unavailableManagement() {}
+        val vm = HomeViewModel(FakeConnection(), repo, mgmt, nowMs = { testScheduler.currentTime })
+        advanceUntilIdle()
+        assertEquals("busy", vm.state.value.live.single().status)
+
+        // The turn ended while the stream was down: no event says so.
+        repo.sessions = listOf(summary("a", status = "idle"))
+        val follow = backgroundScope.launch { vm.followActivity() }
+        advanceTimeBy(io.github.tianli0.switchtether.ui.home.LIST_POLL_MS + 10_001)
+        assertEquals("idle", vm.state.value.live.single().status)
+        follow.cancel()
+
+        // Leaving Home and coming back after a while re-reads at once; a failed read is retried.
+        repo.listHandler = { _, _ -> throw java.io.IOException("relay: timeout") }
+        advanceTimeBy(io.github.tianli0.switchtether.ui.home.LIST_STALE_MS * 2)
+        repo.sessions = listOf(summary("a", status = "waiting"))
+        val calls = repo.listCalls
+        val back = backgroundScope.launch { vm.followActivity() }
+        runCurrent()
+        assertEquals(calls + 1, repo.listCalls)
+        repo.listHandler = null
+        advanceTimeBy(10_001)
+        assertEquals("waiting", vm.state.value.live.single().status)
+        back.cancel()
+    }
+
+    @Test
+    fun homeRereadsTheListWhenTheStreamShowsWorkInASessionListedAsIdle() = runTest(dispatcher) {
+        val repo = FakeSessionRepository().apply { sessions = listOf(summary("a", status = "idle")) }
+        val mgmt = object : ManagementRepository by unavailableManagement() {}
+        val vm = HomeViewModel(FakeConnection(), repo, mgmt, nowMs = { testScheduler.currentTime })
+        advanceUntilIdle()
+        advanceTimeBy(10_000)
+        // Its `session.upserted` (busy) was lost; a step of the new turn still arrives.
+        repo.sessions = listOf(summary("a", status = "busy"))
+        val calls = repo.listCalls
+        repo.changeFlow.emit(io.github.tianli0.switchtether.domain.SessionChange.Event(io.github.tianli0.switchtether.remote.protocol.AgentEvent(id = "e1", sessionId = "a", kind = "tool_call")))
+        advanceUntilIdle()
+        assertEquals(calls + 1, repo.listCalls)
+        assertEquals("busy", vm.state.value.live.single().status)
+        // More steps of the same turn: the list now agrees, nothing more is read.
+        repo.changeFlow.emit(io.github.tianli0.switchtether.domain.SessionChange.Event(io.github.tianli0.switchtether.remote.protocol.AgentEvent(id = "e2", sessionId = "a", kind = "tool_call")))
+        advanceUntilIdle()
+        assertEquals(calls + 1, repo.listCalls)
     }
 
     @Test

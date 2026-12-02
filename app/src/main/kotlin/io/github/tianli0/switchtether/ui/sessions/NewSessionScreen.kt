@@ -891,6 +891,9 @@ fun NewSessionSheet(show: Boolean, onDismiss: () -> Unit, onPickFolder: () -> Un
         show = show,
         title = stringResource(R.string.new_session_title),
         onDismissRequest = onDismiss,
+        // Always the full height: switching the agent tab changes what the form holds (Harness's web
+        // row, earlier conversations to continue, model options), and a wrapping panel jumped each time.
+        fullHeight = true,
         confirm = SheetConfirm(
             text = stringResource(if (busy != null) R.string.state_loading else R.string.new_session_start_short),
             enabled = state.canStart && busy == null,
@@ -939,7 +942,7 @@ fun NewSessionSheet(show: Boolean, onDismiss: () -> Unit, onPickFolder: () -> Un
             intakeReport(dropContext, plan)?.let { android.widget.Toast.makeText(dropContext, it, android.widget.Toast.LENGTH_LONG).show() }
         }
         Box(Modifier.fillMaxWidth().nestedScroll(keepFlingInside).contentDropTarget(onHover = { dropHover = it }, onDrop = onDrop)) {
-            // Wrap short forms. The sheet itself caps the scrolling viewport at the status bar.
+            // The panel has a fixed (full) height; the form scrolls inside it when it is longer.
             Column(Modifier.verticalScroll(rememberPageScrollState(), flingBehavior = io.github.tianli0.coui17.patterns.pageFlingBehavior())) {
                 if (heldFiles > 0) {
                     io.github.tianli0.coui17.patterns.NoticeBanner(

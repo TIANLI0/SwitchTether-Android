@@ -63,6 +63,7 @@ import io.github.suqi8.coui.kmp.basic.Icon
 import io.github.suqi8.coui.kmp.basic.LinearProgressIndicator
 import io.github.suqi8.coui.kmp.basic.RadioButton
 import io.github.suqi8.coui.kmp.basic.RotatingProgressIndicator
+import io.github.tianli0.coui17.patterns.shimmer
 import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import io.github.tianli0.switchtether.R
@@ -298,8 +299,8 @@ fun AssistantMessage(item: RenderItem, ctx: RenderContext) {
             SubtleMeta(listOfNotNull(shortClock(item.event.ts).ifEmpty { null }, d.str("model")).joinToString(" · "), Modifier.weight(1f, fill = copyable))
             if (item.event.streaming) {
                 val streamingLabel = stringResource(R.string.render_streaming)
-                Spacer(Modifier.size(6.dp))
-                RotatingProgressIndicator(color = COUITheme.colorScheme.primary, size = 14.dp, ringDiameter = 11.2.dp, strokeWidth = 2.dp, modifier = Modifier.semantics { contentDescription = streamingLabel })
+                Spacer(Modifier.size(8.dp))
+                io.github.tianli0.coui17.patterns.PulseDot(COUITheme.colorScheme.primary, active = true, size = 7.dp, modifier = Modifier.semantics { contentDescription = streamingLabel })
             } else if (copyable) {
                 // Selecting text inside a scrolling list is fiddly on a phone: one tap copies the whole reply.
                 // The glyph (not the 36dp touch area) ends at the page's content edge.
@@ -451,16 +452,30 @@ private fun ImageThumb(bytes: ByteArray?, label: String?, onClick: () -> Unit, o
     }
 }
 
+/**
+ * A `reasoning` row. While the agent is still thinking (the event streams) its title reads
+ * "思考中…" with a light band sweeping over it. Claude often keeps its thinking to itself (an empty
+ * or redacted block): such a row has nothing to open, so once it is done it says "已思考" and, when
+ * the next event tells, for how long ([thoughtMs]).
+ */
 @Composable
-fun Reasoning(item: RenderItem) {
+fun Reasoning(item: RenderItem, thoughtMs: Long? = null, thinking: Boolean = item.event.streaming) {
     val d = item.event.data
     var open by rememberSaveable(item.key) { mutableStateOf(false) }
     val text = d.str("text").orEmpty()
     val secondary = COUITheme.colorScheme.onSurfaceVariantSummary
+    val title = when {
+        thinking -> stringResource(R.string.render_thinking_now)
+        d.bool("summary") == true -> stringResource(R.string.render_reasoning_summary)
+        text.isNotBlank() -> stringResource(R.string.render_thinking)
+        thoughtMs != null && thoughtMs >= 1_000 -> stringResource(R.string.render_thought_for, io.github.tianli0.switchtether.ui.sessions.durationText(thoughtMs))
+        else -> stringResource(R.string.render_thought)
+    }
     Column(Modifier.fillMaxWidth()) {
         CollapsibleRow(
             icon = AppIcons.Thinking,
-            title = stringResource(if (d.bool("summary") == true) R.string.render_reasoning_summary else R.string.render_thinking),
+            title = title,
+            titleModifier = Modifier.shimmer(thinking),
             subtitle = if (open) null else text.lineSequence().firstOrNull { it.isNotBlank() }?.trim(),
             expanded = open,
             // The preview line goes when it opens: the row shrinks with the body's motion, not in one frame.
@@ -532,6 +547,8 @@ fun ToolCall(item: RenderItem, ctx: RenderContext) {
             icon = categoryIcon(category),
             iconTint = if (status == StepStatus.Failed) dev.danger else COUITheme.colorScheme.primary,
             title = io.github.tianli0.switchtether.ui.sessions.stepTitle(item),
+            // A step at work: a band of the accent sweeps over its title.
+            titleModifier = Modifier.shimmer(status == StepStatus.Running || status == StepStatus.Pending, COUITheme.colorScheme.primary),
             subtitle = listOfNotNull(
                 d.str("name"),
                 fileRange,
@@ -565,16 +582,21 @@ fun ToolCall(item: RenderItem, ctx: RenderContext) {
                 }
                 // A Read tool's input is only the path (and the range) the row above already shows;
                 // a command that read the file is still shown.
-                if (input != null && input.toString() != "{}" && !(filePath != null && isRead && command == null)) {
+                if (command != null && input != null) {
                     SectionLabel(stringResource(R.string.render_input))
-                    if (command != null) {
-                        // Wrap / copy are small icons in the block's own header, not buttons above it.
-                        SelectionContainer { CodeBlockView(command, "bash", softWrap = true, wrapToggle = true) }
-                        input.obj()?.str("cwd")?.let { cwd ->
-                            SectionLabel(stringResource(R.string.command_directory))
-                            SelectionContainer { CodeBlockView(cwd, null, softWrap = true) }
-                        }
-                    } else CodeBlockView(remember(input) { prettyJson(input).take(PREVIEW_CHARS * 2) }, "json")
+                    // Wrap / copy are small icons in the block's own header, not buttons above it.
+                    SelectionContainer { CodeBlockView(command, "bash", softWrap = true, wrapToggle = true) }
+                    input.obj()?.str("cwd")?.let { cwd ->
+                        SectionLabel(stringResource(R.string.command_directory))
+                        SelectionContainer { CodeBlockView(cwd, null, softWrap = true) }
+                    }
+                } else if (input != null && !(filePath != null && isRead)) {
+                    // What was asked, as labelled fields (pattern, where, query, page, prompt), never JSON.
+                    val fields = remember(input) { io.github.tianli0.switchtether.remote.session.ToolView.inputFields(d.str("name"), category, input.obj()) }
+                    if (fields.isNotEmpty()) {
+                        SectionLabel(stringResource(R.string.render_input))
+                        ToolInputFields(fields, ctx)
+                    }
                 }
                 d.str("backgroundSummary")?.let { summary ->
                     SectionLabel(stringResource(R.string.render_background_task))
@@ -588,7 +610,7 @@ fun ToolCall(item: RenderItem, ctx: RenderContext) {
                     ReadImage(filePath!!, ctx)
                 } else if (result != null) {
                     SectionLabel(stringResource(if (filePath != null && isRead) R.string.render_file_content else R.string.render_output))
-                    ResultBody(result.id, result.data, ctx)
+                    ToolResultBody(d, result.id, result.data, ctx)
                 } else if (status == StepStatus.Running || status == StepStatus.Pending) {
                     Spacer(Modifier.size(8.dp))
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
@@ -758,6 +780,34 @@ private fun ResultBody(eventId: String, d: JsonObject, ctx: RenderContext) {
         Text(stringResource(R.string.render_exit_code, exit.toInt()), style = COUITheme.textStyles.footnote2, color = dev.danger, modifier = Modifier.padding(bottom = 4.dp))
     }
     OutputBlock(eventId, d.str("text").orEmpty(), d.bool("truncated") == true, d.bool("isError") == true, d.long("bytes"), ctx)
+}
+
+/**
+ * A tool's output in its own shape when it has one (search links, file lists, grep matches, a JSON
+ * answer), else as text. A cut preview keeps the "load full output" action under it.
+ */
+@Composable
+private fun ToolResultBody(call: JsonObject, eventId: String, d: JsonObject, ctx: RenderContext) {
+    val payload = ctx.payloadOf(eventId)
+    val text = payload?.text?.takeIf { it.length > d.str("text").orEmpty().length } ?: d.str("text")
+    val failed = d.bool("isError") == true || (d.long("exitCode")?.let { it != 0L } == true)
+    val shaped = remember(call, text, failed) {
+        if (failed) null else io.github.tianli0.switchtether.remote.session.ToolView.output(call.str("name"), call.str("category"), call["input"].obj(), text)
+    }
+    if (shaped == null) {
+        ResultBody(eventId, d, ctx)
+        return
+    }
+    Column(Modifier.fillMaxWidth()) {
+        ToolOutputView(shaped, ctx)
+        if (d.bool("truncated") == true && payload?.complete != true) {
+            LinkButton(
+                text = if (payload?.loading == true) stringResource(R.string.state_loading) else stringResource(R.string.render_load_full, d.long("bytes")?.let(Formatters::bytes) ?: ""),
+                onClick = { ctx.onLoadPayload(eventId) },
+                enabled = ctx.online && payload?.loading != true,
+            )
+        }
+    }
 }
 
 @Composable
@@ -969,7 +1019,11 @@ fun ApprovalRequest(item: RenderItem, ctx: RenderContext) {
         if (!resolved && d.str("command") == null) {
             d["input"]?.takeIf { (it as? JsonObject)?.isNotEmpty() ?: (it.toString() != "{}") }?.let { inp ->
                 Spacer(Modifier.size(8.dp))
-                CodeBlockView(remember(inp) { prettyJson(inp).take(PREVIEW_CHARS) }, "json")
+                val toolName = d.str("toolName")
+                val fields = remember(inp, toolName) {
+                    io.github.tianli0.switchtether.remote.session.ToolView.inputFields(toolName, io.github.tianli0.switchtether.remote.session.ToolView.categoryOf(toolName), inp.obj())
+                }
+                if (fields.isNotEmpty()) ToolInputFields(fields, ctx) else CodeBlockView(remember(inp) { prettyJson(inp).take(PREVIEW_CHARS) }, "json")
             }
         }
         if (resolved) {
@@ -1290,7 +1344,8 @@ fun Subagent(item: RenderItem, ctx: RenderContext) {
     val d = item.event.data
     val dev = LocalDevColors.current
     val status = StepStatus.parse(d.str("status"))
-    val result = d.str("result")?.takeIf { it.isNotBlank() }
+    // Without the bookkeeping Claude Code adds for the model (usage, "agentId: … use SendMessage").
+    val result = d.str("result")?.let { io.github.tianli0.switchtether.remote.session.ToolView.cleanAgentResult(it) }?.takeIf { it.isNotBlank() }
     val summary = d.str("summary")?.takeIf { it.isNotBlank() }
     val running = status == StepStatus.Running || status == StepStatus.Pending
     val hasBody = result != null || summary != null || running

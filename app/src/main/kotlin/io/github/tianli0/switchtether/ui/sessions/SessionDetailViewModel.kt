@@ -229,9 +229,11 @@ data class SessionDetailState(
         outgoing: List<OutgoingMessage> = this.outgoing,
     ): SessionDetailState {
         // Sub-agents are not drawn in the conversation: they open on their own page.
-        val items = withoutSubagentRows(
-            log.renderItems(collapsed).filter { it.event.id != ROLLING_STATUS_ID && !isLowValueSystem(it.event) },
-            log.events,
+        val items = withoutRepeatedNotices(
+            withoutSubagentRows(
+                log.renderItems(collapsed).filter { it.event.id != ROLLING_STATUS_ID && !isLowValueSystem(it.event) },
+                log.events,
+            ),
         )
         val pendingOut = reconcileOutgoing(outgoing, log)
         val busy = detail.valueOrNull?.summary?.let { it.isLive && it.status == "busy" } == true
@@ -281,6 +283,9 @@ class SessionDetailViewModel(
 
     /** Full outputs loaded on demand via the payload endpoint (memory only). */
     val payloads = mutableStateMapOf<String, PayloadState>()
+
+    /** Which reasoning blocks are still going on and how long finished ones took (as seen live). */
+    val thinkingClock = ThinkingClock()
 
     /** Branch lines of Claude Code sub-agents (agent id → latest steps), see [loadSubagentPreview]. */
     val subagentPreviews = mutableStateMapOf<String, io.github.tianli0.switchtether.ui.sessions.render.SubagentPreview>()
@@ -567,6 +572,7 @@ class SessionDetailViewModel(
                 } else {
                     _state.update { it.derive(log = log).copy(hasMoreBefore = page.hasMoreBefore, events = Loadable.Ready(Unit)).liveAgain() }
                 }
+                thinkingClock.seed(_state.value.log.events, d.valueOrNull?.summary?.let { it.isLive && it.status in setOf("busy", "running") } == true)
                 d.valueOrNull?.pendingRequests?.let { applyEvents(it) }
                 endStaleWait(d)
                 flushWaiting()
@@ -723,7 +729,11 @@ class SessionDetailViewModel(
     /** Live updates replace by event id (§10.2). */
     fun applyEvents(events: List<AgentEvent>) {
         _state.update { st ->
-            val log = st.log.upsert(events)
+            // A sub-agent's steps come over the stream too; they are read on its own page.
+            val own = io.github.tianli0.switchtether.remote.session.SubagentInternals.drop(events, st.log.events)
+            if (own.isEmpty()) return@update st
+            thinkingClock.observe(own)
+            val log = st.log.upsert(own)
             if (log === st.log) st else st.derive(log = log)
         }
     }

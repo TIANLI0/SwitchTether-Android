@@ -38,6 +38,13 @@ data class RenderContext(
     val onToggleCollapse: (eventId: String) -> Unit,
     val isCollapsed: (eventId: String) -> Boolean,
     val onLink: (String) -> Unit,
+    /** How long the agent thought, for a finished `reasoning` row (null = not known). */
+    val thoughtMs: (eventId: String) -> Long? = { null },
+    /**
+     * Whether a `reasoning` row is still going on; null = not tracked here, then the event's own
+     * `streaming` flag tells.
+     */
+    val isThinking: ((eventId: String) -> Boolean)? = null,
     /** Opens a file on the computer (the one a Read / Edit / Write step is about) in the viewer; null = not offered. */
     val onOpenFile: ((path: String) -> Unit)? = null,
     val onLoadImageBytes: (suspend (path: String) -> ByteArray?)? = null,
@@ -73,7 +80,7 @@ object AgentEventRegistry {
     val renderers: Map<String, EventRenderer> = mapOf(
         EventKinds.USER_MESSAGE to { i, c -> UserMessage(i, c) },
         EventKinds.ASSISTANT_MESSAGE to { i, c -> AssistantMessage(i, c) },
-        EventKinds.REASONING to { i, _ -> Reasoning(i) },
+        EventKinds.REASONING to { i, c -> Reasoning(i, c.thoughtMs(i.key), c.isThinking?.invoke(i.key) ?: i.event.streaming) },
         EventKinds.TOOL_CALL to { i, c -> ToolCall(i, c) },
         EventKinds.TOOL_RESULT to { i, c -> ToolResultStandalone(i, c) },
         EventKinds.FILE_CHANGE to { i, c -> FileChange(i, c) },

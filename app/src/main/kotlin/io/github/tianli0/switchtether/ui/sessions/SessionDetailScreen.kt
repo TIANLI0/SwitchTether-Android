@@ -244,6 +244,8 @@ fun SessionDetailScreen(
             onWantSubagentPreview = vm::loadSubagentPreview,
             onToggleCollapse = vm::toggleCollapse,
             isCollapsed = { it in vm.state.value.collapsed },
+            thoughtMs = vm.thinkingClock::durationMs,
+            isThinking = vm.thinkingClock::isThinking,
             onLink = { link ->
                 // A link to a file on the desktop opens in the local viewer (pdf / image / video / audio / other app).
                 val path = io.github.tianli0.switchtether.files.FileTypes.resolveChatPath(link, summary?.cwd)
@@ -827,8 +829,6 @@ fun SessionDetailContent(
                             onOpenDshWeb = onOpenDshWeb,
                             onOpenTerminal = summary?.terminalId?.let { tid -> { onOpenTerminal(tid) } },
                             onOpenChanges = onOpenChanges,
-                            costLabel = usageBreakdown?.let { costChipLabel(it) },
-                            onOpenCost = { showCost = true },
                         )
                     }
                 }
@@ -875,6 +875,9 @@ fun SessionDetailContent(
         detail = state.detail.valueOrNull,
         activity = state.rollingStatus?.data?.takeIf { it.str("state") !in setOf("idle", "completed", null) }?.let { listOfNotNull(statusStateLabel(it.str("state")).ifEmpty { null }, it.str("detail")).joinToString(" · ") },
         activeFallback = subagentRunning + backgroundTasks.second,
+        costLabel = usageBreakdown?.let { costChipLabel(it) },
+        // The cost sheet opens over the page, not over this sheet.
+        onOpenCost = { showInfo = false; showCost = true },
         onDismiss = { showInfo = false },
         // The sheet closes first: the confirmation is a dialog of the page, not of the sheet.
         onEndSession = onEndSession?.let { end -> { showInfo = false; end() } },
@@ -891,10 +894,12 @@ fun SessionDetailContent(
 }
 
 /**
- * Capsules floating over the top of the conversation (what it is doing, who waits, how it is
- * attached, limits, branch, terminal, sub-agents, session tools): no background and no row of
- * their own; messages scroll underneath. Only the capsules take touches; tapping the row opens
- * the full info sheet.
+ * Capsules floating over the top of the conversation: what it is doing (or what it waits for),
+ * then what can be opened (terminal, sub-agents, background tasks, session tools, the Harness web
+ * UI, branch, this turn's changes; the permission mode shows in the composer below). No background
+ * and no row of their own; messages scroll underneath. Only the capsules take touches; tapping the row opens the info sheet, which
+ * holds what the title bar already says or rarely matters (project, model, how it is attached, how
+ * far the phone may act, cost).
  */
 @Composable
 private fun StatusChipRow(
@@ -911,9 +916,6 @@ private fun StatusChipRow(
     /** Background shells of the session: (all, still running). */
     backgroundTasks: Pair<Int, Int> = 0 to 0,
     onOpenChanges: (() -> Unit)? = null,
-    /** Cost capsule label (money, or tokens without a cost); null = no usage reported yet. */
-    costLabel: String? = null,
-    onOpenCost: () -> Unit = {},
 ) {
     val dev = LocalDevColors.current
     val s = state.detail.valueOrNull?.summary ?: return
@@ -932,24 +934,17 @@ private fun StatusChipRow(
             val activeFallback = subagentRunning + backgroundTasks.second
             val shownStatus = if (s.waitingFor != null) "waiting" else s.displayStatus(activeFallback)
             val statusColor = if (s.isLive || shownStatus == "error") sessionStatusColor(shownStatus) else dev.neutral
+            // One capsule for the state: what it waits for says more than "waiting" next to it.
+            val waitingFor = s.waitingFor
             val statusText = when {
+                waitingFor != null -> waitingLabel(waitingFor)
                 shownStatus == "error" || s.isLive && shownStatus == "waiting" -> statusLabel(shownStatus)
                 s.isLive -> sessionStatusLabel(s, activeFallback)
                 else -> stringResource(R.string.badge_ended)
             }
-            InfoChip(statusText, dot = statusColor)
-            s.waitingFor?.let { InfoChip(waitingLabel(it), dot = dev.warn) }
-            if (s.isAttached) InfoChip(io.github.tianli0.switchtether.ui.common.attachedLabel(s), dot = COUITheme.colorScheme.primary)
-            // Full control is the normal case and needs no capsule; limits do.
-            // How far the phone may act is not a state: an icon, not a second coloured dot beside "busy".
-            if (s.controlLevel != io.github.tianli0.switchtether.remote.protocol.ControlLevel.FULL) {
-                InfoChip(
-                    controlLabel(s.controlLevel),
-                    icon = if (s.controlLevel == io.github.tianli0.switchtether.remote.protocol.ControlLevel.OBSERVE) AppIcons.Watch else AppIcons.Clock,
-                    onClick = onInfo,
-                    accent = if (s.isLive) dev.info else dev.neutral,
-                )
-            }
+            // The dot breathes while the agent (or work it left running) is busy.
+            val working = s.isLive && waitingFor == null && shownStatus in WORKING_STATUSES
+            InfoChip(statusText, dot = if (waitingFor != null) dev.warn else statusColor, pulse = working, modifier = Modifier.testTag("chip-status"))
             if (onOpenTerminal != null) {
                 InfoChip(terminalLabel, icon = AppIcons.Terminal, onClick = onOpenTerminal, accent = dev.ok)
             }
@@ -1007,23 +1002,16 @@ private fun StatusChipRow(
                 val webLabel = stringResource(R.string.dsh_web_chip)
                 InfoChip(webLabel, icon = AppIcons.Web, onClick = onOpenDshWeb, accent = dev.info, modifier = Modifier.testTag("chip-dsh-web"))
             }
-            s.project?.takeIf { it.isNotBlank() && it != s.title }?.let {
-                InfoChip(it, icon = AppIcons.Files, onClick = onInfo, accent = dev.warn)
-            }
             s.gitBranch?.let { InfoChip(it, icon = AppIcons.Git, onClick = onInfo, accent = dev.ok) }
-            if (state.online && !state.detailFromCache && !state.canSend && s.model != null) {
-                InfoChip(modelEffortSummary(s.model, s.effort), icon = AppIcons.Settings, onClick = onInfo, accent = dev.info)
-            }
             if (onOpenChanges != null) {
                 InfoChip(stringResource(R.string.git_turn_chip), icon = AppIcons.Edit, onClick = onOpenChanges, accent = dev.ok, modifier = Modifier.testTag("chip-changes"))
-            }
-            costLabel?.let { label ->
-                val described = stringResource(R.string.cost_chip_a11y, label)
-                InfoChip(label, icon = AppIcons.Usage, onClick = onOpenCost, accent = dev.info, modifier = Modifier.testTag("chip-cost").clearAndSetSemantics { contentDescription = described; role = Role.Button; onClick { onOpenCost(); true } })
             }
         }
     }
 }
+
+/** Session states in which the agent is at work: the status capsule's dot breathes. */
+private val WORKING_STATUSES = setOf("busy", "running")
 
 /**
  * The agents pill's state from the session log: waiting (an agent works and the session waits
@@ -1544,7 +1532,17 @@ private fun pickedFileInfo(context: android.content.Context, uri: android.net.Ur
 
 /** Bottom sheet with everything about the session that does not fit the chip row. */
 @Composable
-private fun SessionInfoSheet(show: Boolean, detail: SessionDetail?, activity: String?, onDismiss: () -> Unit, onEndSession: (() -> Unit)? = null, activeFallback: Int? = null) {
+private fun SessionInfoSheet(
+    show: Boolean,
+    detail: SessionDetail?,
+    activity: String?,
+    onDismiss: () -> Unit,
+    onEndSession: (() -> Unit)? = null,
+    activeFallback: Int? = null,
+    /** Cost (or tokens) of the loaded turns; null = no turn reported usage. */
+    costLabel: String? = null,
+    onOpenCost: () -> Unit = {},
+) {
     PanelSheet(show = show, title = stringResource(R.string.session_info), onDismissRequest = onDismiss, imePadding = false) {
         val d = detail ?: return@PanelSheet
         val s = d.summary
@@ -1552,7 +1550,10 @@ private fun SessionInfoSheet(show: Boolean, detail: SessionDetail?, activity: St
             val rows = listOfNotNull(
                 stringResource(R.string.session_info_agent) to Formatters.agentLabel(s.agent),
                 s.model?.let { stringResource(R.string.session_info_model) to it },
-                stringResource(R.string.session_info_status) to (if (s.isLive) sessionStatusLabel(s, activeFallback) else stringResource(R.string.badge_ended)),
+                stringResource(R.string.session_info_status) to (
+                    s.waitingFor?.let { waitingLabel(it) }
+                        ?: if (s.isLive) sessionStatusLabel(s, activeFallback) else stringResource(R.string.badge_ended)
+                    ),
                 activity?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.session_info_activity) to it },
                 stringResource(R.string.session_info_control) to controlLabel(s.controlLevel),
                 stringResource(R.string.session_info_origin) to (if (s.isAttached) io.github.tianli0.switchtether.ui.common.attachedLabel(s) else originLabel(s.origin, s.managed)),
@@ -1572,6 +1573,20 @@ private fun SessionInfoSheet(show: Boolean, detail: SessionDetail?, activity: St
                     endActions = { io.github.tianli0.switchtether.ui.code.CopyButton(sessionId, copyLabel) },
                     cardListPosition = cardListPositionOf(rows.size, rows.size + 1),
                 )
+            }
+            // Cost of the loaded turns (it used to be a capsule over the conversation).
+            costLabel?.let { label ->
+                Spacer(Modifier.size(8.dp))
+                GroupCard {
+                    io.github.suqi8.coui.kmp.preference.ArrowPreference(
+                        title = stringResource(R.string.session_info_cost),
+                        summary = label,
+                        startAction = { io.github.tianli0.switchtether.ui.home.RowIcon(AppIcons.Usage) },
+                        onClick = onOpenCost,
+                        cardListPosition = io.github.suqi8.coui.kmp.basic.CardListPosition.Full,
+                        modifier = Modifier.testTag("info-cost"),
+                    )
+                }
             }
             // Only for a live session SwitchTether started: its process is ours to end.
             if (onEndSession != null) {

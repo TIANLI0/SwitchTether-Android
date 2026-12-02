@@ -92,6 +92,7 @@ private fun terminalViewModel(): TerminalViewModel =
             saveFontSp = { sp -> c.terminalPrefs.edit().putInt("font_sp", sp).apply() },
             initialColumns = c.terminalPrefs.getInt("columns", 0),
             saveColumns = { n -> c.terminalPrefs.edit().putInt("columns", n).apply() },
+            snapshots = c.workspaceSnapshots,
         )
     }
 
@@ -99,7 +100,7 @@ private fun terminalViewModel(): TerminalViewModel =
 internal fun filesViewModel(): FilesViewModel {
     val context = LocalContext.current
     return containerViewModel { c ->
-        FilesViewModel(c.connection, c.stepUpGate, { context.applicationContext.contentResolver }, c.fileStore, c.transfers) {
+        FilesViewModel(c.connection, c.stepUpGate, { context.applicationContext.contentResolver }, c.fileStore, c.transfers, snapshots = c.workspaceSnapshots) {
             c.sessions.list(SessionQuery()).items.firstOrNull { it.isLive && it.cwd != null }?.cwd
         }
     }

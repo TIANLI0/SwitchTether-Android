@@ -365,7 +365,15 @@ private fun ActivityLines(
     onOpenMap: () -> Unit,
 ) {
     val dev = LocalDevColors.current
-    val now = io.github.tianli0.switchtether.ui.common.MinuteClock.now.longValue
+    // How long each agent / task has run counts up live (the minute clock left "15 秒" standing
+    // for half a minute). Frame-gated: no ticks while Home is covered or the app is in the background.
+    val now by androidx.compose.runtime.produceState(System.currentTimeMillis()) {
+        while (true) {
+            kotlinx.coroutines.delay(1_000)
+            androidx.compose.runtime.withFrameMillis { }
+            value = System.currentTimeMillis()
+        }
+    }
     val lines = buildList<@Composable () -> Unit> {
         a.agents.forEach { n ->
             add {
