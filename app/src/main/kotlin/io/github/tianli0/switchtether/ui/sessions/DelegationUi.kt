@@ -109,14 +109,21 @@ fun delegateRunSummary(target: DelegateTarget): String = modelEffortSummary(targ
  * A tap opens its settings; the cross turns the composer back into an ordinary message box.
  */
 @Composable
-fun DelegateTargetBar(target: DelegateTarget, onEdit: () -> Unit, onClear: () -> Unit, modifier: Modifier = Modifier) {
+fun DelegateTargetBar(
+    target: DelegateTarget,
+    onEdit: () -> Unit,
+    onClear: () -> Unit,
+    modifier: Modifier = Modifier,
+    /** The task is being sent: the chip says so and cannot be changed or removed meanwhile. */
+    sending: Boolean = false,
+) {
     val label = Formatters.agentLabel(target.agent)
     Row(
         modifier
             .padding(bottom = 8.dp)
             .glassSurface(SquircleShape(18.dp))
             .clip(SquircleShape(18.dp))
-            .clickable(role = Role.Button, onClickLabel = stringResource(R.string.delegate_settings), onClick = onEdit)
+            .clickable(enabled = !sending, role = Role.Button, onClickLabel = stringResource(R.string.delegate_settings), onClick = onEdit)
             .padding(start = 8.dp, end = 2.dp)
             .heightIn(min = 40.dp)
             .testTag("delegate-chip"),
@@ -125,7 +132,7 @@ fun DelegateTargetBar(target: DelegateTarget, onEdit: () -> Unit, onClear: () ->
         AgentBadge(target.agent, size = 22.dp)
         Spacer(Modifier.size(8.dp))
         Text(
-            stringResource(R.string.delegate_to, label),
+            stringResource(if (sending) R.string.delegate_sending else R.string.delegate_to, label),
             style = COUITheme.textStyles.body2,
             fontWeight = FontWeight.Medium,
             color = COUITheme.colorScheme.primary,
@@ -139,9 +146,16 @@ fun DelegateTargetBar(target: DelegateTarget, onEdit: () -> Unit, onClear: () ->
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f, fill = false),
         )
-        Icon(AppIcons.ChevronDown, contentDescription = null, tint = COUITheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.padding(start = 2.dp).size(16.dp))
-        ComposerToolKey(label = stringResource(R.string.delegate_clear), onClick = onClear, modifier = Modifier.testTag("delegate-clear")) {
-            Icon(AppIcons.Close, contentDescription = null, tint = COUITheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.size(16.dp))
+        if (sending) {
+            io.github.suqi8.coui.kmp.basic.RotatingProgressIndicator(
+                color = COUITheme.colorScheme.primary, size = 18.dp, ringDiameter = 14.4.dp, strokeWidth = 2.dp,
+                modifier = Modifier.padding(horizontal = 9.dp).testTag("delegate-sending"),
+            )
+        } else {
+            Icon(AppIcons.ChevronDown, contentDescription = null, tint = COUITheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.padding(start = 2.dp).size(16.dp))
+            ComposerToolKey(label = stringResource(R.string.delegate_clear), onClick = onClear, modifier = Modifier.testTag("delegate-clear")) {
+                Icon(AppIcons.Close, contentDescription = null, tint = COUITheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.size(16.dp))
+            }
         }
     }
 }

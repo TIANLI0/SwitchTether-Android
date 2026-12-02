@@ -45,8 +45,15 @@ private class DelegationRepo(
         return base.modelOptions(agent, sessionId)
     }
 
+    /** When set, a delegation waits for it (still in flight). */
+    var gate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+    /** When set, the desktop refuses the delegation with it. */
+    var refuse: CommandOutcome? = null
+
     override suspend fun delegate(parentId: String, body: DelegateBody, commandId: String): CommandOutcome {
         delegated += parentId to body.copy(commandId = commandId)
+        gate?.await()
+        refuse?.let { return it }
         val view = """{"delegationId":"d1","parentSessionId":"$parentId","childSessionId":"codex:c","agent":"${body.agent}",
             "task":${kotlinx.serialization.json.JsonPrimitive(body.task)},"status":"starting","createdAtMs":1764669600000}"""
         return CommandOutcome.Succeeded(commandId, CommandResponse(ProtocolJson.parseToJsonElement(view), false))
@@ -203,4 +210,40 @@ class DelegationTest {
         assertTrue(vm2.state.value.mentionSuggestionsFor(vm2.draft.value).isEmpty())
     }
 
+    @Test
+    fun aDelegationInFlightTakesNoSecondTap() = runTest(dispatcher) {
+        val repo = DelegationRepo(parentSession())
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        repo.gate = gate
+        val vm = SessionDetailViewModel("s1", FakeConnection(), repo, FakeDrafts())
+        advanceUntilIdle()
+        vm.pickDelegateAgent("opencode")
+        vm.setDraft("Write the tests")
+        vm.sendOrDelegate("委派任务")
+        advanceUntilIdle()
+        assertTrue("busy while the desktop has not answered", vm.state.value.delegating)
+        // Tapped again (and again) while it spins: nothing more is sent.
+        vm.sendOrDelegate("委派任务")
+        vm.delegate("委派任务")
+        advanceUntilIdle()
+        assertEquals(1, repo.delegated.size)
+        assertTrue(repo.base.sent.isEmpty())
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertTrue(!vm.state.value.delegating)
+        assertNull(vm.state.value.delegateTarget)
+        assertEquals("", vm.draft.value)
+
+        // Refused: the spinner stops, the chip and the task stay for another try.
+        repo.gate = null
+        repo.refuse = CommandOutcome.NotSent("c2", java.io.IOException("offline"))
+        vm.pickDelegateAgent("codex")
+        vm.setDraft("Review")
+        vm.sendOrDelegate("委派任务")
+        advanceUntilIdle()
+        assertEquals(2, repo.delegated.size)
+        assertTrue(!vm.state.value.delegating)
+        assertEquals("codex", vm.state.value.delegateTarget?.agent)
+        assertEquals("Review", vm.draft.value)
+    }
 }

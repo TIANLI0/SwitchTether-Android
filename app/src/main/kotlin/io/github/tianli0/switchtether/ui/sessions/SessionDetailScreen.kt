@@ -1333,7 +1333,7 @@ private fun Composer(
         if (delegation != null) {
             val mentions = remember(draft, state.delegationAgents, target, state.canDelegate) { state.mentionSuggestionsFor(draft) }
             MentionSuggestionPanel(mentions, delegation.onPickAgent, Modifier.onSizeChanged { onMentionPanelHeight(it.height) })
-            if (target != null) DelegateTargetBar(target, delegation.onEdit, delegation.onClear)
+            if (target != null) DelegateTargetBar(target, delegation.onEdit, delegation.onClear, sending = state.delegating)
         }
         val delegating = target != null && delegation != null
         // One floating card, as ColorOS 17 groups a floating toolbar: the field, and under it the
@@ -1341,7 +1341,7 @@ private fun Composer(
         // Files are uploaded right away, so attaching needs the connection (sending can still queue).
         val supportsAttachments = (state.canSend || state.canQueue) && s?.terminalId == null
         val sendEnabled = if (delegating) {
-            state.canDelegate && draft.isNotBlank() && state.attachedImages.isEmpty() && state.draftAttachments.all { it.ready }
+            !state.delegating && state.canDelegate && draft.isNotBlank() && state.attachedImages.isEmpty() && state.draftAttachments.all { it.ready }
         } else {
             (state.canSend || state.canQueue) &&
                 (draft.isNotBlank() || state.attachedImages.isNotEmpty() || state.draftAttachments.isNotEmpty()) &&
@@ -1368,7 +1368,9 @@ private fun Composer(
             state = InputPillState(
                 enabled = state.canSend || state.canQueue,
                 sendEnabled = sendEnabled,
-                busy = false,
+                // A message never blocks the field (its bubble shows progress); a delegation has no
+                // bubble until the desktop answered, so its key spins meanwhile.
+                busy = delegating && state.delegating,
             ),
             // Hardware keyboard: Ctrl+Enter sends; Enter and Shift+Enter stay a new line (§35).
             fieldModifier = Modifier.testTag("composer").onPreviewKeyEvent { ev ->

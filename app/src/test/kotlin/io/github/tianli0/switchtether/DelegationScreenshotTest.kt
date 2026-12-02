@@ -90,6 +90,7 @@ class DelegationScreenshotTest {
         Column(Modifier.background(io.github.tianli0.coui17.patterns.pageContainerColor()).padding(12.dp)) {
             MentionSuggestionPanel(listOf("codex", "opencode", "dsh"), onPick = {})
             DelegateTargetBar(DelegateTarget("codex", model = "gpt-5.5", effort = "high"), onEdit = {}, onClear = {})
+            DelegateTargetBar(DelegateTarget("codex", model = "gpt-5.5", effort = "high"), onEdit = {}, onClear = {}, sending = true)
         }
     }
 

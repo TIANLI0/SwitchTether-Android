@@ -144,6 +144,8 @@ data class SessionDetailState(
     val delegateOptions: io.github.tianli0.switchtether.remote.protocol.ModelOptions? = null,
     val delegateOptionsLoading: Boolean = false,
     val delegateOptionsFailed: Boolean = false,
+    /** A delegation is being sent (fingerprint, request): the send key spins and takes no second tap. */
+    val delegating: Boolean = false,
 ) {
     /** A task can be handed to another agent from this session: it has a folder and the computer is reachable. */
     val canDelegate: Boolean get() = online && !detailFromCache && delegationAgents.isNotEmpty() &&
@@ -1425,6 +1427,7 @@ class SessionDetailViewModel(
      */
     fun sendOrDelegate(delegateLabel: String) {
         val st = _state.value
+        if (st.delegating) return
         if (st.delegateTarget != null) return delegate(delegateLabel)
         if (st.canDelegate && st.attachedImages.isEmpty()) {
             val typed = parseMention(_draft.value, st.delegationAgents)
@@ -1444,11 +1447,16 @@ class SessionDetailViewModel(
         val target = st.delegateTarget ?: return
         val task = _draft.value.trim()
         val files = st.draftAttachments
-        if (task.isEmpty() || !st.canDelegate || files.any { !it.ready }) return
+        if (st.delegating || task.isEmpty() || !st.canDelegate || files.any { !it.ready }) return
+        // Busy from the tap until the desktop answered: a second tap must not start a second task.
+        _state.update { it.copy(delegating = true) }
         viewModelScope.launch {
             if (isDangerousPermissionMode(target.permissionMode, st.delegateOptions?.permissionModes.orEmpty()) &&
                 stepUp?.invoke(io.github.tianli0.switchtether.remote.protocol.StepUpScopes.TERMINAL) == false
-            ) return@launch
+            ) {
+                _state.update { it.copy(delegating = false) }
+                return@launch
+            }
             commands.run(label, onSuccess = { out ->
                 lastDelegateTargets[target.agent] = target
                 _state.update { cur ->
@@ -1464,7 +1472,15 @@ class SessionDetailViewModel(
                 }
                 // The row shows at once; the desktop's own event (same id) replaces it.
                 (out.response.body as? JsonObject)?.let { showDelegation(it) }
-            }) { id -> repo.delegate(sessionId, target.body(task, files.mapNotNull { it.attachmentId }), id) }
+            }) { id ->
+                // Also a retry from the command prompt shows the spinner again.
+                _state.update { it.copy(delegating = true) }
+                try {
+                    repo.delegate(sessionId, target.body(task, files.mapNotNull { it.attachmentId }), id)
+                } finally {
+                    _state.update { it.copy(delegating = false) }
+                }
+            }
         }
     }
 

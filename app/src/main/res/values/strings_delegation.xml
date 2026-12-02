@@ -5,6 +5,7 @@
     <string name="delegate_label">Delegate task</string>
     <string name="delegate_hint">What should %1$s do?</string>
     <string name="delegate_to">To %1$s</string>
+    <string name="delegate_sending">Delegating to %1$s…</string>
     <string name="delegate_clear">Cancel delegation</string>
     <string name="delegate_settings">Delegation settings</string>
     <string name="delegate_sheet_title">Delegate to %1$s</string>

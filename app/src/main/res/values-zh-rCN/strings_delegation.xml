@@ -5,6 +5,7 @@
     <string name="delegate_label">委派任务</string>
     <string name="delegate_hint">让 %1$s 做什么？</string>
     <string name="delegate_to">委派给 %1$s</string>
+    <string name="delegate_sending">正在委派给 %1$s…</string>
     <string name="delegate_clear">取消委派</string>
     <string name="delegate_settings">委派设置</string>
     <string name="delegate_sheet_title">委派给 %1$s</string>
