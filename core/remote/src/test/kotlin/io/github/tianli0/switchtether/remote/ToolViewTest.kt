@@ -93,8 +93,7 @@ class ToolViewTest {
         assertEquals(listOf("PROTOCOL.md", "RELAY.md"), files.paths)
         // "Found 2 files" only repeats the count the card shows.
         assertNull(files.note)
-        assertEquals(Output.ToolsLoaded(listOf("WebSearch", "WebFetch")), ToolView.output("ToolSearch", "search", null, "WebSearch
-WebFetch"))
+        assertEquals(Output.ToolsLoaded(listOf("WebSearch", "WebFetch")), ToolView.output("ToolSearch", "search", null, "WebSearch\nWebFetch"))
 
         val counts = ToolView.output("Grep", "search", obj("""{"pattern":"a","output_mode":"count"}"""), "a.md:3\nb.md:1\n\nFound 4 total occurrences across 2 files.") as Output.Counts
         assertEquals(listOf("a.md" to 3L, "b.md" to 1L), counts.rows)
