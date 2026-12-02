@@ -256,4 +256,5 @@
     <plurals name="home_activity_more">
         <item quantity="other">还有 %1$d 个在运行</item>
     </plurals>
+    <string name="file_mention_searching">正在搜索文件…</string>
 </resources>

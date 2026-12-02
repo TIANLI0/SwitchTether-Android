@@ -575,4 +575,39 @@
     <string name="kbd_deny">Deny (approval card focused)</string>
     <string name="outgoing_verifying">Checking message delivery…</string>
     <string name="outgoing_journal_failed">Couldn’t save the pending message on this phone.</string>
+    <!-- Desktop proxy status & health -->
+    <string name="proxy_section_title">Local proxy</string>
+    <string name="proxy_status_label">Proxy server</string>
+    <string name="proxy_running">Running</string>
+    <string name="proxy_stopped">Stopped</string>
+    <string name="proxy_unavailable">Unavailable</string>
+    <string name="proxy_address">Listen address</string>
+    <string name="proxy_active_targets">Active targets</string>
+    <string name="proxy_current_provider">Current provider</string>
+    <string name="proxy_requests">Requests</string>
+    <string name="proxy_requests_total">%1$d total</string>
+    <string name="proxy_success_rate">success %1$s</string>
+    <string name="proxy_failovers">%1$d failovers</string>
+    <string name="proxy_uptime">Uptime</string>
+    <string name="proxy_active_connections">Active connections</string>
+    <string name="proxy_last_error">Last error</string>
+    <string name="health_section_title">System health</string>
+    <string name="health_backend">CC Switch backend</string>
+    <string name="health_ok">Healthy</string>
+    <string name="health_unavailable">Unavailable</string>
+    <string name="health_database">Database: %1$s</string>
+    <string name="health_sessions">Tracked sessions</string>
+    <string name="health_sessions_value">%1$d managed · %2$d loaded</string>
+    <string name="health_agent_ready">Ready</string>
+    <string name="health_agent_missing">Not installed</string>
+    <!-- Subscription quota dial home-screen widget -->
+    <string name="widget_quota_label">SwitchTether: subscription quota</string>
+    <string name="widget_quota_description">Remaining subscription quota dials for your AI agents</string>
+    <string name="widget_quota_title">Subscription quota</string>
+    <string name="widget_quota_empty">Open SwitchTether to load quota</string>
+    <string name="widget_quota_updated">Updated %1$s</string>
+    <string name="widget_quota_5h">5h</string>
+    <string name="widget_quota_week">Wk</string>
+    <!-- Code block fullscreen -->
+    <string name="code_expand">Expand code</string>
 </resources>

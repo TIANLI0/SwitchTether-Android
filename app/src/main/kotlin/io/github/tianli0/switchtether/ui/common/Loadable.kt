@@ -68,23 +68,42 @@ fun UiError.title(): String = when (kind) {
 /** Standard rendering of a [Loadable]: loading spinner, error with retry, or [content]. */
 @Composable
 fun <T> LoadableContent(state: Loadable<T>, onRetry: () -> Unit, content: @Composable (T) -> Unit) {
-    when (state) {
-        // On an immersive page the body starts under the title bar: keep the state below it.
-        Loadable.Loading -> androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().padding(top = LocalPageTopInset.current)) {
-            LoadingState(stringResource(R.string.state_loading))
+    val phase = when (state) {
+        Loadable.Loading -> 0
+        is Loadable.Failed -> 1
+        is Loadable.Ready -> 2
+    }
+    androidx.compose.animation.Crossfade(
+        targetState = phase,
+        animationSpec = androidx.compose.animation.core.tween(160, easing = io.github.suqi8.coui.kmp.anim.COUIEase),
+        label = "loadable",
+    ) { p ->
+        when (p) {
+            // On an immersive page the body starts under the title bar: keep the state below it.
+            0 -> androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().padding(top = LocalPageTopInset.current)) {
+                LoadingState(stringResource(R.string.state_loading))
+            }
+            // Centred like the loading state (it sat at the top of an empty page before).
+            1 -> {
+                val err = (state as? Loadable.Failed)?.error
+                if (err != null) {
+                    androidx.compose.foundation.layout.Box(
+                        androidx.compose.ui.Modifier.fillMaxSize().padding(top = LocalPageTopInset.current, bottom = 48.dp),
+                        contentAlignment = androidx.compose.ui.Alignment.Center,
+                    ) {
+                        ErrorState(
+                            title = err.title(),
+                            message = if (err.kind == UiError.Kind.BACKEND_UNAVAILABLE) stringResource(R.string.error_backend_unavailable_detail) else err.detail,
+                            retryLabel = stringResource(R.string.action_retry),
+                            onRetry = onRetry,
+                        )
+                    }
+                }
+            }
+            else -> {
+                val ready = state as? Loadable.Ready<T>
+                if (ready != null) content(ready.value)
+            }
         }
-        // Centred like the loading state (it sat at the top of an empty page before).
-        is Loadable.Failed -> androidx.compose.foundation.layout.Box(
-            androidx.compose.ui.Modifier.fillMaxSize().padding(top = LocalPageTopInset.current, bottom = 48.dp),
-            contentAlignment = androidx.compose.ui.Alignment.Center,
-        ) {
-            ErrorState(
-                title = state.error.title(),
-                message = if (state.error.kind == UiError.Kind.BACKEND_UNAVAILABLE) stringResource(R.string.error_backend_unavailable_detail) else state.error.detail,
-                retryLabel = stringResource(R.string.action_retry),
-                onRetry = onRetry,
-            )
-        }
-        is Loadable.Ready -> content(state.value)
     }
 }

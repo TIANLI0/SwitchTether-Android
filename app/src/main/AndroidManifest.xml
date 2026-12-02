@@ -169,6 +169,19 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_status_info" />
         </receiver>
+        <!-- Home-screen widget "订阅额度表盘" (displays 5h/weekly dials; tap opens Usage). -->
+        <receiver
+            android:name=".widget.QuotaWidgetProvider"
+            android:process=":link"
+            android:exported="false"
+            android:label="@string/widget_quota_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_quota_info" />
+        </receiver>
         <!-- Allow / deny / answer / reply buttons of ordinary notifications (PendingIntents only). -->
         <receiver
             android:name=".notify.NotifyActionReceiver"

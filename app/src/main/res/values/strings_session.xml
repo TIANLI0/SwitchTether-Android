@@ -271,4 +271,5 @@
         <item quantity="one">%1$d more running</item>
         <item quantity="other">%1$d more running</item>
     </plurals>
+    <string name="file_mention_searching">Searching files…</string>
 </resources>

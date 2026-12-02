@@ -23,6 +23,9 @@ class MainActivity : AppActivity() {
         /** "New version" notification tap → show the update sheet. */
         const val EXTRA_SHOW_UPDATE = "io.github.tianli0.switchtether.SHOW_UPDATE"
 
+        /** Quota widget tap → open the Usage page. */
+        const val EXTRA_OPEN_USAGE = "io.github.tianli0.switchtether.OPEN_USAGE"
+
         /** Android 17 Handoff extras: only ids, never secrets; the receiving device must already be paired. */
         const val HANDOFF_SESSION = "handoff_session_id"
         const val HANDOFF_SERVER = "handoff_server_id"
@@ -52,6 +55,7 @@ class MainActivity : AppActivity() {
         intent?.getStringExtra(EXTRA_SESSION_ID)?.let { container.openSessionRequest.value = it }
         intent?.getStringExtra(EXTRA_TERMINAL_ID)?.let { container.openTerminalRequest.value = it }
         if (intent?.getBooleanExtra(EXTRA_SHOW_UPDATE, false) == true) container.showUpdateRequest.value = true
+        if (intent?.getBooleanExtra(EXTRA_OPEN_USAGE, false) == true) container.openUsageRequest.value = true
         // Handoff from another device: open the session only if this phone is paired with the same desktop.
         val handoffSession = intent?.getStringExtra(HANDOFF_SESSION)
         val handoffServer = intent?.getStringExtra(HANDOFF_SERVER)

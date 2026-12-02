@@ -1,5 +1,14 @@
 package io.github.tianli0.switchtether.ui.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -50,9 +59,10 @@ fun AgentAvatar(mark: Painter, tint: Color, contentDescription: String?, modifie
             Icon(mark, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(size * 0.58f))
         }
         if (statusColor != null) {
+            val dot = animateColorAsState(statusColor, tween(220), label = "avatar-status-dot").value
             Box(
                 Modifier.align(Alignment.BottomEnd).size(size * 0.34f).clip(CircleShape)
-                    .background(COUITheme.colorScheme.surfaceContainer).padding(1.5.dp).clip(CircleShape).background(statusColor),
+                    .background(COUITheme.colorScheme.surfaceContainer).padding(1.5.dp).clip(CircleShape).background(dot),
             )
         }
     }
@@ -94,11 +104,21 @@ fun stepStatusColor(status: StepStatus): Color {
  */
 @Composable
 fun StepStatusIndicator(status: StepStatus, label: String, modifier: Modifier = Modifier) {
-    val color = stepStatusColor(status)
-    when (status) {
-        StepStatus.Running, StepStatus.Pending -> Box(modifier.semantics { contentDescription = label })
-        StepStatus.Completed -> Icon(AppIcons.Done, contentDescription = label, tint = color, modifier = modifier.size(18.dp))
-        else -> StatusPill(label, color, modifier)
+    AnimatedContent(
+        targetState = status,
+        transitionSpec = {
+            (fadeIn(tween(180)) + scaleIn(spring(dampingRatio = 0.7f, stiffness = 520f), initialScale = 0.72f)) togetherWith
+                (fadeOut(tween(120)) + scaleOut(tween(120), targetScale = 0.78f))
+        },
+        contentAlignment = Alignment.Center,
+        label = "step-status",
+    ) { st ->
+        val color = stepStatusColor(st)
+        when (st) {
+            StepStatus.Running, StepStatus.Pending -> Box(modifier.semantics { contentDescription = label })
+            StepStatus.Completed -> Icon(AppIcons.Done, contentDescription = label, tint = color, modifier = modifier.size(18.dp))
+            else -> StatusPill(label, color, modifier)
+        }
     }
 }
 

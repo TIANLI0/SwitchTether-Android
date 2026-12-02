@@ -40,6 +40,7 @@ import io.github.tianli0.switchtether.remote.protocol.StatusView
 import io.github.tianli0.switchtether.remote.protocol.StepUpChallenge
 import io.github.tianli0.switchtether.remote.protocol.StepUpChallengeRequest
 import io.github.tianli0.switchtether.remote.protocol.StepUpGrant
+import io.github.tianli0.switchtether.remote.protocol.StepUpGrants
 import io.github.tianli0.switchtether.remote.protocol.StepUpVerifyRequest
 import io.github.tianli0.switchtether.remote.protocol.ToggleBody
 import io.github.tianli0.switchtether.remote.protocol.bool
@@ -139,7 +140,12 @@ class RemoteApi(
 
     suspend fun health(): JsonElement = getJson("v1/health")
 
+    suspend fun proxyStatus(): JsonElement = getJson("v1/proxy/status")
+
     // ---- §4 step-up ---------------------------------------------------------------------------------
+
+    /** Active step-up grants this desktop currently holds for this device (`GET /v1/auth/step-up`). */
+    suspend fun stepUpGrants(): StepUpGrants = get("v1/auth/step-up")
 
     suspend fun stepUpChallenge(scope: String): StepUpChallenge =
         post("v1/auth/step-up/challenge", StepUpChallengeRequest(scope))
@@ -167,10 +173,14 @@ class RemoteApi(
             cursor?.let { addQueryParameter("cursor", it) }
             limit?.let { addQueryParameter("limit", it.toString()) }
         }.build()
-        return parseSessionPage(executeJson(Request.Builder().url(u).get().tagged().build()))
+        val e = executeJson(Request.Builder().url(u).get().tagged().build())
+        return withContext(Dispatchers.Default) { parseSessionPage(e) }
     }
 
-    suspend fun session(sessionId: String): SessionDetail = parseSessionDetail(getJson(url("v1/sessions", sessionId)))
+    suspend fun session(sessionId: String): SessionDetail {
+        val e = getJson(url("v1/sessions", sessionId))
+        return withContext(Dispatchers.Default) { parseSessionDetail(e) }
+    }
 
     /** [scope] `main`: without the steps that ran inside sub-agents (PROTOCOL.md §10; older desktops ignore it). */
     suspend fun sessionEvents(sessionId: String, before: Long? = null, after: Long? = null, limit: Int = 200, scope: String? = null): EventPage {
@@ -187,24 +197,28 @@ class RemoteApi(
     /** Claude Code sub-agents of a session as a flat list with parent links (empty when none). */
     suspend fun subagentTree(sessionId: String): List<io.github.tianli0.switchtether.remote.session.SubagentNode> {
         val e = getJson(url("v1/sessions", sessionId, "subagents"))
-        val arr = ((e as? JsonObject)?.get("agents") as? JsonArray) ?: return emptyList()
-        return arr.mapNotNull {
-            runCatching { ProtocolJson.decodeFromJsonElement(io.github.tianli0.switchtether.remote.session.SubagentNode.serializer(), it) }.getOrNull()
-        }.filter { it.agentId.isNotEmpty() }
+        return withContext(Dispatchers.Default) {
+            val arr = ((e as? JsonObject)?.get("agents") as? JsonArray) ?: return@withContext emptyList()
+            arr.mapNotNull {
+                runCatching { ProtocolJson.decodeFromJsonElement(io.github.tianli0.switchtether.remote.session.SubagentNode.serializer(), it) }.getOrNull()
+            }.filter { it.agentId.isNotEmpty() }
+        }
     }
 
     /** The Agent map: sub-agents with live state, background tasks, and whether they can be stopped. */
     suspend fun agentMap(sessionId: String): io.github.tianli0.switchtether.remote.session.AgentMap {
-        val o = getJson(url("v1/sessions", sessionId, "subagents")) as? JsonObject
-            ?: return io.github.tianli0.switchtether.remote.session.AgentMap(emptyList())
-        val agents = (o["agents"] as? JsonArray).orEmpty().mapNotNull {
-            runCatching { ProtocolJson.decodeFromJsonElement(io.github.tianli0.switchtether.remote.session.SubagentNode.serializer(), it) }.getOrNull()
-        }.filter { it.agentId.isNotEmpty() }
-        val tasks = (o["backgroundTasks"] as? JsonArray).orEmpty().mapNotNull {
-            runCatching { ProtocolJson.decodeFromJsonElement(io.github.tianli0.switchtether.remote.session.BackgroundTaskNode.serializer(), it) }.getOrNull()
+        val e = getJson(url("v1/sessions", sessionId, "subagents"))
+        return withContext(Dispatchers.Default) {
+            val o = e as? JsonObject ?: return@withContext io.github.tianli0.switchtether.remote.session.AgentMap(emptyList())
+            val agents = (o["agents"] as? JsonArray).orEmpty().mapNotNull {
+                runCatching { ProtocolJson.decodeFromJsonElement(io.github.tianli0.switchtether.remote.session.SubagentNode.serializer(), it) }.getOrNull()
+            }.filter { it.agentId.isNotEmpty() }
+            val tasks = (o["backgroundTasks"] as? JsonArray).orEmpty().mapNotNull {
+                runCatching { ProtocolJson.decodeFromJsonElement(io.github.tianli0.switchtether.remote.session.BackgroundTaskNode.serializer(), it) }.getOrNull()
+            }
+            val stoppable = (o["stoppable"] as? kotlinx.serialization.json.JsonPrimitive)?.content == "true"
+            io.github.tianli0.switchtether.remote.session.AgentMap(agents, tasks, stoppable)
         }
-        val stoppable = (o["stoppable"] as? kotlinx.serialization.json.JsonPrimitive)?.content == "true"
-        return io.github.tianli0.switchtether.remote.session.AgentMap(agents, tasks, stoppable)
     }
 
     /** `POST /v1/sessions/{id}/subagents/{taskId}/stop`: stop a sub-agent or background task. */
@@ -221,11 +235,13 @@ class RemoteApi(
             .apply { if (before != null) addQueryParameter("before", before.toString()) }
             .build()
         val e = executeJson(Request.Builder().url(u).get().tagged().build())
-        val page = withContext(Dispatchers.Default) { parseEventPage(e, limit, true) }
-        val meta = ((e as? JsonObject)?.get("meta") as? JsonObject)?.let {
-            runCatching { ProtocolJson.decodeFromJsonElement(io.github.tianli0.switchtether.remote.session.SubagentNode.serializer(), it) }.getOrNull()
-        }?.copy(agentId = agentId)
-        return io.github.tianli0.switchtether.remote.session.SubagentPage(page.events, meta, page.hasMoreBefore)
+        return withContext(Dispatchers.Default) {
+            val page = parseEventPage(e, limit, true)
+            val meta = ((e as? JsonObject)?.get("meta") as? JsonObject)?.let {
+                runCatching { ProtocolJson.decodeFromJsonElement(io.github.tianli0.switchtether.remote.session.SubagentNode.serializer(), it) }.getOrNull()
+            }?.copy(agentId = agentId)
+            io.github.tianli0.switchtether.remote.session.SubagentPage(page.events, meta, page.hasMoreBefore)
+        }
     }
 
     suspend fun eventPayload(sessionId: String, eventId: String, offset: Long, limit: Int): PayloadChunk {
@@ -261,9 +277,9 @@ class RemoteApi(
 
     /** Starts uploading a file for the next message of [sessionId] (desktop answers 404 when too old). */
     suspend fun beginAttachment(sessionId: String, body: io.github.tianli0.switchtether.remote.protocol.BeginAttachmentBody): io.github.tianli0.switchtether.remote.protocol.AttachmentView =
-        decode(
+        executeTyped(
+            Request.Builder().url(url("v1/sessions", sessionId, "attachments")).post(encode(body)).tagged().build(),
             io.github.tianli0.switchtether.remote.protocol.AttachmentView.serializer(),
-            executeJson(Request.Builder().url(url("v1/sessions", sessionId, "attachments")).post(encode(body)).tagged().build()),
         )
 
     /** One raw chunk (≤ 8 MiB) at [offset]; the last one completes the attachment. */
@@ -272,7 +288,7 @@ class RemoteApi(
         val req = Request.Builder().url(u).put(bytes.toRequestBody("application/octet-stream".toMediaType())).tagged().build()
         val r = fetch(req)
         if (!r.ok) throw toApiException(r)
-        return decode(io.github.tianli0.switchtether.remote.protocol.AttachmentView.serializer(), parseJson(r.text))
+        return json.decodeFromString(io.github.tianli0.switchtether.remote.protocol.AttachmentView.serializer(), r.text)
     }
 
     suspend fun cancelAttachment(sessionId: String, attachmentId: String): JsonElement =
@@ -609,7 +625,7 @@ class RemoteApi(
         val req = Request.Builder().url(u).put(bytes.toRequestBody("application/octet-stream".toMediaType())).tagged().build()
         val r = fetch(req)
         if (!r.ok) throw toApiException(r)
-        return decode(UploadView.serializer(), parseJson(r.text))
+        return json.decodeFromString(UploadView.serializer(), r.text)
     }
 
     suspend fun cancelUpload(uploadId: String): JsonElement =
@@ -719,7 +735,7 @@ class RemoteApi(
     private suspend inline fun <reified T> get(path: String): T = get(url(path))
 
     private suspend inline fun <reified T> get(u: HttpUrl): T =
-        decode(serializer(), executeJson(Request.Builder().url(u).get().tagged().build()))
+        executeTyped(Request.Builder().url(u).get().tagged().build(), serializer())
 
     private suspend fun getJson(path: String): JsonElement = getJson(url(path))
 
@@ -727,7 +743,16 @@ class RemoteApi(
 
     private suspend inline fun <reified B, reified T> post(path: String, body: B): T {
         val req = request(path).post(encode(body)).build()
-        return decode(serializer(), executeJson(req))
+        return executeTyped(req, serializer())
+    }
+
+    private suspend fun <T> executeTyped(request: Request, serializer: KSerializer<T>): T {
+        val (text, _) = executeRaw(request)
+        return if (text.length > ASYNC_PARSE_THRESHOLD) {
+            withContext(Dispatchers.Default) { json.decodeFromString(serializer, text) }
+        } else {
+            json.decodeFromString(serializer, text)
+        }
     }
 
     private inline fun <reified B> encode(body: B): RequestBody = json.encodeToString(serializer<B>(), body).toRequestBody(jsonMedia)
@@ -755,8 +780,8 @@ class RemoteApi(
 
     private suspend fun executeJson(request: Request): JsonElement {
         val (text, _) = executeRaw(request)
-        // Large pages (hundreds of events) are parsed off the caller's (often main) thread.
-        return if (text.length > 16 * 1024) withContext(Dispatchers.Default) { parseJson(text) } else parseJson(text)
+        // Non-trivial JSON payloads are parsed off the caller's (often main) thread.
+        return if (text.length > ASYNC_PARSE_THRESHOLD) withContext(Dispatchers.Default) { parseJson(text) } else parseJson(text)
     }
 
     private suspend fun executeRaw(request: Request): Pair<String, String?> {
@@ -850,6 +875,8 @@ class RemoteApi(
     }
 
     companion object {
+        private const val ASYNC_PARSE_THRESHOLD = 4 * 1024
+
         fun parseSessionPage(e: JsonElement): SessionPage = when (e) {
             is JsonArray -> SessionPage(e.mapNotNull { runCatching { ProtocolJson.decodeFromJsonElement(SessionSummary.serializer(), it) }.getOrNull() })
             is JsonObject -> SessionPage(

@@ -1,5 +1,6 @@
 package io.github.tianli0.switchtether.ui.sessions
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
@@ -256,7 +257,12 @@ fun ComposerCard(
             }
         }
     }
-    Column(modifier.fillMaxWidth().glassSurface(ComposerCardShape)) {
+    Column(
+        modifier
+            .fillMaxWidth()
+            .glassSurface(ComposerCardShape)
+            .animateContentSize(androidx.compose.animation.core.tween(220, easing = io.github.suqi8.coui.kmp.anim.COUIEase)),
+    ) {
         Box(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 13.dp, bottom = 4.dp), contentAlignment = Alignment.CenterStart) {
             if (fieldState.text.isEmpty()) {
                 Text(placeholder, style = COUITheme.textStyles.body1, color = scheme.onSurfaceVariantSummary, maxLines = 1, overflow = TextOverflow.Ellipsis)

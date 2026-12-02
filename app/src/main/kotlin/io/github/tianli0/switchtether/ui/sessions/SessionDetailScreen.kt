@@ -6,7 +6,14 @@ import io.github.tianli0.coui17.patterns.LocalGlassBackdrop
 import io.github.suqi8.coui.kmp.blur.rememberLayerBackdrop
 import io.github.suqi8.coui.kmp.blur.layerBackdrop
 import io.github.suqi8.coui.kmp.blur.isRuntimeShaderSupported
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.ui.graphics.Color
+import io.github.tianli0.coui17.patterns.shimmer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.runtime.CompositionLocalProvider
@@ -549,6 +556,7 @@ fun SessionDetailScreen(
             { confirmStop = true }
         } else null,
         onIntake = intake,
+        onPickFileMention = vm::pickFileMention,
     )
     val endLabel = stringResource(R.string.session_end)
     ConfirmDialog(
@@ -687,6 +695,8 @@ fun SessionDetailContent(
      */
     onIntake: ((DropPayload, Boolean) -> Unit)? = null,
     draftFlow: kotlinx.coroutines.flow.StateFlow<String>? = null,
+    /** Picked a file from the composer `#file` / `@file` autocomplete panel. */
+    onPickFileMention: ((FileMentionSuggestion) -> Unit)? = null,
 ) {
     val summary = state.detail.valueOrNull?.summary
     var showInfo by rememberSaveable { mutableStateOf(false) }
@@ -817,8 +827,9 @@ fun SessionDetailContent(
         // The "/" panel opens over the conversation: it is not part of what the list makes room for.
         var slashPanelPx by remember { mutableStateOf(0) }
         var mentionPanelPx by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+        var filePanelPx by remember { androidx.compose.runtime.mutableIntStateOf(0) }
         val density = androidx.compose.ui.platform.LocalDensity.current
-        val composerHeight = with(density) { (composerHeightPx - slashPanelPx - mentionPanelPx).coerceAtLeast(0).toDp() }
+        val composerHeight = with(density) { (composerHeightPx - slashPanelPx - mentionPanelPx - filePanelPx).coerceAtLeast(0).toDp() }
         // Title bar + notices + capsules: where the first message starts at rest.
         val topOverlay = with(density) { topOverlayPx.toDp() }.coerceAtLeast(topInset)
         val dropModifier = if (onIntake != null) {
@@ -897,6 +908,7 @@ fun SessionDetailContent(
                             permissionMenu = permissionMenu,
                             onViewImage = { ctx.onViewImage?.invoke(it) }, onSlashCommand = onSlashCommand, onSlashPanelHeight = { slashPanelPx = it },
                             delegation = delegation, onMentionPanelHeight = { mentionPanelPx = it },
+                            onPickFileMention = onPickFileMention, onFilePanelHeight = { filePanelPx = it },
                             onIntake = onIntake, onDropHover = { fieldDropHover = it }, draftFlow = draftFlow,
                         )
                     }
@@ -987,42 +999,56 @@ private fun StatusChipRow(
             }
             // While the agent (or work it left running) is busy, the capsule's words shimmer.
             val working = s.isLive && waitingFor == null && shownStatus in WORKING_STATUSES
-            InfoChip(statusText, dot = if (waitingFor != null) dev.warn else statusColor, working = working, modifier = Modifier.testTag("chip-status"))
-            if (onOpenTerminal != null) {
-                InfoChip(terminalLabel, icon = AppIcons.Terminal, onClick = onOpenTerminal, accent = dev.ok)
+            val dotColor by androidx.compose.animation.animateColorAsState(
+                if (waitingFor != null) dev.warn else statusColor,
+                androidx.compose.animation.core.tween(220),
+                label = "status-chip-dot",
+            )
+            InfoChip(
+                statusText,
+                dot = dotColor,
+                working = working,
+                modifier = Modifier
+                    .animateContentSize(androidx.compose.animation.core.tween(200, easing = io.github.suqi8.coui.kmp.anim.COUIEase))
+                    .testTag("chip-status"),
+            )
+            ChipVisibility(onOpenTerminal != null) {
+                if (onOpenTerminal != null) InfoChip(terminalLabel, icon = AppIcons.Terminal, onClick = onOpenTerminal, accent = dev.ok)
             }
-            if (onOpenParent != null) {
-                InfoChip(stringResource(R.string.delegation_from_chip), icon = AppIcons.SubAgent, onClick = onOpenParent, modifier = Modifier.testTag("chip-delegated-from"))
+            ChipVisibility(onOpenParent != null) {
+                if (onOpenParent != null) InfoChip(stringResource(R.string.delegation_from_chip), icon = AppIcons.SubAgent, onClick = onOpenParent, modifier = Modifier.testTag("chip-delegated-from"))
             }
-            if (onOpenSubagents != null && subagentCount > 0) {
-                // The ones running now; once none runs, how many there were.
-                val label = if (subagentRunning > 0) pluralStringResource(R.plurals.subagent_chip_running, subagentRunning, subagentRunning)
-                else pluralStringResource(R.plurals.subagent_chip, subagentCount, subagentCount)
-                // Like Claude Code's agents pill: a dot while an agent waits, works or failed.
-                val dot = when (agentsDot) {
-                    AgentMapState.Waiting -> dev.warn
-                    AgentMapState.Working -> dev.info
-                    AgentMapState.Failed -> dev.danger
-                    else -> null
-                }
-                val described = agentsDot?.takeIf { dot != null }?.let { "$label · ${agentStateLabel(it)}" } ?: label
-                // The tree glyph breathes while agents work, turns the warning colour (still) while
-                // one waits for the user, and rests once they are done.
-                val glyph: @Composable () -> Unit = {
-                    if (agentsDot == AgentMapState.Waiting) {
-                        io.github.tianli0.switchtether.ui.common.WaitingGlyph(tint = dev.warn, size = 16.dp)
-                    } else {
-                        io.github.tianli0.switchtether.ui.common.SubagentGlyph(
-                            tint = dot ?: dev.info,
-                            running = agentsDot == AgentMapState.Working || (agentsDot == null && subagentRunning > 0),
-                            size = 16.dp,
-                        )
+            ChipVisibility(onOpenSubagents != null && subagentCount > 0) {
+                if (onOpenSubagents != null && subagentCount > 0) {
+                    // The ones running now; once none runs, how many there were.
+                    val label = if (subagentRunning > 0) pluralStringResource(R.plurals.subagent_chip_running, subagentRunning, subagentRunning)
+                    else pluralStringResource(R.plurals.subagent_chip, subagentCount, subagentCount)
+                    // Like Claude Code's agents pill: a dot while an agent waits, works or failed.
+                    val dot = when (agentsDot) {
+                        AgentMapState.Waiting -> dev.warn
+                        AgentMapState.Working -> dev.info
+                        AgentMapState.Failed -> dev.danger
+                        else -> null
                     }
-                }
-                if (dot != null) {
-                    InfoChip(label, leading = glyph, onClick = onOpenSubagents, modifier = Modifier.testTag("subagent-tree").clearAndSetSemantics { contentDescription = described; role = Role.Button; onClick { onOpenSubagents(); true } })
-                } else {
-                    InfoChip(label, leading = glyph, onClick = onOpenSubagents, modifier = Modifier.testTag("subagent-tree"))
+                    val described = agentsDot?.takeIf { dot != null }?.let { "$label · ${agentStateLabel(it)}" } ?: label
+                    // The tree glyph breathes while agents work, turns the warning colour (still) while
+                    // one waits for the user, and rests once they are done.
+                    val glyph: @Composable () -> Unit = {
+                        if (agentsDot == AgentMapState.Waiting) {
+                            io.github.tianli0.switchtether.ui.common.WaitingGlyph(tint = dev.warn, size = 16.dp)
+                        } else {
+                            io.github.tianli0.switchtether.ui.common.SubagentGlyph(
+                                tint = dot ?: dev.info,
+                                running = agentsDot == AgentMapState.Working || (agentsDot == null && subagentRunning > 0),
+                                size = 16.dp,
+                            )
+                        }
+                    }
+                    if (dot != null) {
+                        InfoChip(label, leading = glyph, onClick = onOpenSubagents, modifier = Modifier.testTag("subagent-tree").clearAndSetSemantics { contentDescription = described; role = Role.Button; onClick { onOpenSubagents(); true } })
+                    } else {
+                        InfoChip(label, leading = glyph, onClick = onOpenSubagents, modifier = Modifier.testTag("subagent-tree"))
+                    }
                 }
             }
             // Commands left running in the background (`run_in_background`): their own capsule, so a
@@ -1030,30 +1056,49 @@ private fun StatusChipRow(
             // whose "background tasks" section lists them with their output.
             val (bgAll, bgRunning) = backgroundTasks
             // Shown while some run; with no sub-agents it also stays as the way into the agent map.
-            if (onOpenSubagents != null && (bgRunning > 0 || (bgAll > 0 && subagentCount == 0))) {
-                val label = if (bgRunning > 0) pluralStringResource(R.plurals.background_task_chip_running, bgRunning, bgRunning)
-                else pluralStringResource(R.plurals.background_task_chip, bgAll, bgAll)
-                // The hourglass turns over while a task runs.
-                InfoChip(
-                    label,
-                    leading = { io.github.tianli0.switchtether.ui.common.BackgroundTaskGlyph(tint = if (bgRunning > 0) dev.info else dev.ok, running = bgRunning > 0, size = 16.dp) },
-                    onClick = onOpenSubagents,
-                    modifier = Modifier.testTag("chip-background"),
-                )
+            ChipVisibility(onOpenSubagents != null && (bgRunning > 0 || (bgAll > 0 && subagentCount == 0))) {
+                if (onOpenSubagents != null && (bgRunning > 0 || (bgAll > 0 && subagentCount == 0))) {
+                    val label = if (bgRunning > 0) pluralStringResource(R.plurals.background_task_chip_running, bgRunning, bgRunning)
+                    else pluralStringResource(R.plurals.background_task_chip, bgAll, bgAll)
+                    // The hourglass turns over while a task runs.
+                    InfoChip(
+                        label,
+                        leading = { io.github.tianli0.switchtether.ui.common.BackgroundTaskGlyph(tint = if (bgRunning > 0) dev.info else dev.ok, running = bgRunning > 0, size = 16.dp) },
+                        onClick = onOpenSubagents,
+                        modifier = Modifier.testTag("chip-background"),
+                    )
+                }
             }
-            if (onOpenTools != null) {
-                InfoChip(toolsLabel, icon = AppIcons.SessionTools, onClick = onOpenTools, accent = dev.warn, modifier = Modifier.testTag("chip-tools"))
+            ChipVisibility(onOpenTools != null) {
+                if (onOpenTools != null) InfoChip(toolsLabel, icon = AppIcons.SessionTools, onClick = onOpenTools, accent = dev.warn, modifier = Modifier.testTag("chip-tools"))
             }
-            if (onOpenDshWeb != null) {
-                val webLabel = stringResource(R.string.dsh_web_chip)
-                InfoChip(webLabel, icon = AppIcons.Web, onClick = onOpenDshWeb, accent = dev.info, modifier = Modifier.testTag("chip-dsh-web"))
+            ChipVisibility(onOpenDshWeb != null) {
+                if (onOpenDshWeb != null) {
+                    val webLabel = stringResource(R.string.dsh_web_chip)
+                    InfoChip(webLabel, icon = AppIcons.Web, onClick = onOpenDshWeb, accent = dev.info, modifier = Modifier.testTag("chip-dsh-web"))
+                }
             }
-            s.gitBranch?.let { InfoChip(it, icon = AppIcons.Git, onClick = onInfo, accent = dev.ok) }
-            if (onOpenChanges != null) {
-                InfoChip(stringResource(R.string.git_turn_chip), icon = AppIcons.Edit, onClick = onOpenChanges, accent = dev.ok, modifier = Modifier.testTag("chip-changes"))
+            val branch = io.github.tianli0.switchtether.ui.common.rememberLast(s.gitBranch)
+            ChipVisibility(s.gitBranch != null) {
+                branch?.let { InfoChip(it, icon = AppIcons.Git, onClick = onInfo, accent = dev.ok) }
+            }
+            ChipVisibility(onOpenChanges != null) {
+                if (onOpenChanges != null) InfoChip(stringResource(R.string.git_turn_chip), icon = AppIcons.Edit, onClick = onOpenChanges, accent = dev.ok, modifier = Modifier.testTag("chip-changes"))
             }
         }
     }
+}
+
+/** Smooth horizontal appear/disappear for dynamic capsules in [StatusChipRow] and tool keys. */
+@Composable
+private fun ChipVisibility(visible: Boolean, content: @Composable () -> Unit) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(androidx.compose.animation.core.tween(180)) +
+            expandHorizontally(androidx.compose.animation.core.tween(200, easing = io.github.suqi8.coui.kmp.anim.COUIEase)),
+        exit = fadeOut(androidx.compose.animation.core.tween(140)) +
+            shrinkHorizontally(androidx.compose.animation.core.tween(180, easing = io.github.suqi8.coui.kmp.anim.COUIEase)),
+    ) { content() }
 }
 
 /** Session states in which the agent is at work: the status capsule's words shimmer. */
@@ -1166,6 +1211,7 @@ internal fun StepsHeader(row: TimelineRow.Steps, onToggle: (String) -> Unit) {
             icon = AppIcons.Steps,
             iconTint = COUITheme.colorScheme.primary,
             title = pluralStringResource(R.plurals.session_steps, row.steps, row.steps),
+            titleModifier = Modifier.shimmer(row.running),
             subtitle = row.latestTitle,
             subtitleMaxLines = 2,
             expanded = row.expanded,
@@ -1173,7 +1219,8 @@ internal fun StepsHeader(row: TimelineRow.Steps, onToggle: (String) -> Unit) {
             toggleLabel = stringResource(R.string.render_toggle),
         ) {
             when {
-                row.running -> RotatingProgressIndicator(color = COUITheme.colorScheme.primary, size = 18.dp, ringDiameter = 14.4.dp, strokeWidth = 2.dp)
+                // Consistent with §44: running work shimmers the title instead of spinning a ring.
+                row.running -> Unit
                 row.failed > 0 -> StatusPill(stringResource(R.string.session_steps_failed, row.failed), dev.danger)
                 else -> Icon(AppIcons.Done, contentDescription = stringResource(R.string.step_completed), tint = dev.ok, modifier = Modifier.size(18.dp))
             }
@@ -1201,6 +1248,8 @@ private fun Composer(
     onSlashPanelHeight: (Int) -> Unit = {},
     delegation: DelegationActions? = null,
     onMentionPanelHeight: (Int) -> Unit = {},
+    onPickFileMention: ((FileMentionSuggestion) -> Unit)? = null,
+    onFilePanelHeight: (Int) -> Unit = {},
     onIntake: ((DropPayload, Boolean) -> Unit)? = null,
     onDropHover: (Boolean) -> Unit = {},
     draftFlow: kotlinx.coroutines.flow.StateFlow<String>? = null,
@@ -1247,24 +1296,23 @@ private fun Composer(
             }
             return@Column
         }
-        if (!state.online) {
-            ComposerNote(
-                stringResource(
-                    when {
-                        state.canQueue -> R.string.composer_queue_hint
-                        state.snapshotAtMs != null -> R.string.composer_offline_snapshot
-                        else -> R.string.composer_offline
-                    },
-                ),
-                LocalDevColors.current.warn,
-            )
+        val offlineNoteText = stringResource(
+            when {
+                state.canQueue -> R.string.composer_queue_hint
+                state.snapshotAtMs != null -> R.string.composer_offline_snapshot
+                else -> R.string.composer_offline
+            },
+        )
+        io.github.tianli0.switchtether.ui.common.NoticeVisibility(!state.online, anchor = Alignment.Bottom) {
+            ComposerNote(offlineNoteText, LocalDevColors.current.warn)
         }
-        if (state.attachedImages.isNotEmpty()) {
+        val shownImages = io.github.tianli0.switchtether.ui.common.rememberLast(state.attachedImages.takeIf { it.isNotEmpty() }).orEmpty()
+        io.github.tianli0.switchtether.ui.common.NoticeVisibility(state.attachedImages.isNotEmpty(), anchor = Alignment.Bottom) {
             Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 4.dp, bottom = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                state.attachedImages.forEachIndexed { idx, img ->
+                shownImages.forEachIndexed { idx, img ->
                     val bytes = remember(img.dataBase64) {
                         runCatching { android.util.Base64.decode(img.dataBase64, android.util.Base64.DEFAULT) }.getOrNull()
                     }
@@ -1299,14 +1347,15 @@ private fun Composer(
                 }
             }
         }
-        if (state.draftAttachments.isNotEmpty()) {
+        val shownAttachments = io.github.tianli0.switchtether.ui.common.rememberLast(state.draftAttachments.takeIf { it.isNotEmpty() }).orEmpty()
+        io.github.tianli0.switchtether.ui.common.NoticeVisibility(state.draftAttachments.isNotEmpty(), anchor = Alignment.Bottom) {
             // Photos as thumbnails (tap to look at the whole picture), other files as chips.
             Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 4.dp, bottom = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                state.draftAttachments.forEach { a ->
+                shownAttachments.forEach { a ->
                     if (a.isImage && a.localUri != null) {
                         DraftImageTile(a, onRemove = { onRemoveAttachment(a.localId) }, onPreview = onViewImage)
                     } else {
@@ -1318,7 +1367,7 @@ private fun Composer(
         val showPermission = state.hasPermissionModes && onPermissionClick != null
         val showModel = s != null && (state.canChangeModel || showPermission || ((!state.online || state.detailFromCache) && (s.model != null || s.effort != null || state.modelOptions != null)))
         val showInterrupt = state.canInterrupt && s != null && s.isLive && s.status != "idle"
-        if (state.resumesOnSend && !showModel && !showInterrupt) {
+        io.github.tianli0.switchtether.ui.common.NoticeVisibility(state.resumesOnSend && !showModel && !showInterrupt, anchor = Alignment.Bottom) {
             ComposerNote(stringResource(R.string.composer_resume_hint), COUITheme.colorScheme.onSurfaceSecondary)
         }
         // Slash commands matching the "/…" being typed, directly above the card.
@@ -1330,10 +1379,26 @@ private fun Composer(
         }
         // "@…": the agents a task can be handed to; once picked, the chip says where the next send goes.
         val target = state.delegateTarget
+        val mentions = if (delegation != null) {
+            remember(draft, state.delegationAgents, target, state.canDelegate) { state.mentionSuggestionsFor(draft) }
+        } else {
+            emptyList()
+        }
         if (delegation != null) {
-            val mentions = remember(draft, state.delegationAgents, target, state.canDelegate) { state.mentionSuggestionsFor(draft) }
             MentionSuggestionPanel(mentions, delegation.onPickAgent, Modifier.onSizeChanged { onMentionPanelHeight(it.height) })
-            if (target != null) DelegateTargetBar(target, delegation.onEdit, delegation.onClear, sending = state.delegating)
+            val shownTarget = io.github.tianli0.switchtether.ui.common.rememberLast(target)
+            io.github.tianli0.switchtether.ui.common.NoticeVisibility(target != null, anchor = Alignment.Bottom) {
+                shownTarget?.let { DelegateTargetBar(it, delegation.onEdit, delegation.onClear, sending = state.delegating) }
+            }
+        }
+        // "#…" / mid-message "@…": project files in the session's working directory.
+        if (onPickFileMention != null && mentions.isEmpty()) {
+            FileSuggestionPanel(
+                suggestions = state.fileSuggestions,
+                loading = state.fileSuggestionsLoading,
+                onPick = onPickFileMention,
+                modifier = Modifier.onSizeChanged { onFilePanelHeight(it.height) },
+            )
         }
         val delegating = target != null && delegation != null
         // One floating card, as ColorOS 17 groups a floating toolbar: the field, and under it the
@@ -1384,20 +1449,22 @@ private fun Composer(
             stop = if (showInterrupt) remember(onInterrupt, stopLabel) { StopKey(stopLabel, onInterrupt, Modifier.testTag("interrupt")) } else null,
             // Model and effort as plain text beside send, one tap from the picker (as Codex's
             // composer does): no capsule, icon or chevron to crowd the row.
-            model = if (showModel && s != null && !delegating) {
+            model = if (showModel && s != null) {
                 {
-                    val model = s.model?.takeIf { it.isNotBlank() && it != "default" }?.let(::shortModelName) ?: stringResource(R.string.model_default)
-                    val effort = s.effort?.takeIf { it.isNotBlank() && it != "default" }?.let { effortLabel(it) }
-                    val described = listOfNotNull(model, effort?.let { stringResource(R.string.effort_short, it) }).joinToString(" · ")
-                    ComposerToolChip(onClick = onModelClick, modifier = Modifier.testTag("model-chip").semantics(mergeDescendants = true) { contentDescription = described }) {
-                        Text(
-                            listOfNotNull(model, effort).joinToString(" "),
-                            style = COUITheme.textStyles.body2,
-                            fontWeight = FontWeight.Medium,
-                            color = COUITheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                    ChipVisibility(!delegating) {
+                        val model = s.model?.takeIf { it.isNotBlank() && it != "default" }?.let(::shortModelName) ?: stringResource(R.string.model_default)
+                        val effort = s.effort?.takeIf { it.isNotBlank() && it != "default" }?.let { effortLabel(it) }
+                        val described = listOfNotNull(model, effort?.let { stringResource(R.string.effort_short, it) }).joinToString(" · ")
+                        ComposerToolChip(onClick = onModelClick, modifier = Modifier.testTag("model-chip").semantics(mergeDescendants = true) { contentDescription = described }) {
+                            Text(
+                                listOfNotNull(model, effort).joinToString(" "),
+                                style = COUITheme.textStyles.body2,
+                                fontWeight = FontWeight.Medium,
+                                color = COUITheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             } else null,
@@ -1416,20 +1483,22 @@ private fun Composer(
             // The permission mode as one bare icon (one per mode, the menu shows the same ones);
             // a mode that skips every approval shows the warning sign in the warning colour.
             val mode = state.detail.valueOrNull?.permissionMode
-            if (s != null && !delegating && (showPermission || (mode != null && mode != "default"))) {
-                val dangerous = mode != null && isDangerousPermissionMode(mode, state.permissionModes)
-                ComposerToolKey(
-                    label = stringResource(R.string.composer_permission_mode, permissionModeLabel(mode, s.agent)),
-                    onClick = onPermissionClick ?: onModelClick,
-                    modifier = Modifier.testTag("permission-key"),
-                ) {
-                    Icon(
-                        permissionModeIcon(mode, dangerous),
-                        contentDescription = null,
-                        tint = if (dangerous) LocalDevColors.current.warn else COUITheme.colorScheme.onSurfaceVariantSummary,
-                        modifier = Modifier.size(22.dp),
-                    )
-                    Box(Modifier.matchParentSize()) { permissionMenu() }
+            ChipVisibility(s != null && !delegating && (showPermission || (mode != null && mode != "default"))) {
+                if (s != null) {
+                    val dangerous = mode != null && isDangerousPermissionMode(mode, state.permissionModes)
+                    ComposerToolKey(
+                        label = stringResource(R.string.composer_permission_mode, permissionModeLabel(mode, s.agent)),
+                        onClick = onPermissionClick ?: onModelClick,
+                        modifier = Modifier.testTag("permission-key"),
+                    ) {
+                        Icon(
+                            permissionModeIcon(mode, dangerous),
+                            contentDescription = null,
+                            tint = if (dangerous) LocalDevColors.current.warn else COUITheme.colorScheme.onSurfaceVariantSummary,
+                            modifier = Modifier.size(22.dp),
+                        )
+                        Box(Modifier.matchParentSize()) { permissionMenu() }
+                    }
                 }
             }
         }

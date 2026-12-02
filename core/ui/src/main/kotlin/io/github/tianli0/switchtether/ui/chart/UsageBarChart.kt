@@ -1,11 +1,16 @@
 package io.github.tianli0.switchtether.ui.chart
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -99,6 +104,16 @@ fun UsageBarChart(
     val barPath = remember { Path() }
     var pressed by remember(values) { mutableStateOf<Int?>(null) }
     var width by remember { mutableFloatStateOf(0f) }
+    val growth = remember { Animatable(0f) }
+    LaunchedEffect(values) {
+        growth.snapTo(0f)
+        growth.animateTo(1f, tween(durationMillis = 420, easing = FastOutSlowInEasing))
+    }
+    val dimAlpha by animateFloatAsState(
+        targetValue = if (pressed != null) 0.32f else 1f,
+        animationSpec = tween(180),
+        label = "bar-dim",
+    )
     val start = axisWidth + with(density) { 8.dp.toPx() }
     val spacePx = with(density) { tooltipSpace.toPx() }
 
@@ -157,11 +172,15 @@ fun UsageBarChart(
                 val cx = centerOf(held, size.width)
                 drawLine(guide, Offset(cx, 0f), Offset(cx, plotBottom), strokeWidth = 1.dp.toPx(), pathEffect = guideDash)
             }
+            val g = growth.value
             values.forEachIndexed { i, v ->
                 val cx = centerOf(i, size.width)
-                val h = ((v / top).toFloat() * plotH).coerceIn(0f, plotH)
+                // Gentle left-to-right stagger over the first 25% of the growth sweep.
+                val stagger = if (values.size > 1) (i.toFloat() / values.lastIndex) * 0.25f else 0f
+                val progress = ((g - stagger) / (1f - stagger)).coerceIn(0f, 1f)
+                val h = ((v / top).toFloat() * plotH * progress).coerceIn(0f, plotH)
                 if (h > 0f) {
-                    val color = if (held == null || i == held) accent else accent.copy(alpha = 0.32f)
+                    val color = if (held == null || i == held) accent else accent.copy(alpha = dimAlpha)
                     barPath.rewind()
                     barPath.addRoundRect(
                         RoundRect(

@@ -121,7 +121,15 @@ class RecordingServerTrustManager : X509ExtendedTrustManager() {
 class PinMismatchException : CertificateException("server certificate does not match the pinned fingerprint")
 
 object TlsClientFactory {
-    const val IDLE_KEEP_ALIVE_SECONDS = 20L
+    const val IDLE_KEEP_ALIVE_SECONDS = 25L
+
+    /**
+     * Shared base client for the UI or `:link` process: reuses one [ConnectionPool] whose idle
+     * timeout stays safely below both the desktop's 30 s HTTP/1.1 and 60 s HTTP/2 idle limits.
+     */
+    fun newSharedClient(): OkHttpClient = OkHttpClient.Builder()
+        .connectionPool(ConnectionPool(4, IDLE_KEEP_ALIVE_SECONDS, TimeUnit.SECONDS))
+        .build()
 
     /** TLS 1.3 only (§1). Only the TLS 1.3 AEAD suites are listed. */
     val TLS13_ONLY: ConnectionSpec = ConnectionSpec.Builder(ConnectionSpec.RESTRICTED_TLS)
@@ -180,7 +188,7 @@ object TlsClientFactory {
             .sslSocketFactory(sslContext.socketFactory, trustManager)
             .hostnameVerifier { _, _ -> true }
             .connectionSpecs(listOf(TLS13_ONLY))
-            .protocols(listOf(Protocol.HTTP_1_1))
+            .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
             .connectTimeout(connectTimeoutMs, TimeUnit.MILLISECONDS)
             .readTimeout(readTimeoutMs, TimeUnit.MILLISECONDS)
             .writeTimeout(readTimeoutMs, TimeUnit.MILLISECONDS)

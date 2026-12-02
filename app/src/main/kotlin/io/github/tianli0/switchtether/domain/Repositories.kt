@@ -185,6 +185,8 @@ interface SessionRepository {
         throw UnsupportedOperationException("delegation")
     suspend fun fsRoots(): List<FsEntry>
     suspend fun fsList(path: String): FsListing
+    /** Filename search inside a session's working directory for composer `#file` / `@file` completion. */
+    suspend fun fsSearch(root: String, query: String, limit: Int = 15): List<io.github.tianli0.switchtether.remote.protocol.SearchHit> = emptyList()
 }
 
 data class NewSessionRequest(
@@ -304,6 +306,8 @@ interface ManagementRepository {
     suspend fun toggleSkill(id: String, app: String, enabled: Boolean, commandId: String = newCommandId()): CommandOutcome
     suspend fun prompts(app: String): List<PromptView>
     suspend fun enablePrompt(app: String, id: String, commandId: String = newCommandId()): CommandOutcome
+    suspend fun proxyStatus(): io.github.tianli0.switchtether.remote.protocol.ProxyStatusView? = null
+    suspend fun health(): io.github.tianli0.switchtether.remote.protocol.HealthView? = null
     suspend fun commandStatus(commandId: String): CommandStatus
 }
 
@@ -529,6 +533,11 @@ class RemoteSessionRepository(
     override suspend fun fsRoots(): List<FsEntry> = conn.withApi { it.fsRoots().roots }
 
     override suspend fun fsList(path: String): FsListing = conn.withApi { it.fsList(path) }
+
+    override suspend fun fsSearch(root: String, query: String, limit: Int): List<io.github.tianli0.switchtether.remote.protocol.SearchHit> =
+        io.github.tianli0.switchtether.remote.protocol.SearchHit.parseList(
+            conn.withApi { it.fsSearch(root, query, content = false, limit = limit) } as? JsonObject,
+        )
 }
 
 /** Parses the SessionSummary returned by `POST /v1/sessions`. */
@@ -732,6 +741,8 @@ class RemoteManagementRepository(
     override suspend fun toggleSkill(id: String, app: String, enabled: Boolean, commandId: String) = conn.command(commandId) { api, c -> api.skillToggle(id, app, enabled, c) }
     override suspend fun prompts(app: String) = conn.withApi { PromptView.parseList(it.prompts(app)) }
     override suspend fun enablePrompt(app: String, id: String, commandId: String) = conn.command(commandId) { api, c -> api.enablePrompt(app, id, c) }
+    override suspend fun proxyStatus() = conn.withApi { io.github.tianli0.switchtether.remote.protocol.ProxyStatusView.parse(it.proxyStatus()) }
+    override suspend fun health() = conn.withApi { io.github.tianli0.switchtether.remote.protocol.HealthView.parse(it.health()) }
     override suspend fun commandStatus(commandId: String): CommandStatus {
         val api = conn.apiOrNull() ?: return CommandStatus.Unreachable(NotConnectedException())
         return Commands.status(commandId) { api.command(it) }

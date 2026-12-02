@@ -195,7 +195,7 @@ class WebSocketRelaySocket(
     private val config: RelayConfig,
     private val fingerprint: String,
 ) : Socket() {
-    private val incoming = LinkedBlockingQueue<ByteArray>(512)
+    private val incoming = LinkedBlockingQueue<ByteString>(512)
     private val opened = CountDownLatch(1)
     @Volatile private var ws: WebSocket? = null
     @Volatile private var failure: Throwable? = null
@@ -205,10 +205,11 @@ class WebSocketRelaySocket(
     @Volatile private var connected = false
 
     private val input = object : InputStream() {
-        private var current: ByteArray? = null
-        private var pos = 0
+        private var current: java.nio.ByteBuffer? = null
 
         override fun read(): Int {
+            val buf = current
+            if (buf != null && buf.hasRemaining()) return buf.get().toInt() and 0xff
             val one = ByteArray(1)
             val n = read(one, 0, 1)
             return if (n <= 0) -1 else one[0].toInt() and 0xff
@@ -216,7 +217,7 @@ class WebSocketRelaySocket(
 
         override fun read(b: ByteArray, off: Int, len: Int): Int {
             if (len == 0) return 0
-            while (current == null || pos >= current!!.size) {
+            while (current == null || !current!!.hasRemaining()) {
                 if (closed.get()) throw IOException("socket closed")
                 val next = try {
                     if (readTimeoutMs > 0) incoming.poll(readTimeoutMs.toLong(), TimeUnit.MILLISECONDS)
@@ -229,17 +230,15 @@ class WebSocketRelaySocket(
                     failure?.let { throw IOException("relay websocket failed: ${it.message}", it) }
                     return -1
                 }
-                current = next
-                pos = 0
+                current = next.asByteBuffer()
             }
             val c = current!!
-            val n = minOf(len, c.size - pos)
-            System.arraycopy(c, pos, b, off, n)
-            pos += n
+            val n = minOf(len, c.remaining())
+            c.get(b, off, n)
             return n
         }
 
-        override fun available(): Int = (current?.size ?: 0) - pos
+        override fun available(): Int = current?.remaining() ?: 0
 
         override fun close() = this@WebSocketRelaySocket.close()
     }
@@ -269,7 +268,7 @@ class WebSocketRelaySocket(
             override fun onOpen(webSocket: WebSocket, response: Response) = opened.countDown()
 
             override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
-                incoming.put(bytes.toByteArray())
+                if (bytes.size > 0) incoming.put(bytes)
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
@@ -339,7 +338,7 @@ class WebSocketRelaySocket(
     }
 
     companion object {
-        private val EOF = ByteArray(0)
+        private val EOF = ByteString.EMPTY
         private const val MAX_MESSAGE = 16 * 1024
     }
 }

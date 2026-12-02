@@ -28,16 +28,51 @@ class AgentEventLog private constructor(
 
     fun upsert(incoming: Collection<AgentEvent>): AgentEventLog {
         if (incoming.isEmpty()) return this
-        val map = LinkedHashMap(byId)
+        // Fast path 1: single brand-new event appended in monotonic order (common streaming case).
+        if (incoming.size == 1) {
+            val single = incoming.first()
+            val old = byId[single.id]
+            if (old == single) return this
+            if (old == null && (events.isEmpty() || ORDER.compare(events.last(), single) < 0)) {
+                val map = LinkedHashMap<String, AgentEvent>(byId.size + 1)
+                map.putAll(byId)
+                map[single.id] = single
+                val nextEvents = ArrayList<AgentEvent>(events.size + 1)
+                nextEvents.addAll(events)
+                nextEvents.add(single)
+                return AgentEventLog(map, nextEvents)
+            }
+        }
+        // Fast path 2: every incoming event already exists in `byId` with the same `seq`, so
+        // ordering cannot change and we can replace in place in O(N) without sorting.
+        var allSameSeqExisting = true
         var changed = false
         for (e in incoming) {
-            val old = map[e.id]
-            if (old != e) {
-                map[e.id] = e
+            val old = byId[e.id]
+            if (old == null) {
+                allSameSeqExisting = false
                 changed = true
+            } else if (old != e) {
+                changed = true
+                if (old.seq != e.seq) allSameSeqExisting = false
             }
         }
         if (!changed) return this
+        val map = LinkedHashMap(byId)
+        val updatedIds = if (allSameSeqExisting) HashSet<String>(incoming.size * 2) else null
+        for (e in incoming) {
+            if (map[e.id] != e) {
+                map[e.id] = e
+                updatedIds?.add(e.id)
+            }
+        }
+        if (updatedIds != null) {
+            val nextEvents = ArrayList<AgentEvent>(events.size)
+            for (existing in events) {
+                nextEvents.add(if (existing.id in updatedIds) map.getValue(existing.id) else existing)
+            }
+            return AgentEventLog(map, nextEvents)
+        }
         return AgentEventLog(map, map.values.sortedWith(ORDER))
     }
 
@@ -48,12 +83,14 @@ class AgentEventLog private constructor(
         val callsByCallId = HashMap<String, AgentEvent>()
         val callCount = HashMap<String, Int>()
         val resolutions = HashMap<String, AgentEvent>()
+        val approvalRequestIds = HashSet<String>()
         for (e in events) {
             when (e.kind) {
                 EventKinds.TOOL_CALL -> e.data.str("callId")?.let {
                     callsByCallId[it] = e
                     callCount[it] = (callCount[it] ?: 0) + 1
                 }
+                EventKinds.APPROVAL_REQUEST -> e.data.str("requestId")?.let(approvalRequestIds::add)
                 EventKinds.APPROVAL_RESOLVED -> e.data.str("requestId")?.let { resolutions[it] = e }
             }
         }
@@ -85,7 +122,7 @@ class AgentEventLog private constructor(
             // Legacy separate approval_resolved events fold into their request.
             if (e.kind == EventKinds.APPROVAL_RESOLVED) {
                 val rid = e.data.str("requestId")
-                if (rid != null && events.any { it.kind == EventKinds.APPROVAL_REQUEST && it.data.str("requestId") == rid }) continue
+                if (rid != null && rid in approvalRequestIds) continue
             }
             val ancestors = ancestorsOf(e, callsByCallId, supersededToolIds)
             if (ancestors.any { it in collapsedParents || callsByCallId[it]?.id in collapsedParents }) continue

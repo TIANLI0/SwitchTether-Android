@@ -193,4 +193,28 @@ class StepUpGateTest {
         assertTrue(a.await().isSuccess)
         assertTrue(b.await().isSuccess)
     }
+
+    @Test
+    fun syncGrantsImportsActiveDesktopGrantsAndDropsRevokedOnes() = runTest {
+        val gate = gate()
+        val prompts = mutableListOf<String>()
+        host(gate, prompts) { grantFor(it, 600_000) }
+
+        // Desktop reports an active terminal grant and an already-expired files_write grant.
+        gate.syncGrants(
+            listOf(
+                grantFor(StepUpScopes.TERMINAL, 120_000),
+                StepUpGrant(StepUpScopes.FILES_WRITE, Instant.ofEpochMilli(currentTime).toString()),
+            ),
+        )
+        assertTrue(gate.hasGrant(StepUpScopes.TERMINAL))
+        assertFalse(gate.hasGrant(StepUpScopes.FILES_WRITE))
+        // ensure() reuses the synced desktop grant without showing biometrics.
+        assertTrue(gate.ensure(StepUpScopes.TERMINAL).isSuccess)
+        assertEquals(emptyList<String>(), prompts)
+
+        // When desktop later reports no active grants, the synced grant is cleared.
+        gate.syncGrants(emptyList())
+        assertFalse(gate.hasGrant(StepUpScopes.TERMINAL))
+    }
 }

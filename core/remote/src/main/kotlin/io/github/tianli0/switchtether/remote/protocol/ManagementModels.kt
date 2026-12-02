@@ -302,3 +302,103 @@ fun parseAppTypes(e: JsonElement): List<String> {
         }
     }
 }
+
+// ---- Proxy status & desktop health (§7.4) -----------------------------------------------------------
+
+data class ProxyActiveTarget(
+    val appType: String,
+    val providerName: String,
+    val providerId: String,
+)
+
+/** Local CC Switch proxy status (`GET /v1/proxy/status`). Leniently parses snake_case & camelCase. */
+data class ProxyStatusView(
+    val running: Boolean,
+    val address: String,
+    val port: Int,
+    val activeConnections: Int,
+    val totalRequests: Long,
+    val successRequests: Long,
+    val failedRequests: Long,
+    val successRate: Double?,
+    val uptimeSeconds: Long,
+    val currentProvider: String?,
+    val lastRequestAt: String?,
+    val lastError: String?,
+    val failoverCount: Long,
+    val activeTargets: List<ProxyActiveTarget>,
+) {
+    companion object {
+        fun parse(e: JsonElement): ProxyStatusView {
+            val o = e.obj() ?: return ProxyStatusView(false, "", 0, 0, 0, 0, 0, null, 0, null, null, null, 0, emptyList())
+            val targets = (o["active_targets"] ?: o["activeTargets"]).listOfObjects().mapNotNull { t ->
+                val app = t.str("app_type", "appType") ?: return@mapNotNull null
+                val name = t.str("provider_name", "providerName") ?: t.str("provider_id", "providerId") ?: ""
+                val id = t.str("provider_id", "providerId") ?: ""
+                ProxyActiveTarget(app, name, id)
+            }
+            return ProxyStatusView(
+                running = o.bool("running") ?: false,
+                address = o.str("address") ?: "",
+                port = o.long("port")?.toInt() ?: 0,
+                activeConnections = o.long("active_connections", "activeConnections")?.toInt() ?: 0,
+                totalRequests = o.long("total_requests", "totalRequests") ?: 0L,
+                successRequests = o.long("success_requests", "successRequests") ?: 0L,
+                failedRequests = o.long("failed_requests", "failedRequests") ?: 0L,
+                successRate = o.double("success_rate", "successRate"),
+                uptimeSeconds = o.long("uptime_seconds", "uptimeSeconds") ?: 0L,
+                currentProvider = o.str("current_provider", "currentProvider"),
+                lastRequestAt = o.str("last_request_at", "lastRequestAt"),
+                lastError = o.str("last_error", "lastError"),
+                failoverCount = o.long("failover_count", "failoverCount") ?: 0L,
+                activeTargets = targets,
+            )
+        }
+    }
+}
+
+/** One detected CLI agent on the desktop, from `GET /v1/health`. */
+data class AgentHealthEntry(
+    val agent: String,
+    val binaryFound: Boolean,
+    val dataPresent: Boolean?,
+)
+
+/** Desktop backend & agent environment health (`GET /v1/health`). */
+data class HealthView(
+    val backendAvailable: Boolean,
+    val database: String?,
+    val proxyRunning: Boolean?,
+    val backendError: String?,
+    val managedSessions: Int,
+    val loadedSessions: Int,
+    val agents: List<AgentHealthEntry>,
+) {
+    companion object {
+        fun parse(e: JsonElement): HealthView {
+            val o = e.obj() ?: return HealthView(false, null, null, null, 0, 0, emptyList())
+            val backend = o["backend"].obj()
+            val agentsObj = o["agents"].obj()
+            val agents = if (agentsObj != null) {
+                listOf(
+                    AgentHealthEntry("claude_code", !agentsObj.str("claudeBin").isNullOrBlank(), agentsObj.bool("claudeDir")),
+                    AgentHealthEntry("codex", !agentsObj.str("codexBin").isNullOrBlank(), agentsObj.bool("codexHome")),
+                    AgentHealthEntry("opencode", !agentsObj.str("opencodeBin").isNullOrBlank(), agentsObj.bool("opencodeDb")),
+                    AgentHealthEntry("agy", !agentsObj.str("agyBin").isNullOrBlank(), null),
+                    AgentHealthEntry("dsh", !agentsObj.str("dshBin").isNullOrBlank(), agentsObj.bool("dshHome")),
+                )
+            } else {
+                emptyList()
+            }
+            return HealthView(
+                backendAvailable = o.bool("backendAvailable") ?: false,
+                database = backend?.str("database"),
+                proxyRunning = backend?.bool("proxyRunning"),
+                backendError = backend?.str("error"),
+                managedSessions = agentsObj?.long("managedSessions")?.toInt() ?: 0,
+                loadedSessions = agentsObj?.long("loadedSessions")?.toInt() ?: 0,
+                agents = agents,
+            )
+        }
+    }
+}

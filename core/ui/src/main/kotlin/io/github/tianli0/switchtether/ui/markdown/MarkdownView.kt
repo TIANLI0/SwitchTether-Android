@@ -13,27 +13,34 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontSynthesis
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.suqi8.coui.kmp.basic.Icon
 import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import io.github.tianli0.switchtether.ui.code.CodeBlockView
+import io.github.tianli0.switchtether.ui.code.CopyButton
+import io.github.tianli0.switchtether.ui.code.LocalCodeCopyLabel
+import io.github.tianli0.switchtether.ui.icons.AppIcons
 import io.github.tianli0.switchtether.ui.theme.LocalDevColors
 
 /**
@@ -53,11 +60,13 @@ fun MarkdownView(
     onLinkClick: ((String) -> Unit)? = null,
     onImageClick: ((alt: String, url: String) -> Unit)? = null,
     imageContent: (@Composable (alt: String, url: String) -> Unit)? = null,
+    streaming: Boolean = false,
 ) {
-    val blocks = remember(markdown) { MarkdownParser.parse(markdown) }
+    val cache = remember { IncrementalMarkdownCache() }
+    val blocks = remember(markdown) { cache.parse(markdown) }
     SelectionContainer(modifier) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            blocks.forEach { MdBlockView(it, onLinkClick, onImageClick, imageContent) }
+            blocks.forEach { MdBlockView(it, onLinkClick, onImageClick, imageContent, streaming) }
         }
     }
 }
@@ -76,6 +85,7 @@ private fun MdBlockView(
     onLinkClick: ((String) -> Unit)?,
     onImageClick: ((String, String) -> Unit)?,
     imageContent: (@Composable (String, String) -> Unit)?,
+    streaming: Boolean = false,
 ) {
     val colors = inlineColors()
     val textColor = COUITheme.colorScheme.onSurface
@@ -110,11 +120,19 @@ private fun MdBlockView(
                 color = textColor,
             )
         }
-        is MdBlock.Code -> CodeBlockView(code = block.code, language = block.language)
+        is MdBlock.Code -> {
+            if (block.language.equals("mermaid", ignoreCase = true)) {
+                MermaidBlockView(code = block.code)
+            } else {
+                CodeBlockView(code = block.code, language = block.language, highlight = !streaming)
+            }
+        }
+        is MdBlock.Math -> MdMathBlock(block.latex)
+        is MdBlock.Alert -> MdAlertBlock(block, onLinkClick, onImageClick, imageContent, streaming)
         is MdBlock.Quote -> Row(Modifier.height(IntrinsicSize.Min)) {
             Box(Modifier.width(3.dp).fillMaxHeight().background(COUITheme.colorScheme.dividerLine))
             Column(Modifier.padding(start = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                block.blocks.forEach { MdBlockView(it, onLinkClick, onImageClick, imageContent) }
+                block.blocks.forEach { MdBlockView(it, onLinkClick, onImageClick, imageContent, streaming) }
             }
         }
         is MdBlock.ListBlock -> Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -128,7 +146,7 @@ private fun MdBlockView(
                     }
                     Text(marker, style = baseBody, color = COUITheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.widthIn(min = 20.dp))
                     Column(Modifier.padding(start = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        item.blocks.forEach { MdBlockView(it, onLinkClick, onImageClick, imageContent) }
+                        item.blocks.forEach { MdBlockView(it, onLinkClick, onImageClick, imageContent, streaming) }
                     }
                 }
             }
@@ -246,4 +264,83 @@ private fun MdTable(
 private class TableGrid {
     var rowBottoms: List<Int> = emptyList()
     var columnRights: List<Int> = emptyList()
+}
+
+@Composable
+private fun MdMathBlock(latex: String) {
+    val dev = LocalDevColors.current
+    val formatted = remember(latex) { MathFormatter.formatLatex(latex) }
+    val copyLabel = LocalCodeCopyLabel.current
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(SquircleShape(8.dp))
+            .background(dev.codeBackground)
+            .padding(start = 12.dp, end = if (copyLabel != null) 4.dp else 12.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .weight(1f)
+                .horizontalScroll(rememberScrollState()),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                formatted,
+                style = COUITheme.textStyles.body1.copy(
+                    fontFamily = FontFamily.Serif,
+                    fontStyle = FontStyle.Italic,
+                    fontSize = 15.sp,
+                    lineHeight = 22.sp,
+                ),
+                color = COUITheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
+            )
+        }
+        if (copyLabel != null) CopyButton(latex, copyLabel)
+    }
+}
+
+@Composable
+private fun MdAlertBlock(
+    alert: MdBlock.Alert,
+    onLinkClick: ((String) -> Unit)?,
+    onImageClick: ((String, String) -> Unit)?,
+    imageContent: (@Composable (String, String) -> Unit)?,
+    streaming: Boolean = false,
+) {
+    val dev = LocalDevColors.current
+    val (accent, icon, title) = when (alert.kind) {
+        AlertKind.NOTE -> Triple(COUITheme.colorScheme.primary, AppIcons.Info, "NOTE")
+        AlertKind.TIP -> Triple(dev.ok, AppIcons.Done, "TIP")
+        AlertKind.IMPORTANT -> Triple(Color(0xFF7B61FF), AppIcons.PermissionStrict, "IMPORTANT")
+        AlertKind.WARNING -> Triple(dev.warn, AppIcons.Warning, "WARNING")
+        AlertKind.CAUTION -> Triple(dev.danger, AppIcons.PermissionDeny, "CAUTION")
+    }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min)
+            .clip(SquircleShape(10.dp))
+            .background(accent.copy(alpha = 0.08f)),
+    ) {
+        Box(Modifier.width(3.dp).fillMaxHeight().background(accent))
+        Column(
+            Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(15.dp))
+                Text(
+                    title,
+                    style = COUITheme.textStyles.footnote2.copy(fontWeight = FontWeight.SemiBold),
+                    color = accent,
+                )
+            }
+            alert.blocks.forEach { MdBlockView(it, onLinkClick, onImageClick, imageContent, streaming) }
+        }
+    }
 }

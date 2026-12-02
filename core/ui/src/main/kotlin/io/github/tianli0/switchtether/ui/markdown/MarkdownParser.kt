@@ -7,11 +7,15 @@ package io.github.tianli0.switchtether.ui.markdown
  * thematic breaks. Inline syntax is handled by [InlineParser].
  */
 
+enum class AlertKind { NOTE, TIP, IMPORTANT, WARNING, CAUTION }
+
 sealed interface MdBlock {
     data class Heading(val level: Int, val text: String) : MdBlock
     data class Paragraph(val text: String) : MdBlock
     data class Code(val language: String?, val code: String) : MdBlock
     data class Quote(val blocks: List<MdBlock>) : MdBlock
+    data class Alert(val kind: AlertKind, val blocks: List<MdBlock>) : MdBlock
+    data class Math(val latex: String) : MdBlock
     data class ListBlock(val ordered: Boolean, val start: Int, val items: List<ListItem>) : MdBlock
     data class Table(val header: List<String>, val align: List<Align>, val rows: List<List<String>>) : MdBlock
     data class Image(val alt: String, val url: String) : MdBlock
@@ -26,6 +30,8 @@ object MarkdownParser {
     private val heading = Regex("^ {0,3}(#{1,6})(?:[ \\t]+(.*?))?(?:[ \\t]+#+)?[ \\t]*$")
     private val setext = Regex("^ {0,3}(=+|-+)[ \\t]*$")
     private val fence = Regex("^( {0,3})(`{3,}|~{3,})\\s*([^`\\s]*)?.*$")
+    private val mathFence = Regex("^ {0,3}\\$\\$(.*)$")
+    private val alertTag = Regex("^\\s*\\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)](?:\\s+(.*))?$", RegexOption.IGNORE_CASE)
     private val rule = Regex("^ {0,3}((\\*[ \\t]*){3,}|(-[ \\t]*){3,}|(_[ \\t]*){3,})$")
     private val imageLine = Regex("^ {0,3}!\\[([^\\]]*)\\]\\(([^)\\s]+)(?:\\s+\"[^\"]*\")?\\)[ \\t]*$")
     private val bullet = Regex("^( *)([-*+])[ \\t]+(.*)$")
@@ -33,7 +39,66 @@ object MarkdownParser {
     private val task = Regex("^\\[([ xX])][ \\t]+(.*)$")
     private val tableSep = Regex("^\\s*\\|?\\s*:?-{1,}:?\\s*(\\|\\s*:?-{1,}:?\\s*)*\\|?\\s*$")
 
-    fun parse(markdown: String): List<MdBlock> = parseLines(markdown.replace("\r\n", "\n").replace('\r', '\n').split('\n'))
+    fun parse(markdown: String): List<MdBlock> = parseLines(normalize(markdown).split('\n'))
+
+    internal fun normalize(markdown: String): String =
+        if ('\r' in markdown) markdown.replace("\r\n", "\n").replace('\r', '\n') else markdown
+
+    /**
+     * Finds the last index inside [text] right after a blank line (`\n\n`) that is outside any
+     * fenced code block or display math block, and whose following line starts at column 0 (so
+     * it cannot lazily continue a list item before the blank line). Returns 0 if no safe split exists.
+     */
+    internal fun findStableSplit(text: String): Int {
+        var fenceChar = '\u0000'
+        var fenceLen = 0
+        var inMath = false
+        var pos = 0
+        var prevBlankEnd = -1
+        var lastSafeSplit = 0
+        while (pos <= text.length) {
+            val nl = text.indexOf('\n', pos)
+            val end = if (nl < 0) text.length else nl
+            val line = text.substring(pos, end)
+            val nextPos = if (nl < 0) text.length + 1 else nl + 1
+
+            if (prevBlankEnd >= 0 && line.isNotBlank()) {
+                // Next non-blank line after a blank line outside fences/math: safe if not indented.
+                if (fenceChar == '\u0000' && !inMath && !line.startsWith(' ') && !line.startsWith('\t')) {
+                    lastSafeSplit = prevBlankEnd
+                }
+                prevBlankEnd = -1
+            }
+
+            if (fenceChar != '\u0000') {
+                val t = line.trim()
+                if (t.length >= fenceLen && t.all { it == fenceChar }) {
+                    fenceChar = '\u0000'
+                    fenceLen = 0
+                }
+            } else if (inMath) {
+                if (line.trim().endsWith("$$")) inMath = false
+            } else {
+                val fm = fence.matchEntire(line)
+                if (fm != null) {
+                    val m = fm.groupValues[2]
+                    fenceChar = m[0]
+                    fenceLen = m.length
+                } else {
+                    val mm = mathFence.matchEntire(line)
+                    if (mm != null) {
+                        val rest = mm.groupValues[1].trim()
+                        val singleLine = rest.endsWith("$$") && rest.length >= 2
+                        if (!singleLine) inMath = true
+                    } else if (line.isBlank()) {
+                        prevBlankEnd = if (nl < 0) text.length else nl + 1
+                    }
+                }
+            }
+            pos = nextPos
+        }
+        return lastSafeSplit
+    }
 
     private fun parseLines(lines: List<String>): List<MdBlock> {
         val out = ArrayList<MdBlock>()
@@ -68,6 +133,44 @@ object MarkdownParser {
                     i++
                 }
                 out += MdBlock.Code(lang, code.toString())
+                continue
+            }
+
+            val mm = mathFence.matchEntire(line)
+            if (mm != null) {
+                flush()
+                val rest = mm.groupValues[1].trim()
+                if (rest.endsWith("$$") && rest.length >= 2) {
+                    val body = rest.dropLast(2).trim()
+                    if (body.isNotEmpty()) out += MdBlock.Math(body)
+                    i++
+                    continue
+                }
+                val body = StringBuilder()
+                if (rest.isNotEmpty()) body.append(rest)
+                i++
+                while (i < lines.size) {
+                    val l = lines[i]
+                    val t = l.trim()
+                    if (t == "$$") {
+                        i++
+                        break
+                    }
+                    if (t.endsWith("$$") && !t.endsWith("\\$$")) {
+                        val before = t.dropLast(2).trimEnd()
+                        if (before.isNotEmpty()) {
+                            if (body.isNotEmpty()) body.append('\n')
+                            body.append(before)
+                        }
+                        i++
+                        break
+                    }
+                    if (body.isNotEmpty()) body.append('\n')
+                    body.append(l)
+                    i++
+                }
+                val latex = body.toString().trim()
+                if (latex.isNotEmpty()) out += MdBlock.Math(latex)
                 continue
             }
 
@@ -107,7 +210,15 @@ object MarkdownParser {
                     inner += lines[i].trimStart().removePrefix(">").removePrefix(" ")
                     i++
                 }
-                out += MdBlock.Quote(parseLines(inner))
+                val am = inner.firstOrNull()?.let { alertTag.matchEntire(it) }
+                if (am != null) {
+                    val kind = AlertKind.valueOf(am.groupValues[1].uppercase())
+                    val firstRemainder = am.groupValues[2].trim()
+                    val bodyLines = if (firstRemainder.isNotEmpty()) listOf(firstRemainder) + inner.drop(1) else inner.drop(1)
+                    out += MdBlock.Alert(kind, parseLines(bodyLines))
+                } else {
+                    out += MdBlock.Quote(parseLines(inner))
+                }
                 continue
             }
 
@@ -241,5 +352,54 @@ object MarkdownParser {
         var k = 0
         while (k < length && k < max && this[k] == ' ') k++
         return substring(k)
+    }
+}
+
+/**
+ * Streaming-friendly memoizing cache for [MarkdownParser]. While an assistant message is growing,
+ * blocks before the last top-level safe split point are parsed once and reused verbatim, so each
+ * token only re-parses the trailing active block.
+ */
+class IncrementalMarkdownCache {
+    private var lastNormalized: String = ""
+    private var stablePrefix: String = ""
+    private var stableBlocks: List<MdBlock> = emptyList()
+    private var lastResult: List<MdBlock> = emptyList()
+
+    fun parse(markdown: String): List<MdBlock> {
+        val norm = MarkdownParser.normalize(markdown)
+        if (norm == lastNormalized) return lastResult
+
+        if (stablePrefix.isNotEmpty() && norm.startsWith(stablePrefix)) {
+            val tail = norm.substring(stablePrefix.length)
+            val tailSplit = MarkdownParser.findStableSplit(tail)
+            if (tailSplit > 0) {
+                val newlyStable = tail.substring(0, tailSplit)
+                stablePrefix += newlyStable
+                stableBlocks = stableBlocks + MarkdownParser.parse(newlyStable)
+                val rem = tail.substring(tailSplit)
+                lastNormalized = norm
+                lastResult = if (rem.isBlank()) stableBlocks else stableBlocks + MarkdownParser.parse(rem)
+                return lastResult
+            }
+            lastNormalized = norm
+            lastResult = if (tail.isBlank()) stableBlocks else stableBlocks + MarkdownParser.parse(tail)
+            return lastResult
+        }
+
+        val split = MarkdownParser.findStableSplit(norm)
+        if (split > 0) {
+            stablePrefix = norm.substring(0, split)
+            stableBlocks = MarkdownParser.parse(stablePrefix)
+            val tail = norm.substring(split)
+            lastNormalized = norm
+            lastResult = if (tail.isBlank()) stableBlocks else stableBlocks + MarkdownParser.parse(tail)
+        } else {
+            stablePrefix = ""
+            stableBlocks = emptyList()
+            lastNormalized = norm
+            lastResult = MarkdownParser.parse(norm)
+        }
+        return lastResult
     }
 }

@@ -329,6 +329,7 @@ fun AssistantMessage(item: RenderItem, ctx: RenderContext) {
                 onLinkClick = ctx.onLink,
                 onImageClick = { alt, url -> ctx.onViewImage?.invoke(ImagePreview(alt = alt, url = url)) },
                 imageContent = { alt, url -> MarkdownImageBlock(alt, url, ctx) },
+                streaming = item.event.streaming,
             )
         }
     }
@@ -351,7 +352,7 @@ private fun ImageStrip(items: List<JsonObject>, ctx: RenderContext) {
                             "url" -> img.str("url")?.takeIf { it.startsWith("data:image/") }?.substringAfter("base64,", "")
                             else -> null
                         } ?: return@forEachIndexed
-                        runCatching { android.util.Base64.decode(b64, android.util.Base64.DEFAULT) }.getOrNull()?.let { put(idx, it) }
+                        io.github.tianli0.switchtether.ui.common.Thumbnails.decodeBase64(b64)?.let { put(idx, it) }
                     }
                 }
             }
@@ -413,7 +414,7 @@ private fun MarkdownImageBlock(alt: String, url: String, ctx: RenderContext) {
             val b64 = url.substringAfter("base64,", "")
             val bytes by androidx.compose.runtime.produceState<ByteArray?>(null, b64) {
                 value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                    runCatching { android.util.Base64.decode(b64, android.util.Base64.DEFAULT) }.getOrNull()
+                    io.github.tianli0.switchtether.ui.common.Thumbnails.decodeBase64(b64)
                 }
             }
             val origin = remember { io.github.tianli0.switchtether.ui.files.ImageOrigin() }
@@ -967,17 +968,28 @@ fun Plan(item: RenderItem) {
                         }
                         "in_progress", "inProgress" -> {
                             val runningLabel = stringResource(R.string.step_running)
-                            RotatingProgressIndicator(color = accent, size = 18.dp, ringDiameter = 14.4.dp, strokeWidth = 2.dp, modifier = Modifier.semantics { contentDescription = runningLabel })
+                            Box(
+                                Modifier
+                                    .size(18.dp)
+                                    .clip(CircleShape)
+                                    .border(1.5.dp, accent, CircleShape)
+                                    .semantics { contentDescription = runningLabel },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Box(Modifier.size(6.dp).clip(CircleShape).background(accent))
+                            }
                         }
                         else -> Box(Modifier.size(16.dp).clip(CircleShape).border(1.5.dp, COUITheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.6f), CircleShape))
                     }
                 }
                 Spacer(Modifier.size(10.dp))
+                val inProgress = st == "in_progress" || st == "inProgress"
                 Text(
                     it.str("text", "content").orEmpty(),
                     style = COUITheme.textStyles.body2,
                     color = if (st == "completed") COUITheme.colorScheme.onSurfaceVariantSummary else COUITheme.colorScheme.onSurface,
-                    fontWeight = if (st == "in_progress" || st == "inProgress") FontWeight.Medium else null,
+                    fontWeight = if (inProgress) FontWeight.Medium else null,
+                    modifier = Modifier.shimmer(inProgress),
                 )
             }
         }
@@ -1052,7 +1064,8 @@ fun ApprovalRequest(item: RenderItem, ctx: RenderContext) {
     val resolution = item.resolution?.data
     val resolved = d.bool("resolved") == true || resolution != null
     val accent = COUITheme.colorScheme.primary
-    AttentionCard(active = !resolved, color = accent) {
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    AttentionCard(active = !resolved, color = accent, modifier = Modifier.animateContentSize(HeaderResize)) {
         AttentionHeader(AppIcons.Lock, stringResource(if (resolved) R.string.render_approval else R.string.render_approval_needed), item.event.ts, if (resolved) COUITheme.colorScheme.onSurfaceVariantSummary else accent)
         Text(d.str("title").orEmpty(), style = COUITheme.textStyles.body1, fontWeight = FontWeight.Medium, color = COUITheme.colorScheme.onSurface, modifier = Modifier.padding(top = 10.dp))
         d.str("detail")?.takeIf { it.isNotBlank() }?.let { Text(it, style = COUITheme.textStyles.body2, color = COUITheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.padding(top = 2.dp)) }
@@ -1069,60 +1082,76 @@ fun ApprovalRequest(item: RenderItem, ctx: RenderContext) {
                 if (fields.isNotEmpty()) ToolInputFields(fields, ctx) else CodeBlockView(remember(inp) { prettyJson(inp).take(PREVIEW_CHARS) }, "json")
             }
         }
-        if (resolved) {
-            ResolvedLine(resolutionLabel(d.str("decision") ?: resolution?.str("decision"), d.str("by") ?: resolution?.str("by")))
-        } else {
-            val options = d["options"].arr().orEmpty().mapNotNull { it.obj() }
-            // Disabled while a decision is on its way: a second tap must not send a second decision.
-            val enabled = ctx.approve.usable && ctx.online && !ctx.requestBusy
-            // The agent presents its plan: Claude Code's three answers instead of allow / deny.
-            val approvePlan = ctx.onApprovePlan?.takeIf { isPlanExitApproval(d.str("toolName"), options.mapNotNull { it.str("id") }) }
-            // Compact, end-aligned actions (a card's buttons, not a page's): they wrap onto the next
-            // line when the desktop's labels are long.
-            val optionIds = options.mapNotNull { it.str("id") }
-            val optionLabels = options.associate { (it.str("id") ?: "") to decisionOptionLabel(it.str("id") ?: "", it.str("label")) }
-            androidx.compose.foundation.layout.FlowRow(
-                Modifier.fillMaxWidth().padding(top = 12.dp)
-                    // Hardware keyboard, only while a button of this card has focus: Y / Ctrl+Enter
-                    // allow, N denies; the same call as a tap (step-up and confirmation unchanged).
-                    .onPreviewKeyEvent { ev ->
-                        if (ev.type != androidx.compose.ui.input.key.KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                        val id = io.github.tianli0.switchtether.ui.keys.KeyShortcuts.approval(
-                            io.github.tianli0.switchtether.ui.keys.KeyChord.of(ev.nativeKeyEvent), optionIds, enabled, planCard = approvePlan != null,
-                        ) ?: return@onPreviewKeyEvent false
-                        ctx.onApprove(d.str("requestId").orEmpty(), id, optionLabels[id] ?: id)
-                        true
-                    },
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (approvePlan != null) {
-                    val rid = d.str("requestId").orEmpty()
-                    val keep = stringResource(R.string.plan_keep_planning)
-                    val review = stringResource(R.string.plan_approve_review)
-                    val auto = stringResource(R.string.plan_approve_auto)
-                    if (options.any { it.str("id") == "deny" }) {
-                        SmallButton(keep, { ctx.onApprove(rid, "deny", keep) }, enabled = enabled, modifier = Modifier.testTag("plan-keep"))
+        androidx.compose.animation.AnimatedContent(
+            targetState = resolved,
+            transitionSpec = {
+                androidx.compose.animation.ContentTransform(
+                    androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200)),
+                    androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(140)),
+                )
+            },
+            label = "approval-resolved",
+        ) { isResolved ->
+            if (isResolved) {
+                ResolvedLine(resolutionLabel(d.str("decision") ?: resolution?.str("decision"), d.str("by") ?: resolution?.str("by")))
+            } else {
+                Column {
+                    val options = d["options"].arr().orEmpty().mapNotNull { it.obj() }
+                    // Disabled while a decision is on its way: a second tap must not send a second decision.
+                    val enabled = ctx.approve.usable && ctx.online && !ctx.requestBusy
+                    // The agent presents its plan: Claude Code's three answers instead of allow / deny.
+                    val approvePlan = ctx.onApprovePlan?.takeIf { isPlanExitApproval(d.str("toolName"), options.mapNotNull { it.str("id") }) }
+                    // Compact, end-aligned actions (a card's buttons, not a page's): they wrap onto the next
+                    // line when the desktop's labels are long.
+                    val optionIds = options.mapNotNull { it.str("id") }
+                    val optionLabels = options.associate { (it.str("id") ?: "") to decisionOptionLabel(it.str("id") ?: "", it.str("label")) }
+                    androidx.compose.foundation.layout.FlowRow(
+                        Modifier.fillMaxWidth().padding(top = 12.dp)
+                            // Hardware keyboard, only while a button of this card has focus: Y / Ctrl+Enter
+                            // allow, N denies; the same call as a tap (step-up and confirmation unchanged).
+                            .onPreviewKeyEvent { ev ->
+                                if (ev.type != androidx.compose.ui.input.key.KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                val id = io.github.tianli0.switchtether.ui.keys.KeyShortcuts.approval(
+                                    io.github.tianli0.switchtether.ui.keys.KeyChord.of(ev.nativeKeyEvent), optionIds, enabled, planCard = approvePlan != null,
+                                ) ?: return@onPreviewKeyEvent false
+                                ctx.onApprove(d.str("requestId").orEmpty(), id, optionLabels[id] ?: id)
+                                true
+                            },
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (approvePlan != null) {
+                            val rid = d.str("requestId").orEmpty()
+                            val keep = stringResource(R.string.plan_keep_planning)
+                            val review = stringResource(R.string.plan_approve_review)
+                            val auto = stringResource(R.string.plan_approve_auto)
+                            if (options.any { it.str("id") == "deny" }) {
+                                SmallButton(keep, { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove); ctx.onApprove(rid, "deny", keep) }, enabled = enabled, modifier = Modifier.testTag("plan-keep"))
+                            }
+                            SmallButton(review, { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove); approvePlan(rid, "default", review) }, enabled = enabled, modifier = Modifier.testTag("plan-approve-review"))
+                            SmallButton(auto, { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove); approvePlan(rid, "acceptEdits", auto) }, enabled = enabled, tone = ActionTone.Primary, modifier = Modifier.testTag("plan-approve-auto"))
+                        } else options.forEach { o ->
+                            val id = o.str("id") ?: return@forEach
+                            val label = decisionOptionLabel(id, o.str("label"))
+                            val primary = id == "allow"
+                            SmallButton(
+                                text = label,
+                                onClick = {
+                                    haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                    ctx.onApprove(d.str("requestId").orEmpty(), id, label)
+                                },
+                                enabled = enabled,
+                                tone = when {
+                                    primary -> ActionTone.Primary
+                                    id == "deny" || id == "abort" -> ActionTone.Danger
+                                    else -> ActionTone.Default
+                                },
+                            )
+                        }
                     }
-                    SmallButton(review, { approvePlan(rid, "default", review) }, enabled = enabled, modifier = Modifier.testTag("plan-approve-review"))
-                    SmallButton(auto, { approvePlan(rid, "acceptEdits", auto) }, enabled = enabled, tone = ActionTone.Primary, modifier = Modifier.testTag("plan-approve-auto"))
-                } else options.forEach { o ->
-                    val id = o.str("id") ?: return@forEach
-                    val label = decisionOptionLabel(id, o.str("label"))
-                    val primary = id == "allow"
-                    SmallButton(
-                        text = label,
-                        onClick = { ctx.onApprove(d.str("requestId").orEmpty(), id, label) },
-                        enabled = enabled,
-                        tone = when {
-                            primary -> ActionTone.Primary
-                            id == "deny" || id == "abort" -> ActionTone.Danger
-                            else -> ActionTone.Default
-                        },
-                    )
+                    if (!ctx.approve.usable) BlockedNote(ctx.approve, ctx.capabilityReason)
                 }
             }
-            if (!ctx.approve.usable) BlockedNote(ctx.approve, ctx.capabilityReason)
         }
     }
 }
@@ -1207,7 +1236,8 @@ fun Question(item: RenderItem, ctx: RenderContext) {
     val url = d.str("url")?.trim()?.takeIf { it.isNotEmpty() }
     // Claude Code's message is already the text of the (first) question; Codex sends it only there.
     val leadMessage = d.str("message")?.trim()?.takeIf { m -> m.isNotEmpty() && questions.none { it.str("question").orEmpty().contains(m) } }
-    AttentionCard(active = !resolved, color = accent) {
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    AttentionCard(active = !resolved, color = accent, modifier = Modifier.animateContentSize(HeaderResize)) {
         AttentionHeader(AppIcons.Question, stringResource(if (resolved) R.string.render_question else R.string.render_question_needed), item.event.ts, if (resolved) COUITheme.colorScheme.onSurfaceVariantSummary else accent)
         if (elicitation && serverName != null) SubtleMeta(stringResource(R.string.render_elicitation_server, serverName), Modifier.padding(top = 8.dp))
         leadMessage?.let { Text(it, style = COUITheme.textStyles.body2, color = COUITheme.colorScheme.onSurface, modifier = Modifier.padding(top = 6.dp)) }
@@ -1356,6 +1386,7 @@ fun Question(item: RenderItem, ctx: RenderContext) {
                                 }
                             }
                         }
+                        haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                         ctx.onAnswerAction(d.str("requestId").orEmpty(), answers, "submit")
                     },
                     enabled = enabled && complete,

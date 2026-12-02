@@ -1,6 +1,8 @@
 package io.github.tianli0.switchtether.ui.chart
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.dropShadow
@@ -48,8 +51,9 @@ fun ChartTooltipBubble(modifier: Modifier = Modifier, content: @Composable () ->
  * Shows [content] for the [pressed] point in a [ChartTooltipBubble] at the top of the chart,
  * beside [anchorX] (px from the overlay's start): to its start when the point is in the end half,
  * else to its end, so the held bar or square stays visible; kept inside the overlay. It fades and
- * scales in and out after the finger lifts, still showing the last point while it leaves. Place it
- * in a Box over the chart (`matchParentSize`).
+ * scales in and out after the finger lifts, still showing the last point while it leaves, and
+ * glides smoothly on a spring as the finger scrubs across points. Place it in a Box over the chart
+ * (`matchParentSize`).
  */
 @Composable
 fun ChartTooltipOverlay(
@@ -60,6 +64,21 @@ fun ChartTooltipOverlay(
 ) {
     // The point shown while the bubble leaves after the finger lifts (not state: only read here).
     val last = remember { IntArray(1) { -1 } }
+    val wasOpen = remember { BooleanArray(1) }
+    val targetAnchor = pressed?.let(anchorX)
+    val animatedAnchor = remember { Animatable(targetAnchor ?: 0f) }
+    LaunchedEffect(pressed, targetAnchor) {
+        if (pressed != null && targetAnchor != null) {
+            if (!wasOpen[0]) {
+                animatedAnchor.snapTo(targetAnchor)
+                wasOpen[0] = true
+            } else {
+                animatedAnchor.animateTo(targetAnchor, spring(dampingRatio = 0.82f, stiffness = 520f))
+            }
+        } else {
+            wasOpen[0] = false
+        }
+    }
     if (pressed != null) last[0] = pressed
     val shown = last[0].takeIf { it >= 0 } ?: return
     Layout(
@@ -77,7 +96,7 @@ fun ChartTooltipOverlay(
         val p = measurables.firstOrNull()?.measure(constraints.copy(minWidth = 0, minHeight = 0))
         layout(constraints.maxWidth, constraints.maxHeight) {
             if (p != null) {
-                val a = anchorX(shown)
+                val a = if (wasOpen[0] || pressed != null) animatedAnchor.value else anchorX(shown)
                 val gap = 12.dp.toPx()
                 val wanted = if (a > constraints.maxWidth / 2f) a - gap - p.width else a + gap
                 p.place(wanted.roundToInt().coerceIn(0, (constraints.maxWidth - p.width).coerceAtLeast(0)), 0)

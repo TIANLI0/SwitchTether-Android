@@ -46,7 +46,7 @@ object InlineMarkdown {
         while (i < s.length) {
             val c = s[i]
             // escapes
-            if (c == '\\' && i + 1 < s.length && s[i + 1] in "\\`*_{}[]()#+-.!|~<>") {
+            if (c == '\\' && i + 1 < s.length && s[i + 1] in "\\`*_{}[]()#+-.!|~<>$") {
                 plain.append(s[i + 1]); i += 2; continue
             }
             // inline code span
@@ -61,6 +61,28 @@ object InlineMarkdown {
                     pop()
                     i = close + ticks
                     continue
+                }
+            }
+            // inline LaTeX math: $expr$ (skip currency such as $10 or $5.00)
+            if (c == '$' && i + 1 < s.length && s[i + 1] != '$' && !s[i + 1].isWhitespace()) {
+                val close = findClosingMath(s, i + 1)
+                if (close > i + 1 && !s[close - 1].isWhitespace() && (close + 1 >= s.length || !s[close + 1].isDigit())) {
+                    val expr = s.substring(i + 1, close)
+                    if (looksLikeMath(expr)) {
+                        flushPlain()
+                        pushStyle(
+                            SpanStyle(
+                                fontFamily = FontFamily.Serif,
+                                fontStyle = FontStyle.Italic,
+                                color = colors.codeText,
+                                background = colors.codeBackground,
+                            ),
+                        )
+                        append(MathFormatter.formatLatex(expr))
+                        pop()
+                        i = close + 1
+                        continue
+                    }
                 }
             }
             // ***bold italic*** or ___bold italic___
@@ -161,6 +183,31 @@ object InlineMarkdown {
         flushPlain()
     }
 
+    /** Find closing `$` on the same line, skipping escaped `\$`. */
+    private fun findClosingMath(s: String, from: Int): Int {
+        var i = from
+        while (i < s.length) {
+            val ch = s[i]
+            if (ch == '\n') return -1
+            if (ch == '\\' && i + 1 < s.length) {
+                i += 2
+                continue
+            }
+            if (ch == '$') return i
+            i++
+        }
+        return -1
+    }
+
+    /** Guard against matching currency like `$10` / `$10.50` while still accepting `$2x + 1$` or `$10^6$`. */
+    private fun looksLikeMath(expr: String): Boolean {
+        if (expr.isBlank()) return false
+        if (expr.first().isDigit()) {
+            return expr.any { it in "\\^_=+-*/<>{}()" || it.isLetter() }
+        }
+        return true
+    }
+
     /** Find closing delimiter skipping backtick code spans and backslash escapes. */
     private fun findClosingDelimiter(s: String, from: Int, delim: String): Int {
         var i = from
@@ -241,6 +288,10 @@ object InlineMarkdown {
     }
 
     private fun AnnotatedString.Builder.appendAutolinked(text: String, colors: InlineColors, onLink: ((String) -> Unit)?) {
+        if (!text.contains("http://") && !text.contains("https://")) {
+            append(text)
+            return
+        }
         var last = 0
         for (m in autolink.findAll(text)) {
             append(text.substring(last, m.range.first))

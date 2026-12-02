@@ -193,14 +193,28 @@ fun FilesPane(state: FilesUiState, vm: FilesViewModel, onOpenDownloads: () -> Un
     // Wide enough (a tablet's detail pane, §27): the folder stays on the left while a file is open.
     // The opened file's back handler is composed after the browser's, so back closes the file first.
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
-        when {
-            opened == null -> Browser(state, vm, onOpenDownloads, onBack)
-            maxWidth >= FILES_SPLIT_MIN_WIDTH -> io.github.tianli0.switchtether.ui.nav.ListDetailPanes(
+        val split = opened != null && maxWidth >= FILES_SPLIT_MIN_WIDTH
+        if (split) {
+            io.github.tianli0.switchtether.ui.nav.ListDetailPanes(
                 list = { Browser(state, vm, onOpenDownloads, onBack) },
                 detail = { opened() },
                 listWidth = (maxWidth * 0.38f).coerceIn(280.dp, 380.dp),
             )
-            else -> opened()
+        } else {
+            androidx.compose.animation.AnimatedContent(
+                targetState = opened != null,
+                transitionSpec = {
+                    val enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200, easing = io.github.suqi8.coui.kmp.anim.COUIEase)) +
+                        androidx.compose.animation.slideInHorizontally(androidx.compose.animation.core.tween(220, easing = io.github.suqi8.coui.kmp.anim.COUIEase)) {
+                            if (targetState) it / 8 else -it / 10
+                        }
+                    val exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(150, easing = io.github.suqi8.coui.kmp.anim.COUIEase))
+                    androidx.compose.animation.ContentTransform(enter, exit)
+                },
+                label = "files-layer",
+            ) { hasOpen ->
+                if (hasOpen && opened != null) opened() else Browser(state, vm, onOpenDownloads, onBack)
+            }
         }
     }
     state.message?.let { msg ->

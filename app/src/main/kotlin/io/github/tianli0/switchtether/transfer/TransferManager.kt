@@ -3,6 +3,7 @@ package io.github.tianli0.switchtether.transfer
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -112,7 +113,9 @@ class TransferManager(
     @Volatile var envelope: TransferEnvelope = NoEnvelope,
     private val clock: () -> Long = System::currentTimeMillis,
     private val newId: () -> String = { UUID.randomUUID().toString() },
+    deferRecovery: Boolean = false,
 ) : TransferRunner {
+    private val recoveryDone = CompletableDeferred<Unit>().apply { if (!deferRecovery) complete(Unit) }
     private val _active = MutableStateFlow<Map<String, TransferEntry>>(emptyMap())
     /** Transfers running right now. */
     val active: StateFlow<Map<String, TransferEntry>> = _active.asStateFlow()
@@ -129,13 +132,17 @@ class TransferManager(
      * At process start: every journal entry that was still running becomes [TransferPhase.INTERRUPTED]
      * (never resumed); those with leftovers stay in the journal until [cleanedUp].
      */
-    fun recover(): Recovery = synchronized(lock) {
-        val all = journal.load()
-        val interrupted = interruptedOnRestart(all)
-        val waiting = all.filter { it.phase == TransferPhase.INTERRUPTED && it.ref != null } + interrupted.filter { it.ref != null }
-        waiting.forEach { leftovers[it.id] = it }
-        persist()
-        Recovery(interrupted, waiting)
+    fun recover(): Recovery = try {
+        synchronized(lock) {
+            val all = journal.load()
+            val interrupted = interruptedOnRestart(all)
+            val waiting = all.filter { it.phase == TransferPhase.INTERRUPTED && it.ref != null } + interrupted.filter { it.ref != null }
+            waiting.forEach { leftovers[it.id] = it }
+            persist()
+            Recovery(interrupted, waiting)
+        }
+    } finally {
+        recoveryDone.complete(Unit)
     }
 
     /** Leftovers of an interrupted transfer were removed (or are gone): forget it. */
@@ -161,6 +168,7 @@ class TransferManager(
     // Throwable on purpose: any failure is recorded on the transfer, then rethrown unchanged.
     @Suppress("TooGenericExceptionCaught")
     override suspend fun <T> run(kind: TransferKind, label: String, total: Long?, block: suspend (TransferTicket) -> T): T {
+        recoveryDone.await()
         val job = currentCoroutineContext()[Job]
         val id = newId()
         val first = TransferEntry(id, kind, label.take(120), total?.takeIf { it >= 0 }, startedAtMs = clock())

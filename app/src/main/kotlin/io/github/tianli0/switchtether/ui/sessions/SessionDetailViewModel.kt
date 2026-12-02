@@ -29,6 +29,8 @@ import io.github.tianli0.switchtether.ui.common.loadable
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -146,6 +148,9 @@ data class SessionDetailState(
     val delegateOptionsFailed: Boolean = false,
     /** A delegation is being sent (fingerprint, request): the send key spins and takes no second tap. */
     val delegating: Boolean = false,
+    /** Composer `#file` / `@file` autocomplete suggestions from the session's working directory. */
+    val fileSuggestions: List<FileMentionSuggestion> = emptyList(),
+    val fileSuggestionsLoading: Boolean = false,
 ) {
     /** A task can be handed to another agent from this session: it has a folder and the computer is reachable. */
     val canDelegate: Boolean get() = online && !detailFromCache && delegationAgents.isNotEmpty() &&
@@ -245,7 +250,9 @@ data class SessionDetailState(
     val originalBusy: Boolean get() = detail.valueOrNull?.summary?.let { it.isLive && it.status == "busy" } == true
 
     /** The turn whose usage line is the `usage` event with this id (one line per turn, §44). */
-    val turnUsage: Map<String, TurnUsage> get() = usage?.turns?.associateBy { it.lastEventId }.orEmpty()
+    val turnUsage: Map<String, TurnUsage> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        usage?.turns?.associateBy { it.lastEventId }.orEmpty()
+    }
 
     /** Rebuild derived rows after the log / collapse / expansion state changed. */
     fun derive(
@@ -429,8 +436,10 @@ class SessionDetailViewModel(
         _state.update { st -> st.copy(draftAttachments = st.draftAttachments.map { if (it.localId == localId) f(it) else it }) }
     }
 
-    /** In-memory cache of downloaded local images (never written to disk). */
-    private val imageCache = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
+    /** Bounded in-memory LRU cache of downloaded local images (never written to disk). */
+    private val imageCacheLock = Any()
+    private val imageCache = LinkedHashMap<String, ByteArray>(16, 0.75f, true)
+    private var imageCacheBytes = 0L
     private val outgoingImages = java.util.concurrent.ConcurrentHashMap<String, List<io.github.tianli0.switchtether.remote.protocol.ImageInput>>()
 
     val commands = CommandTracker(viewModelScope) { repo.commandStatus(it) }
@@ -544,7 +553,13 @@ class SessionDetailViewModel(
                             val d = st.detail.valueOrNull ?: return@update st
                             // A turn that ends without output (interrupted, failed) ends the wait too.
                             val turnEnded = d.summary.status == "busy" && ch.session.status != "busy"
-                            st.copy(detail = Loadable.Ready(d.copy(summary = ch.session)), awaitingReply = st.awaitingReply && !turnEnded && ch.session.isLive).derive()
+                            val nextAwaiting = st.awaitingReply && !turnEnded && ch.session.isLive
+                            val next = st.copy(detail = Loadable.Ready(d.copy(summary = ch.session)), awaitingReply = nextAwaiting)
+                            val needsDerive = d.summary.status != ch.session.status ||
+                                d.summary.isLive != ch.session.isLive ||
+                                d.summary.agent != ch.session.agent ||
+                                st.awaitingReply != nextAwaiting
+                            if (needsDerive) next.derive() else next
                         }
                     }
                     // An observed process exited: the conversation stays readable as history.
@@ -560,36 +575,52 @@ class SessionDetailViewModel(
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
             val prevDetail = _state.value.detail.valueOrNull
-            val d = loadable { repo.detail(sessionId) }
-            if (d is Loadable.Failed && sessionId.startsWith("managed:") &&
-                d.error.kind == UiError.Kind.NOT_FOUND && prevDetail != null
-            ) {
-                // Desktop restarted: managed processes lived inside the old process and are now ended.
-                val endedSummary = prevDetail.summary.copy(liveness = "ended", status = "ended", control = "history", waitingFor = null)
-                val endedCaps = io.github.tianli0.switchtether.remote.protocol.SessionCapabilities(
-                    readHistory = "VERIFIED",
-                    sendMessage = "BLOCKED",
-                    approve = "BLOCKED",
-                    answerQuestion = "BLOCKED",
-                    interrupt = "BLOCKED",
-                    reason = prevDetail.capabilities.reason,
-                )
-                _state.update {
-                    it.copy(
-                        detail = Loadable.Ready(SessionDetail(endedSummary, endedCaps, emptyList())),
-                        awaitingReply = false,
-                    ).derive()
-                }
-                flushWaiting() // queued messages cannot go out any more: say so instead of "waiting"
-                return@launch
-            }
-            // A failed reload keeps what is shown (cached or earlier) instead of an empty page.
-            _state.update { if (d is Loadable.Failed && it.detail is Loadable.Ready) it else it.copy(detail = d, detailFromCache = false) }
-            d.valueOrNull?.let { runCatching { repo.rememberPresentation(it) } }
             val live = ArrayList<AgentEvent>()
+            liveDuringLoad = live
             try {
-                liveDuringLoad = live
-                val page = repo.events(sessionId, limit = PAGE)
+                // Fetch session detail and the newest event page concurrently (1 RTT over HTTP/2).
+                val (d, pageResult) = coroutineScope {
+                    val detailDeferred = async { loadable { repo.detail(sessionId) } }
+                    val eventsDeferred = async {
+                        try {
+                            Result.success(repo.events(sessionId, limit = PAGE))
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Result.failure(e)
+                        }
+                    }
+                    detailDeferred.await() to eventsDeferred.await()
+                }
+                if (d is Loadable.Failed && sessionId.startsWith("managed:") &&
+                    d.error.kind == UiError.Kind.NOT_FOUND && prevDetail != null
+                ) {
+                    // Desktop restarted: managed processes lived inside the old process and are now ended.
+                    val endedSummary = prevDetail.summary.copy(liveness = "ended", status = "ended", control = "history", waitingFor = null)
+                    val endedCaps = io.github.tianli0.switchtether.remote.protocol.SessionCapabilities(
+                        readHistory = "VERIFIED",
+                        sendMessage = "BLOCKED",
+                        approve = "BLOCKED",
+                        answerQuestion = "BLOCKED",
+                        interrupt = "BLOCKED",
+                        reason = prevDetail.capabilities.reason,
+                    )
+                    _state.update {
+                        it.copy(
+                            detail = Loadable.Ready(SessionDetail(endedSummary, endedCaps, emptyList())),
+                            awaitingReply = false,
+                        ).derive()
+                    }
+                    flushWaiting() // queued messages cannot go out any more: say so instead of "waiting"
+                    return@launch
+                }
+                // A failed reload keeps what is shown (cached or earlier) instead of an empty page.
+                _state.update { if (d is Loadable.Failed && it.detail is Loadable.Ready) it else it.copy(detail = d, detailFromCache = false) }
+                d.valueOrNull?.let { runCatching { repo.rememberPresentation(it) } }
+                val page = pageResult.getOrElse { e ->
+                    _state.update { if (it.events is Loadable.Ready && it.log.size > 0) it else it.copy(events = Loadable.Failed(UiError.from(e))) }
+                    return@launch
+                }
                 // The page was read before these live events: they go on top of it instead of being lost.
                 val log = AgentEventLog.of(page.events).upsert(live)
                 logGeneration++
@@ -661,18 +692,24 @@ class SessionDetailViewModel(
             val live = ArrayList<AgentEvent>()
             liveDuringLoad = live
             try {
-                val d = loadable { repo.detail(sessionId) }
+                val (d, latest, firstAfter) = coroutineScope {
+                    val detailDeferred = async { loadable { repo.detail(sessionId) } }
+                    val latestDeferred = async { repo.events(sessionId, limit = PAGE) }
+                    val afterDeferred = async { repo.events(sessionId, after = max, limit = PAGE) }
+                    Triple(detailDeferred.await(), latestDeferred.await(), afterDeferred.await())
+                }
                 if (d is Loadable.Ready) _state.update { it.copy(detail = d) }
-                val latest = repo.events(sessionId, limit = PAGE)
                 val fetched = ArrayList<AgentEvent>()
-                var after = max
-                var pages = 0
-                while (pages < CATCH_UP_MAX_PAGES) {
+                fetched.addAll(firstAfter.events)
+                var pages = 1
+                var after = firstAfter.events.maxOfOrNull { it.seq } ?: max
+                var hasMoreNewer = firstAfter.hasMoreBefore && after > max
+                while (hasMoreNewer && pages < CATCH_UP_MAX_PAGES) {
                     val page = repo.events(sessionId, after = after, limit = PAGE)
                     fetched.addAll(page.events)
                     pages++
                     val newMax = page.events.maxOfOrNull { it.seq } ?: break
-                    if (!page.hasMoreBefore || newMax <= after) break // with after=, hasMore means "more newer"
+                    hasMoreNewer = page.hasMoreBefore && newMax > after // with after=, hasMore means "more newer"
                     after = newMax
                 }
                 // Stream updates that arrived while waiting on REST take precedence over its snapshots.
@@ -700,11 +737,18 @@ class SessionDetailViewModel(
         viewModelScope.launch {
             try {
                 val page = repo.events(sessionId, before = min, limit = PAGE)
-                _state.update {
-                    // load() replaced the log meanwhile: this page belongs to the old one (seq gap, stale hasMore).
-                    if (generation != logGeneration) return@update it.copy(loadingOlder = false)
-                    val log = it.log.upsert(page.events)
-                    it.derive(log = log).copy(hasMoreBefore = page.hasMoreBefore, loadingOlder = false)
+                val applyOlder = {
+                    _state.update {
+                        // load() replaced the log meanwhile: this page belongs to the old one (seq gap, stale hasMore).
+                        if (generation != logGeneration) return@update it.copy(loadingOlder = false)
+                        val log = it.log.upsert(page.events)
+                        it.derive(log = log).copy(hasMoreBefore = page.hasMoreBefore, loadingOlder = false)
+                    }
+                }
+                if (liveDispatcher != null) {
+                    kotlinx.coroutines.withContext(liveDispatcher) { applyOlder() }
+                } else {
+                    applyOlder()
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -852,10 +896,22 @@ class SessionDetailViewModel(
     }
 
     suspend fun loadImageBytes(path: String): ByteArray? {
-        imageCache[path]?.let { return it }
+        synchronized(imageCacheLock) { imageCache[path] }?.let { return it }
         val bytes = repo.downloadFile(path) ?: return null
-        if (imageCache.size > 32) imageCache.clear()
-        imageCache[path] = bytes
+        if (bytes.size <= IMAGE_CACHE_MAX_BYTES) {
+            synchronized(imageCacheLock) {
+                imageCache.remove(path)?.let { imageCacheBytes -= it.size }
+                imageCache[path] = bytes
+                imageCacheBytes += bytes.size
+                val it = imageCache.entries.iterator()
+                while (imageCacheBytes > IMAGE_CACHE_MAX_BYTES && it.hasNext()) {
+                    val oldest = it.next()
+                    if (oldest.key == path) continue
+                    imageCacheBytes -= oldest.value.size
+                    it.remove()
+                }
+            }
+        }
         return bytes
     }
 
@@ -1531,9 +1587,13 @@ class SessionDetailViewModel(
     // the running agent's own list and runs a picked command.
 
     init {
-        // Once per session while the phone drives a running Claude Code process, and again after a
-        // reconnect or a resume (the condition turns false and true again).
+        // Once per session while the phone drives a running agent process, and again after a
+        // reconnect or a resume (the condition turns false and true again). If the first fetch while
+        // starting/busy returned empty, retry once when the session settles to idle — never on
+        // steady-state idle <-> busy transitions.
         viewModelScope.launch {
+            var wasReady = false
+            var fetchedWhileSettled = false
             _state
                 .map { st ->
                     val agent = st.detail.valueOrNull?.summary?.agent
@@ -1541,7 +1601,20 @@ class SessionDetailViewModel(
                     Pair(st.online && hasCmds && st.canSend && supportsSlashCommands(agent), st.detail.valueOrNull?.summary?.status)
                 }
                 .distinctUntilChanged()
-                .collect { (ready, _) -> if (ready) loadSlashCommands() }
+                .collect { (ready, status) ->
+                    if (!ready) {
+                        wasReady = false
+                        fetchedWhileSettled = false
+                        return@collect
+                    }
+                    val becameReady = !wasReady
+                    wasReady = true
+                    val settledRetry = !fetchedWhileSettled && status == "idle" && _state.value.desktopSlashCommands.isEmpty()
+                    if (becameReady || settledRetry) {
+                        if (status == "idle") fetchedWhileSettled = true
+                        loadSlashCommands()
+                    }
+                }
         }
     }
 
@@ -1574,6 +1647,71 @@ class SessionDetailViewModel(
 
     // ==== Slash commands: END =========================================================================
 
+    // ---- File reference autocomplete (#file / @file) -----------------------------------------------
+
+    private var cachedRootCwd: String? = null
+    private var cachedRootEntries: List<FileMentionSuggestion> = emptyList()
+
+    init {
+        viewModelScope.launch {
+            _draft
+                .debounce(160)
+                .distinctUntilChanged()
+                .collectLatest { text -> refreshFileMentions(text) }
+        }
+    }
+
+    private suspend fun refreshFileMentions(text: String) {
+        val st = _state.value
+        val cwd = st.detail.valueOrNull?.summary?.cwd?.takeIf { it.isNotBlank() }
+        val allowLeadingAt = st.mentionSuggestionsFor(text).isEmpty()
+        val token = fileMentionToken(text, allowLeadingAt = allowLeadingAt)
+        if (token == null || cwd == null || !st.online) {
+            if (st.fileSuggestions.isNotEmpty() || st.fileSuggestionsLoading) {
+                _state.update { it.copy(fileSuggestions = emptyList(), fileSuggestionsLoading = false) }
+            }
+            return
+        }
+        if (token.query.isEmpty()) {
+            if (cachedRootCwd == cwd && cachedRootEntries.isNotEmpty()) {
+                _state.update { it.copy(fileSuggestions = cachedRootEntries, fileSuggestionsLoading = false) }
+                return
+            }
+            _state.update { it.copy(fileSuggestionsLoading = true) }
+            val items = try {
+                listingToFileMentions(repo.fsList(cwd).entries, cwd, limit = 15)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            }
+            if (items.isNotEmpty()) {
+                cachedRootCwd = cwd
+                cachedRootEntries = items
+            }
+            _state.update { it.copy(fileSuggestions = items, fileSuggestionsLoading = false) }
+            return
+        }
+        _state.update { it.copy(fileSuggestionsLoading = true) }
+        val items = try {
+            searchHitsToFileMentions(repo.fsSearch(cwd, token.query, limit = 15), cwd)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emptyList()
+        }
+        _state.update { it.copy(fileSuggestions = items, fileSuggestionsLoading = false) }
+    }
+
+    /** Inserts the chosen file's relative path in place of the trailing `#…` or `@…` token. */
+    fun pickFileMention(suggestion: FileMentionSuggestion) {
+        val text = _draft.value
+        val allowLeadingAt = _state.value.mentionSuggestionsFor(text).isEmpty()
+        val token = fileMentionToken(text, allowLeadingAt = allowLeadingAt) ?: return
+        setDraft(applyFileMention(text, token, suggestion))
+        _state.update { it.copy(fileSuggestions = emptyList(), fileSuggestionsLoading = false) }
+    }
+
     companion object {
         /** The settings each agent was last delegated to with (this app process), keyed by agent. */
         private val lastDelegateTargets = java.util.concurrent.ConcurrentHashMap<String, DelegateTarget>()
@@ -1588,5 +1726,7 @@ class SessionDetailViewModel(
         /** Minimum time between two timeline rebuilds while events stream in. */
         const val LIVE_BATCH_MS = 120L
         const val CATCH_UP_MAX_PAGES = 20
+        /** Memory cap for downloaded image bytes kept in this conversation (LRU evicted). */
+        const val IMAGE_CACHE_MAX_BYTES = 24L * 1024 * 1024
     }
 }

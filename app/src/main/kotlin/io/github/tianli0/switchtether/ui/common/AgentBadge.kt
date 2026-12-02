@@ -23,16 +23,14 @@ private val AntigravityBrand = Color(0xFF3186FF)
  * (monochrome, follows light/dark) for Codex, a generic robot for anything else. Marks come from
  * LobeHub Icons (MIT), see third_party/brand-icons/NOTICE.md.
  */
+@Suppress("UnusedParameter")
 @Composable
 fun AgentBadge(agent: String, modifier: Modifier = Modifier, size: Dp = 28.dp, statusColor: Color? = null, running: Boolean = false) {
     val label = Formatters.agentLabel(agent)
-    androidx.compose.foundation.layout.Box(modifier) {
-        if (running) io.github.suqi8.coui.kmp.basic.RotatingProgressIndicator(
-            color = COUITheme.colorScheme.primary, size = size, ringDiameter = size, strokeWidth = 1.5.dp,
-        )
-        val (mark, tint) = agentMark(agent)
-        AgentAvatar(mark, tint, label, Modifier, size, statusColor)
-    }
+    val (mark, tint) = agentMark(agent)
+    // Work in progress is shown by the title/status shimmering (§44) rather than a per-row spinning
+    // ring around the avatar, which also avoids invalidating glass blur layers every frame.
+    AgentAvatar(mark, tint, label, modifier, size, statusColor)
 }
 
 /** The agent's brand mark and the colour it is drawn in (monochrome marks follow light / dark). */

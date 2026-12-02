@@ -180,6 +180,7 @@ private fun AppWindow(content: @Composable () -> Unit) {
         io.github.suqi8.coui.kmp.basic.LocalTopAppBarTitleMarquee provides true,
         io.github.tianli0.switchtether.ui.code.LocalCodeCopyLabel provides stringResource(R.string.action_copy),
         io.github.tianli0.switchtether.ui.code.LocalCodeWrapLabels provides (stringResource(R.string.command_wrap) to stringResource(R.string.command_scroll)),
+        io.github.tianli0.switchtether.ui.code.LocalCodeExpandLabel provides stringResource(R.string.code_expand),
         io.github.tianli0.switchtether.domain.LocalMoney provides container.money.display.collectAsStateWithLifecycle().value,
         io.github.tianli0.switchtether.ui.common.LocalPredictiveBack provides predictiveBack,
       ) {
@@ -226,6 +227,7 @@ fun MainShell() {
     }
     val openRequest by container.openSessionRequest.collectAsStateWithLifecycle()
     val openTerminal by container.openTerminalRequest.collectAsStateWithLifecycle()
+    val openUsage by container.openUsageRequest.collectAsStateWithLifecycle()
     // Switch to Workspace; WorkspaceScreen consumes the request and attaches (with step-up).
     androidx.compose.runtime.LaunchedEffect(openTerminal) {
         if (openTerminal != null) nav.select(Tab.WORKSPACE)
@@ -234,6 +236,12 @@ fun MainShell() {
         openRequest?.let {
             container.openSessionRequest.value = null
             pages.open(Route.SessionDetail(it, null))
+        }
+    }
+    androidx.compose.runtime.LaunchedEffect(openUsage) {
+        if (openUsage) {
+            container.openUsageRequest.value = false
+            pages.open(Route.Usage)
         }
     }
     // Ask once after pairing. Users can enable notifications later from Settings.

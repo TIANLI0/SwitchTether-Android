@@ -32,6 +32,7 @@ import io.github.tianli0.switchtether.remote.live.LivePhase
 import io.github.tianli0.switchtether.remote.notify.NotifyPrefs
 import io.github.tianli0.switchtether.remote.notify.NotifyType
 import io.github.tianli0.switchtether.security.KeystoreKeys
+import io.github.tianli0.switchtether.widget.QuotaWidgetUpdater
 import io.github.tianli0.switchtether.widget.StatusWidgetUpdater
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
@@ -47,7 +48,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import okhttp3.OkHttpClient
+import io.github.tianli0.switchtether.remote.tls.TlsClientFactory
 
 /**
  * Everything of the `:link` process (docs/ANDROID_UI.md §38): the background connection to the
@@ -65,7 +66,7 @@ class LinkContainer(private val context: Context) : LinkHost {
     val settingsStore: SettingsStore = stores
     val linkPrefs: LinkPrefs = stores
 
-    private val baseClient = OkHttpClient()
+    private val baseClient = TlsClientFactory.newSharedClient()
     private val localNetwork = LocalNetworkAccess(context)
     private val discovery = NsdDiscovery(context)
     private val connectionFeed = ConnectionFeed()
@@ -133,6 +134,9 @@ class LinkContainer(private val context: Context) : LinkHost {
     /** Home-screen widget data (memory only). */
     val widget = StatusWidgetUpdater(context, appScope, connection, sessions)
 
+    /** Subscription quota dial widget updater (persisted snapshot, refreshes while placed). */
+    val quotaWidget = QuotaWidgetUpdater(context, appScope, connection)
+
     /** Pinned tasks → Android 16 Live Updates (ColorOS 16 Fluid Cloud / 流体云). */
     val liveUpdates: LiveUpdates by lazy {
         LiveUpdates(
@@ -180,6 +184,7 @@ class LinkContainer(private val context: Context) : LinkHost {
         appScope.launch(Dispatchers.IO) { conversations.prune() }
         liveUpdates.start()
         widget.start()
+        quotaWidget.start()
         appScope.launch {
             combine(liveUpdates.pins, portForwards.active) { pins, forwards -> LinkState(pins.sorted(), forwards) }
                 .distinctUntilChanged()
@@ -314,6 +319,7 @@ class LinkContainer(private val context: Context) : LinkHost {
                 routePrefs.edit().remove(RELAY_DEVICE_KEY).apply()
                 portForwards.stopAll()
                 conversations.forgetAll()
+                quotaWidget.clear()
                 ReconnectWorker.cancel(context)
                 MonitorService.stop(context)
             }
@@ -467,6 +473,7 @@ class LinkContainer(private val context: Context) : LinkHost {
         keys.deleteAllExcept(emptySet())
         KeystoreRelaySecrets.destroy()
         conversations.forgetAll()
+        quotaWidget.clear()
         bridge.revoked(desktop.serverId)
     }
 

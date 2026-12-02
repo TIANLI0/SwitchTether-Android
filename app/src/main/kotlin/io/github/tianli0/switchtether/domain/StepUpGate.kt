@@ -76,6 +76,23 @@ class StepUpGate(
 
     fun clear() = grants.clear()
 
+    /**
+     * Synchronises the in-memory grant cache with what the desktop currently holds (from
+     * `GET /v1/auth/step-up` or `GET /v1/status`). Restores grants that are still valid across an
+     * app restart and drops scopes the desktop no longer holds (e.g. after a desktop restart).
+     */
+    fun syncGrants(active: List<StepUpGrant>) {
+        val now = nowMs()
+        val fresh = HashMap<String, Long>(active.size)
+        for (g in active) {
+            if (g.scope.isBlank()) continue
+            val exp = runCatching { Instant.parse(g.expiresAt).toEpochMilli() }.getOrNull() ?: continue
+            if (exp > now + 5_000) fresh[g.scope] = exp
+        }
+        grants.keys.retainAll(fresh.keys)
+        grants.putAll(fresh)
+    }
+
     /** Tests only: pretend a grant was obtained. */
     fun grantForTest(scope: String, untilMs: Long) {
         grants[scope] = untilMs

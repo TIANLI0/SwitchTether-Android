@@ -292,8 +292,36 @@ fun DesktopInfoScreen(onBack: () -> Unit) {
     val container = appContainer()
     val desktop by container.pairingStore.desktop.collectAsStateWithLifecycle(null)
     val conn by container.connection.state.collectAsStateWithLifecycle()
-    Page(title = stringResource(R.string.settings_desktop), onBack = onBack, immersive = true) {
+    val online = conn is ConnectionState.Online
+    var refreshTick by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    var loadingStatus by remember { mutableStateOf(false) }
+    var proxy by remember { mutableStateOf<io.github.tianli0.switchtether.remote.protocol.ProxyStatusView?>(null) }
+    var proxyError by remember { mutableStateOf<String?>(null) }
+    var health by remember { mutableStateOf<io.github.tianli0.switchtether.remote.protocol.HealthView?>(null) }
+    var healthError by remember { mutableStateOf<String?>(null) }
+    androidx.compose.runtime.LaunchedEffect(online, refreshTick) {
+        if (!online) return@LaunchedEffect
+        loadingStatus = true
+        val pRes = runCatching { container.management.proxyStatus() }
+        proxy = pRes.getOrNull()
+        proxyError = pRes.exceptionOrNull()?.let { io.github.tianli0.switchtether.ui.common.UiError.from(it).detail ?: it.message }
+        val hRes = runCatching { container.management.health() }
+        health = hRes.getOrNull()
+        healthError = hRes.exceptionOrNull()?.let { io.github.tianli0.switchtether.ui.common.UiError.from(it).detail ?: it.message }
+        loadingStatus = false
+    }
+    Page(
+        title = stringResource(R.string.settings_desktop),
+        onBack = onBack,
+        immersive = true,
+        actions = {
+            if (online) {
+                io.github.tianli0.switchtether.ui.common.RefreshToolbarIcon({ refreshTick++ }, refreshing = loadingStatus)
+            }
+        },
+    ) {
         val d = desktop ?: return@Page
+        val dev = io.github.tianli0.switchtether.ui.theme.LocalDevColors.current
         LazyColumn(state = rememberPageListState(), flingBehavior = io.github.tianli0.coui17.patterns.pageFlingBehavior(), modifier = Modifier.fillMaxSize().pageScroll(), contentPadding = pageListPadding()) {
             item {
                 GroupCard {
@@ -334,6 +362,128 @@ fun DesktopInfoScreen(onBack: () -> Unit) {
                             )
                         } else {
                             KeyValueRow(label, value, cardListPosition = cardListPositionOf(i, rows.size))
+                        }
+                    }
+                }
+            }
+            if (online) {
+                item(key = "proxy-h") { SectionHeader(stringResource(R.string.proxy_section_title)) }
+                item(key = "proxy") {
+                    GroupCard(Modifier.testTag("desktop-proxy-card")) {
+                        val p = proxy
+                        when {
+                            p != null -> {
+                                val rows = buildList<Pair<String, String>> {
+                                    if (p.running && p.address.isNotBlank() && p.port > 0) {
+                                        add(stringResource(R.string.proxy_address) to "${p.address}:${p.port}")
+                                    }
+                                    if (p.activeTargets.isNotEmpty()) {
+                                        add(
+                                            stringResource(R.string.proxy_active_targets) to p.activeTargets.joinToString("\n") { t ->
+                                                "${Formatters.agentLabel(t.appType.lowercase())} → ${t.providerName}"
+                                            },
+                                        )
+                                    } else if (!p.currentProvider.isNullOrBlank()) {
+                                        add(stringResource(R.string.proxy_current_provider) to p.currentProvider!!)
+                                    }
+                                    if (p.totalRequests > 0 || p.running) {
+                                        val rate = p.successRate?.let { "%.1f%%".format(java.util.Locale.ROOT, it) }
+                                        val reqSummary = buildList {
+                                            add(stringResource(R.string.proxy_requests_total, p.totalRequests))
+                                            if (rate != null && p.totalRequests > 0) add(stringResource(R.string.proxy_success_rate, rate))
+                                            if (p.failoverCount > 0) add(stringResource(R.string.proxy_failovers, p.failoverCount))
+                                        }.joinToString(" · ")
+                                        add(stringResource(R.string.proxy_requests) to reqSummary)
+                                    }
+                                    if (p.running && p.uptimeSeconds > 0) {
+                                        add(stringResource(R.string.proxy_uptime) to statsDurationText(p.uptimeSeconds * 1000L))
+                                    }
+                                    if (p.running && p.activeConnections > 0) {
+                                        add(stringResource(R.string.proxy_active_connections) to p.activeConnections.toString())
+                                    }
+                                    p.lastError?.takeIf { it.isNotBlank() }?.let { err ->
+                                        add(stringResource(R.string.proxy_last_error) to err)
+                                    }
+                                }
+                                val total = rows.size + 1
+                                io.github.suqi8.coui.kmp.basic.BasicComponent(
+                                    title = stringResource(R.string.proxy_status_label),
+                                    endActions = {
+                                        io.github.tianli0.coui17.patterns.StatusPill(
+                                            stringResource(if (p.running) R.string.proxy_running else R.string.proxy_stopped),
+                                            if (p.running) dev.ok else dev.neutral,
+                                        )
+                                    },
+                                    cardListPosition = cardListPositionOf(0, total),
+                                )
+                                rows.forEachIndexed { idx, (k, v) ->
+                                    KeyValueRow(k, v, cardListPosition = cardListPositionOf(idx + 1, total))
+                                }
+                            }
+                            loadingStatus -> KeyValueRow(
+                                stringResource(R.string.proxy_status_label),
+                                stringResource(R.string.state_loading),
+                                cardListPosition = CardListPosition.Full,
+                            )
+                            else -> KeyValueRow(
+                                stringResource(R.string.proxy_status_label),
+                                proxyError ?: stringResource(R.string.proxy_unavailable),
+                                cardListPosition = CardListPosition.Full,
+                            )
+                        }
+                    }
+                }
+                item(key = "health-h") { SectionHeader(stringResource(R.string.health_section_title)) }
+                item(key = "health") {
+                    GroupCard(Modifier.testTag("desktop-health-card")) {
+                        val h = health
+                        when {
+                            h != null -> {
+                                val totalRows = 2 + h.agents.size + if (h.backendError != null) 1 else 0
+                                var pos = 0
+                                io.github.suqi8.coui.kmp.basic.BasicComponent(
+                                    title = stringResource(R.string.health_backend),
+                                    summary = h.database?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.health_database, it) },
+                                    endActions = {
+                                        io.github.tianli0.coui17.patterns.StatusPill(
+                                            stringResource(if (h.backendAvailable) R.string.health_ok else R.string.health_unavailable),
+                                            if (h.backendAvailable) dev.ok else dev.warn,
+                                        )
+                                    },
+                                    cardListPosition = cardListPositionOf(pos++, totalRows),
+                                )
+                                h.backendError?.let { err ->
+                                    KeyValueRow(stringResource(R.string.proxy_last_error), err, cardListPosition = cardListPositionOf(pos++, totalRows))
+                                }
+                                KeyValueRow(
+                                    stringResource(R.string.health_sessions),
+                                    stringResource(R.string.health_sessions_value, h.managedSessions, h.loadedSessions),
+                                    cardListPosition = cardListPositionOf(pos++, totalRows),
+                                )
+                                h.agents.forEach { a ->
+                                    io.github.suqi8.coui.kmp.basic.BasicComponent(
+                                        title = Formatters.agentLabel(a.agent),
+                                        startAction = { io.github.tianli0.switchtether.ui.common.AgentBadge(a.agent, size = 24.dp) },
+                                        endActions = {
+                                            io.github.tianli0.coui17.patterns.StatusPill(
+                                                stringResource(if (a.binaryFound) R.string.health_agent_ready else R.string.health_agent_missing),
+                                                if (a.binaryFound) dev.ok else dev.neutral,
+                                            )
+                                        },
+                                        cardListPosition = cardListPositionOf(pos++, totalRows),
+                                    )
+                                }
+                            }
+                            loadingStatus -> KeyValueRow(
+                                stringResource(R.string.health_backend),
+                                stringResource(R.string.state_loading),
+                                cardListPosition = CardListPosition.Full,
+                            )
+                            else -> KeyValueRow(
+                                stringResource(R.string.health_backend),
+                                healthError ?: stringResource(R.string.health_unavailable),
+                                cardListPosition = CardListPosition.Full,
+                            )
                         }
                     }
                 }

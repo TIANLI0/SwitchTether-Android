@@ -230,11 +230,30 @@ fun GitPane(state: FilesUiState, vm: FilesViewModel, ui: GitUi = rememberGitUi()
     val back = rememberPredictiveBack(enabled = detail != null || state.gitCommit != null) {
         if (detail != null) vm.closeGitDetail() else vm.closeCommit()
     }
+    val layer = when {
+        detail != null -> 2
+        state.gitCommit != null -> 1
+        else -> 0
+    }
     Box(Modifier.fillMaxSize().then(back)) {
-        when {
-            detail != null -> GitDetailBody(state, vm, detail)
-            state.gitCommit != null -> CommitDetailBody(state, vm)
-            else -> GitMain(state, vm, ui, tabStates)
+        androidx.compose.animation.AnimatedContent(
+            targetState = layer,
+            transitionSpec = {
+                val forward = targetState > initialState
+                val enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200, easing = io.github.suqi8.coui.kmp.anim.COUIEase)) +
+                    androidx.compose.animation.slideInHorizontally(androidx.compose.animation.core.tween(220, easing = io.github.suqi8.coui.kmp.anim.COUIEase)) {
+                        if (forward) it / 8 else -it / 10
+                    }
+                val exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(150, easing = io.github.suqi8.coui.kmp.anim.COUIEase))
+                androidx.compose.animation.ContentTransform(enter, exit)
+            },
+            label = "git-layer",
+        ) { target ->
+            when (target) {
+                2 -> detail?.let { GitDetailBody(state, vm, it) }
+                1 -> if (state.gitCommit != null) CommitDetailBody(state, vm)
+                else -> GitMain(state, vm, ui, tabStates)
+            }
         }
     }
 }
@@ -311,11 +330,17 @@ private fun GitMain(state: FilesUiState, vm: FilesViewModel, ui: GitUi, tabState
             val header: @Composable () -> Unit = {
                 GitListHeader(repoChoices, state, vm, ui)
             }
-            tabStates.SaveableStateProvider(ui.tab) {
-                when (ui.tab) {
-                    GitTab.HISTORY -> GitHistoryTab(state, st, vm, header)
-                    GitTab.BRANCHES -> GitBranchesTab(state, st, vm, header)
-                    else -> GitChangesTab(state, st, vm, ui, header)
+            androidx.compose.animation.Crossfade(
+                targetState = ui.tab,
+                animationSpec = androidx.compose.animation.core.tween(150, easing = io.github.suqi8.coui.kmp.anim.COUIEase),
+                label = "git-tab",
+            ) { currentTab ->
+                tabStates.SaveableStateProvider(currentTab) {
+                    when (currentTab) {
+                        GitTab.HISTORY -> GitHistoryTab(state, st, vm, header)
+                        GitTab.BRANCHES -> GitBranchesTab(state, st, vm, header)
+                        else -> GitChangesTab(state, st, vm, ui, header)
+                    }
                 }
             }
         }

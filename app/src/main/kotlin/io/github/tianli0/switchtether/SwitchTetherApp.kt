@@ -6,6 +6,8 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.work.Configuration
 import io.github.tianli0.switchtether.link.LinkContainer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 /**
  * Two processes (docs/ANDROID_UI.md §38): the UI process (activities, screens, transfers) builds
@@ -37,7 +39,9 @@ class SwitchTetherApp : Application(), Configuration.Provider {
             return
         }
         container = AppContainer(this)
-        io.github.tianli0.switchtether.update.UpdateCheckWorker.schedule(this)
+        container.appScope.launch(Dispatchers.IO) {
+            io.github.tianli0.switchtether.update.UpdateCheckWorker.schedule(this@SwitchTetherApp)
+        }
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) = container.onForeground()
             override fun onStop(owner: LifecycleOwner) = container.onBackground()

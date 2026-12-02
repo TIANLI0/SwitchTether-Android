@@ -5,6 +5,7 @@
     <color name="widget_secondary">#FF7A7A7A</color>
     <color name="widget_accent">#FF1F6BFF</color>
     <color name="widget_warn">#FFE8A23B</color>
+    <color name="widget_danger">#FFE04646</color>
     <style name="WidgetRow">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>

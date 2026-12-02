@@ -66,7 +66,7 @@ class RequestWarmth(
     }
 
     companion object {
-        /** Well inside the computer's 30 s idle limit for request sockets. */
-        const val INTERVAL_MS = 15_000L
+        /** Inside both the shared pool's 25 s eviction and the desktop's 30 s HTTP/1.1 / 60 s HTTP/2 idle limits. */
+        const val INTERVAL_MS = 20_000L
     }
 }

@@ -3,11 +3,17 @@ package io.github.tianli0.switchtether.ui.common
 import androidx.compose.ui.platform.testTag
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.text.style.TextOverflow
+import io.github.suqi8.coui.kmp.squircle.SquircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -124,23 +130,106 @@ fun <T : Any> rememberLast(value: T?): T? {
     return last.value
 }
 
-/** A quiet status row for non-online states. */
+/** Grace period before showing a transient "Connecting" banner (avoids height jumps on quick resume). */
+const val CONNECTING_BANNER_DELAY_MS = 1_500L
+
+/** Single-line concise label for [ConnectionBanner] so verbose transport errors never inflate header height. */
+@Composable
+fun connectionBannerText(state: ConnectionState): String {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(state) {
+        while (state is ConnectionState.Offline && state.retryAtMs != null) {
+            now = System.currentTimeMillis()
+            delay(1000)
+        }
+    }
+    return when (state) {
+        is ConnectionState.Online -> connectionText(state)
+        is ConnectionState.Connecting -> stringResource(R.string.conn_connecting, state.desktop.name)
+        is ConnectionState.Offline -> {
+            val secs = state.retryAtMs?.let { ((it - now) / 1000).coerceAtLeast(0) }
+            val base = if (secs != null) stringResource(R.string.conn_offline_retry, secs) else stringResource(R.string.conn_offline)
+            if (state.reason?.contains("relay: auth_failed") == true) {
+                "$base · " + stringResource(R.string.conn_relay_key_invalid)
+            } else {
+                base
+            }
+        }
+        is ConnectionState.Revoked -> stringResource(R.string.conn_revoked, state.reason)
+        is ConnectionState.Incompatible -> when (state.kind) {
+            Hello.Compatibility.DESKTOP_TOO_OLD -> stringResource(R.string.conn_desktop_too_old, state.serverVersion)
+            else -> stringResource(R.string.conn_app_too_old, state.serverVersion)
+        }
+        ConnectionState.Unpaired -> stringResource(R.string.conn_unpaired)
+    }
+}
+
+/** A quiet, fixed-height single-line status banner for non-online states. */
 @Composable
 fun ConnectionBanner(state: ConnectionState, onRetry: () -> Unit, modifier: Modifier = Modifier) {
     // Android 17: LAN access not granted → say what still works and offer to fix it.
     LocalNetworkStrip()
-    // Online (direct or through the relay) is never a banner: the path is shown once, on the
-    // Home connection card and in Manage → computer details. The banner folds away when the link
-    // comes back, still showing the state it had.
-    val shown = rememberLast(state.takeIf { it !is ConnectionState.Online })
-    NoticeVisibility(state !is ConnectionState.Online) {
-        if (shown != null) ConnectionNotice(shown, onRetry, modifier)
+    // Momentary Connecting (e.g. app returning to foreground) waits CONNECTING_BANNER_DELAY_MS
+    // before showing so the page height never bounces during a quick reconnect. Once visible
+    // (e.g. Offline → Connecting retry loop), it stays steady in place instead of collapsing and
+    // re-expanding on every retry tick.
+    var shownOnce by remember { androidx.compose.runtime.mutableStateOf(false) }
+    var visible by remember {
+        androidx.compose.runtime.mutableStateOf(
+            state !is ConnectionState.Online && state !is ConnectionState.Connecting,
+        )
     }
-}
-
-@Composable
-private fun ConnectionNotice(state: ConnectionState, onRetry: () -> Unit, modifier: Modifier) {
-    StatusNoticeRow(connectionText(state), connectionColor(state), modifier, connectionRetryAction(state, onRetry))
+    LaunchedEffect(state) {
+        when (state) {
+            is ConnectionState.Online -> {
+                visible = false
+                shownOnce = false
+            }
+            is ConnectionState.Connecting -> {
+                if (shownOnce) {
+                    visible = true
+                } else {
+                    visible = false
+                    delay(CONNECTING_BANNER_DELAY_MS)
+                    visible = true
+                    shownOnce = true
+                }
+            }
+            else -> {
+                visible = true
+                shownOnce = true
+            }
+        }
+    }
+    val shown = rememberLast(state.takeIf { it !is ConnectionState.Online })
+    var showDetail by remember { androidx.compose.runtime.mutableStateOf(false) }
+    NoticeVisibility(visible) {
+        if (shown != null) {
+            val detail = (shown as? ConnectionState.Offline)?.reason
+                ?.takeIf { it.isNotBlank() && it != io.github.tianli0.switchtether.connection.ConnectionManager.LOCAL_NETWORK_DENIED }
+            StatusNoticeRow(
+                text = connectionBannerText(shown),
+                color = connectionColor(shown),
+                modifier = modifier,
+                action = connectionRetryAction(shown, onRetry),
+                onClick = if (detail != null) ({ showDetail = true }) else null,
+            )
+        }
+    }
+    val offlineDetail = (shown as? ConnectionState.Offline)?.reason
+        ?.takeIf { it.isNotBlank() && it != io.github.tianli0.switchtether.connection.ConnectionManager.LOCAL_NETWORK_DENIED }
+    ConfirmDialog(
+        show = showDetail && offlineDetail != null,
+        title = stringResource(R.string.conn_offline),
+        message = offlineDetail.orEmpty(),
+        confirmText = stringResource(R.string.action_retry),
+        cancelText = stringResource(R.string.action_close),
+        onConfirm = {
+            showDetail = false
+            onRetry()
+        },
+        onDismiss = { showDetail = false },
+    )
 }
 
 @Composable
@@ -149,16 +238,36 @@ internal fun StatusNoticeRow(
     color: Color,
     modifier: Modifier = Modifier,
     action: Pair<String, () -> Unit>? = null,
+    onClick: (() -> Unit)? = null,
 ) {
+    val dotColor by animateColorAsState(color, tween(220), label = "notice-dot")
+    val tintColor by animateColorAsState(
+        color.copy(alpha = if (LocalDevColors.current.isDark) 0.14f else 0.08f),
+        tween(220),
+        label = "notice-fill",
+    )
     Row(
-        modifier.fillMaxWidth().padding(horizontal = PageDefaults.TextGutter, vertical = 4.dp)
+        modifier
+            .fillMaxWidth()
+            .padding(horizontal = PageDefaults.CardGutter, vertical = 4.dp)
+            .clip(SquircleShape(12.dp))
+            .background(tintColor)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .heightIn(min = 36.dp)
+            .padding(start = 12.dp, end = if (action != null) 4.dp else 12.dp, top = 4.dp, bottom = 4.dp)
             .semantics { liveRegion = LiveRegionMode.Polite },
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(6.dp).clip(CircleShape).background(color))
-        Text(text, style = COUITheme.textStyles.body2, color = COUITheme.colorScheme.onSurfaceSecondary,
-            modifier = Modifier.weight(1f))
+        Box(Modifier.size(7.dp).clip(CircleShape).background(dotColor))
+        Text(
+            text = text,
+            style = COUITheme.textStyles.footnote1,
+            color = COUITheme.colorScheme.onSurfaceSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
         action?.let { (label, run) -> LinkButton(label, run) }
     }
 }

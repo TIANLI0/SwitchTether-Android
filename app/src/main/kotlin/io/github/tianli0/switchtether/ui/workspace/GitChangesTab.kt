@@ -198,18 +198,20 @@ internal fun GitChangesTab(state: FilesUiState, st: RepoStatus, vm: FilesViewMod
                 }
             }
             itemsIndexed(model.staged, key = { _, e -> "s:" + e.path }) { i, e ->
-                FileChangeRow(
-                    e = e,
-                    letter = e.index.trim(),
-                    added = e.stagedAdded,
-                    removed = e.stagedRemoved,
-                    turn = if (model.isTurn(e)) turnLabel else null,
-                    divider = i < model.staged.lastIndex,
-                    position = io.github.suqi8.coui.kmp.basic.cardListPositionOf(i, model.staged.size),
-                    onClick = { vm.gitDiff(e.path, staged = true) },
-                    menu = listOf(MenuEntry(viewDiff, onClick = { vm.gitDiff(e.path, staged = true) })),
-                ) {
-                    if (writable) RowAction(PhosphorIcons.Regular.Minus, stringResource(R.string.git_unstage), { vm.unstage(listOf(e.path)) }, enabled = idle)
+                androidx.compose.foundation.layout.Box(Modifier.animateItem()) {
+                    FileChangeRow(
+                        e = e,
+                        letter = e.index.trim(),
+                        added = e.stagedAdded,
+                        removed = e.stagedRemoved,
+                        turn = if (model.isTurn(e)) turnLabel else null,
+                        divider = i < model.staged.lastIndex,
+                        position = io.github.suqi8.coui.kmp.basic.cardListPositionOf(i, model.staged.size),
+                        onClick = { vm.gitDiff(e.path, staged = true) },
+                        menu = listOf(MenuEntry(viewDiff, onClick = { vm.gitDiff(e.path, staged = true) })),
+                    ) {
+                        if (writable) RowAction(PhosphorIcons.Regular.Minus, stringResource(R.string.git_unstage), { vm.unstage(listOf(e.path)) }, enabled = idle)
+                    }
                 }
             }
         }
@@ -230,36 +232,38 @@ internal fun GitChangesTab(state: FilesUiState, st: RepoStatus, vm: FilesViewMod
                 }
             }
             itemsIndexed(model.unstaged, key = { _, e -> "u:" + e.path }) { i, e ->
-                val letter = when {
-                    e.conflicted -> "!"
-                    e.untracked -> "U"
-                    else -> e.worktree.trim()
-                }
-                val fullPath = "$root/${e.path}"
-                // An untracked folder has nothing to show; an untracked file has no diff yet, so it
-                // opens as the file itself.
-                val open: (() -> Unit)? = when {
-                    e.path.endsWith("/") -> null
-                    e.untracked -> ({ vm.openPath(fullPath) })
-                    else -> ({ vm.gitDiff(e.path, staged = false) })
-                }
-                val menu = buildList {
-                    if (!e.untracked && !e.path.endsWith("/")) add(MenuEntry(viewDiff, onClick = { vm.gitDiff(e.path, staged = false) }))
-                    if (!e.path.endsWith("/") && letter != "D") add(MenuEntry(openFile, onClick = { vm.openPath(fullPath) }))
-                    if (writable && !e.conflicted) add(MenuEntry(discardLabel, danger = true, enabled = idle, onClick = { pendingDiscard = listOf(e.path) }))
-                }
-                FileChangeRow(
-                    e = e,
-                    letter = letter,
-                    added = e.added,
-                    removed = e.removed,
-                    turn = if (model.isTurn(e)) turnLabel else null,
-                    divider = i < model.unstaged.lastIndex,
-                    position = io.github.suqi8.coui.kmp.basic.cardListPositionOf(i, model.unstaged.size),
-                    onClick = open,
-                    menu = menu,
-                ) {
-                    if (writable) RowAction(AppIcons.Add, stringResource(R.string.git_stage), { vm.stage(listOf(e.path)) }, enabled = idle)
+                androidx.compose.foundation.layout.Box(Modifier.animateItem()) {
+                    val letter = when {
+                        e.conflicted -> "!"
+                        e.untracked -> "U"
+                        else -> e.worktree.trim()
+                    }
+                    val fullPath = "$root/${e.path}"
+                    // An untracked folder has nothing to show; an untracked file has no diff yet, so it
+                    // opens as the file itself.
+                    val open: (() -> Unit)? = when {
+                        e.path.endsWith("/") -> null
+                        e.untracked -> ({ vm.openPath(fullPath) })
+                        else -> ({ vm.gitDiff(e.path, staged = false) })
+                    }
+                    val menu = buildList {
+                        if (!e.untracked && !e.path.endsWith("/")) add(MenuEntry(viewDiff, onClick = { vm.gitDiff(e.path, staged = false) }))
+                        if (!e.path.endsWith("/") && letter != "D") add(MenuEntry(openFile, onClick = { vm.openPath(fullPath) }))
+                        if (writable && !e.conflicted) add(MenuEntry(discardLabel, danger = true, enabled = idle, onClick = { pendingDiscard = listOf(e.path) }))
+                    }
+                    FileChangeRow(
+                        e = e,
+                        letter = letter,
+                        added = e.added,
+                        removed = e.removed,
+                        turn = if (model.isTurn(e)) turnLabel else null,
+                        divider = i < model.unstaged.lastIndex,
+                        position = io.github.suqi8.coui.kmp.basic.cardListPositionOf(i, model.unstaged.size),
+                        onClick = open,
+                        menu = menu,
+                    ) {
+                        if (writable) RowAction(AppIcons.Add, stringResource(R.string.git_stage), { vm.stage(listOf(e.path)) }, enabled = idle)
+                    }
                 }
             }
         }

@@ -16,6 +16,8 @@ import io.github.tianli0.switchtether.ui.common.Loadable
 import io.github.tianli0.switchtether.ui.common.loadable
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -43,25 +45,43 @@ data class HomeState(
     /** Set while [sessions] is an offline snapshot (see SessionsState.snapshotAtMs). */
     val snapshotAtMs: Long? = null,
 ) {
-    val live: List<SessionSummary> get() = sessions.valueOrNull.orEmpty().filter { it.isLive }.sortedWith(RECENT_FIRST)
+    val live: List<SessionSummary> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        sessions.valueOrNull.orEmpty().filter { it.isLive }.sortedWith(RECENT_FIRST)
+    }
+
     /** Live sessions that wait for the user (approval / question / input): shown first on Home. */
-    val attention: List<SessionSummary> get() = live.filter { it.status == "waiting" || it.waitingFor != null }
+    val attention: List<SessionSummary> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        live.filter { it.status == "waiting" || it.waitingFor != null }
+    }
     val waitingCount: Int get() = attention.size
-    private val notWaiting: List<SessionSummary> get() = live.filter { it.status != "waiting" && it.waitingFor == null }
+    private val notWaiting: List<SessionSummary> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        live.filter { it.status != "waiting" && it.waitingFor == null }
+    }
+
     /**
      * Live sessions that are actually working (not waiting, not idle). A finished turn with
      * sub-agents or background tasks still running counts as working: the desktop's `activeTasks`,
      * or what Home's own Agent map poll found (older desktops).
      */
-    val running: List<SessionSummary> get() = notWaiting.filter { !it.isIdle(activeCount(it.id)) }
+    val running: List<SessionSummary> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        notWaiting.filter { !it.isIdle(activeCount(it.id)) }
+    }
+
     /** Live sessions sitting idle (process open, turn finished, nothing left running): listed apart so "running" means running. */
-    val idle: List<SessionSummary> get() = notWaiting.filter { it.isIdle(activeCount(it.id)) }
+    val idle: List<SessionSummary> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        notWaiting.filter { it.isIdle(activeCount(it.id)) }
+    }
 
     /** Sub-agents and background tasks Home saw running in a session (null: not polled). */
     fun activeCount(id: String): Int? = activity[id]?.let { it.agents.size + it.tasks.size }
-    val recent: List<SessionSummary> get() = sessions.valueOrNull.orEmpty().filter { !it.isLive }.sortedWith(RECENT_FIRST).take(MAX_RECENT_ROWS)
+    val recent: List<SessionSummary> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        sessions.valueOrNull.orEmpty().filter { !it.isLive }.sortedWith(RECENT_FIRST).take(MAX_RECENT_ROWS)
+    }
+
     /** Ended sessions in the list: more than [recent] shows → a link to the Sessions tab. */
-    val historyCount: Int get() = sessions.valueOrNull.orEmpty().count { !it.isLive }
+    val historyCount: Int by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        sessions.valueOrNull.orEmpty().count { !it.isLive }
+    }
 }
 
 /**
@@ -307,6 +327,7 @@ class HomeViewModel(
         val now = System.nanoTime() / 1_000_000
         for (s in live) {
             if (only != null && s.id != only) continue
+            if (only == null && s.activeTasks == 0 && s.status != "busy" && _state.value.activity[s.id]?.isEmpty != false) continue
             if (now - (activityFetchedAt[s.id] ?: 0L) < ACTIVITY_MIN_GAP_MS) continue
             activityFetchedAt[s.id] = now
             viewModelScope.launch {
@@ -402,8 +423,11 @@ class HomeViewModel(
             val startMonth = d.withDayOfMonth(1).atStartOfDay(z).toEpochSecond()
             todayKey = UsageSummaryKey(startToday, null)
             monthKey = UsageSummaryKey(startMonth, null)
-            val t = loadable { management.usageSummary(startToday, now) }
-            val m = loadable { management.usageSummary(startMonth, now) }
+            val (t, m) = coroutineScope {
+                val todayDeferred = async { loadable { management.usageSummary(startToday, now) } }
+                val monthDeferred = async { loadable { management.usageSummary(startMonth, now) } }
+                todayDeferred.await() to monthDeferred.await()
+            }
             _state.update { st ->
                 st.copy(
                     usageToday = if (t is Loadable.Failed && st.usageToday is Loadable.Ready) st.usageToday else t,
@@ -428,12 +452,16 @@ class HomeViewModel(
         }
         viewModelScope.launch {
             // Each answer lands in management.quotas, which fills state.quotas; a failed read keeps the last one.
-            for (tool in QUOTA_TOOLS) {
-                try {
-                    if (forceQuota) management.refreshQuota(tool) else management.quota(tool)
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (_: Exception) {
+            coroutineScope {
+                for (tool in QUOTA_TOOLS) {
+                    launch {
+                        try {
+                            if (forceQuota) management.refreshQuota(tool) else management.quota(tool)
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                        }
+                    }
                 }
             }
         }

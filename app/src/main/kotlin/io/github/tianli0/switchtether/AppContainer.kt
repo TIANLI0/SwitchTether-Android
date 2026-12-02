@@ -19,6 +19,7 @@ import io.github.tianli0.switchtether.domain.SessionRepository
 import io.github.tianli0.switchtether.remote.protocol.StepUpGrant
 import io.github.tianli0.switchtether.remote.stepup.StepUpPayload
 import io.github.tianli0.switchtether.remote.tls.ClientIdentity
+import io.github.tianli0.switchtether.remote.tls.TlsClientFactory
 import io.github.tianli0.switchtether.security.BiometricSigner
 import io.github.tianli0.switchtether.security.KeystoreKeys
 import java.util.Base64
@@ -33,7 +34,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import okhttp3.OkHttpClient
 
 /**
  * Manual dependency container (no DI framework) of the UI process. The background side —
@@ -58,7 +58,7 @@ class AppContainer(private val context: Context) {
     }
 
     /** Shared base client: pools/dispatcher reused by every pinned client built from it. */
-    private val baseClient = OkHttpClient()
+    private val baseClient = TlsClientFactory.newSharedClient()
 
     /** In-memory caches only (cleared by Settings → Clear cache). Transcripts never touch disk. */
     private val _cacheGeneration = MutableStateFlow(0)
@@ -149,9 +149,8 @@ class AppContainer(private val context: Context) {
     val transfers = io.github.tianli0.switchtether.transfer.TransferManager(
         io.github.tianli0.switchtether.transfer.FileTransferJournal(java.io.File(context.filesDir, "transfers/journal.json")),
         transferJobs,
+        deferRecovery = true,
     )
-    /** Read synchronously before any transfer can start, so the journal of a dead process is never overwritten. */
-    private val transferRecovery = transfers.recover()
 
     /** Foreground time not yet counted by the computer (PROTOCOL.md §7.15). */
     val foregroundTime = io.github.tianli0.switchtether.data.ForegroundTime(java.io.File(context.filesDir, "stats/foreground.json"), appScope)
@@ -174,12 +173,39 @@ class AppContainer(private val context: Context) {
                 .distinctUntilChanged()
                 .collect { publishProcessState() }
         }
-        cleanUpInterruptedTransfers()
+        appScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            cleanUpInterruptedTransfers(transfers.recover())
+        }
         appScope.launch {
             connection.state.map { it is io.github.tianli0.switchtether.connection.ConnectionState.Online }
                 .distinctUntilChanged()
-                .collect { online -> if (online) reportForegroundTime() }
+                .collect { online ->
+                    if (online) {
+                        reportForegroundTime()
+                        syncStepUpGrants()
+                    }
+                }
         }
+        // Mirror fresh quota readings fetched by Home / Usage to any placed quota widget.
+        appScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            management.quotas.collect { byTool ->
+                if (byTool.isNotEmpty() && io.github.tianli0.switchtether.widget.QuotaWidgetProvider.hasWidgets(context)) {
+                    val online = connection.state.value is io.github.tianli0.switchtether.connection.ConnectionState.Online
+                    io.github.tianli0.switchtether.widget.QuotaWidgetProvider.push(context, byTool.values.toList(), online = online)
+                }
+            }
+        }
+    }
+
+    /** Syncs active biometric step-up grants from the desktop so restarts do not re-prompt unnecessarily. */
+    private suspend fun syncStepUpGrants() {
+        val online = connection.state.value as? io.github.tianli0.switchtether.connection.ConnectionState.Online ?: return
+        val statusGrants = online.status?.stepUpGrants.orEmpty()
+        if (statusGrants.isNotEmpty()) {
+            stepUpGate.syncGrants(statusGrants)
+        }
+        val api = connection.apiOrNull() ?: return
+        runCatching { api.stepUpGrants() }.getOrNull()?.let { stepUpGate.syncGrants(it.grants) }
     }
 
     /** Hands the foreground time to a computer that counts it (feature `remote_stats`). */
@@ -208,27 +234,24 @@ class AppContainer(private val context: Context) {
      * attachment on the computer is discarded at the next connection (the computer would drop it after
      * 6 h anyway).
      */
-    private fun cleanUpInterruptedTransfers() {
-        val r = transferRecovery
+    private suspend fun cleanUpInterruptedTransfers(r: io.github.tianli0.switchtether.transfer.Recovery) {
         io.github.tianli0.switchtether.transfer.JobTransferEnvelope.postInterrupted(context, r.interrupted)
         if (r.cleanup.isEmpty()) return
-        appScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            val remote = r.cleanup.filter { it.ref?.attachmentId != null || it.ref?.uploadId != null }
-            for (e in r.cleanup) {
-                e.ref?.pendingUri?.let { u -> runCatching { context.contentResolver.delete(android.net.Uri.parse(u), null, null) } }
-                if (e !in remote) transfers.cleanedUp(e.id)
+        val remote = r.cleanup.filter { it.ref?.attachmentId != null || it.ref?.uploadId != null }
+        for (e in r.cleanup) {
+            e.ref?.pendingUri?.let { u -> runCatching { context.contentResolver.delete(android.net.Uri.parse(u), null, null) } }
+            if (e !in remote) transfers.cleanedUp(e.id)
+        }
+        if (remote.isEmpty()) return
+        connection.state.first { it is io.github.tianli0.switchtether.connection.ConnectionState.Online }
+        val api = connection.apiOrNull() ?: return
+        for (e in remote) {
+            val ref = e.ref ?: continue
+            runCatching {
+                if (ref.attachmentId != null && ref.sessionId != null) api.cancelAttachment(ref.sessionId, ref.attachmentId)
+                else if (ref.uploadId != null) api.cancelUpload(ref.uploadId)
             }
-            if (remote.isEmpty()) return@launch
-            connection.state.first { it is io.github.tianli0.switchtether.connection.ConnectionState.Online }
-            val api = connection.apiOrNull() ?: return@launch
-            for (e in remote) {
-                val ref = e.ref ?: continue
-                runCatching {
-                    if (ref.attachmentId != null && ref.sessionId != null) api.cancelAttachment(ref.sessionId, ref.attachmentId)
-                    else if (ref.uploadId != null) api.cancelUpload(ref.uploadId)
-                }
-                transfers.cleanedUp(e.id)
-            }
+            transfers.cleanedUp(e.id)
         }
     }
 
@@ -265,6 +288,9 @@ class AppContainer(private val context: Context) {
     /** Terminal id to show in Workspace → Terminals (from a session mirrored from a terminal). */
     val openTerminalRequest = MutableStateFlow<String?>(null)
 
+    /** Usage page requested by tapping the subscription quota widget. */
+    val openUsageRequest = MutableStateFlow(false)
+
     /** Optional Bluetooth association with the computer (battery exemption, presence wake-ups). */
     val companion = io.github.tianli0.switchtether.connection.CompanionLink(context, linkPrefs, appScope)
 
@@ -290,6 +316,7 @@ class AppContainer(private val context: Context) {
         // Bind to the event owner. The monitor can enter the foreground while the app is visible.
         link.setForeground(true)
         requestWarmth.start()
+        appScope.launch { syncStepUpGrants() }
     }
 
     fun onBackground() {
@@ -307,8 +334,9 @@ class AppContainer(private val context: Context) {
 
     /** Releases re-creatable memory (called from Application.onTrimMemory and after backgrounding). */
     fun onTrimMemory() {
-        // Only idle request sockets in this process; `:link` owns the event socket and its pool.
+        // Only idle request sockets and decoded image thumbnails in this process; `:link` owns the event socket.
         runCatching { baseClient.connectionPool.evictAll() }
+        io.github.tianli0.switchtether.ui.common.Thumbnails.clearCache()
     }
 
     /** Settings toggle "Stay connected in background" (the `:link` process follows the stored value). */
@@ -372,10 +400,12 @@ class AppContainer(private val context: Context) {
         stepUpGate.clear()
         linkPrefs.setPendingWipe(null)
         foregroundTime.clear()
+        io.github.tianli0.switchtether.widget.QuotaWidgetProvider.clear(context)
     }
 
     fun clearCaches() {
         _cacheGeneration.value += 1
+        io.github.tianli0.switchtether.ui.common.Thumbnails.clearCache()
         appScope.launch(kotlinx.coroutines.Dispatchers.IO) { sessionCache.clear() }
     }
 

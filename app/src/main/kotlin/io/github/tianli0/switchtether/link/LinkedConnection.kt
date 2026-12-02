@@ -130,7 +130,10 @@ internal class LinkedConnection(
                 if (generation != owner) return@synchronized null
                 val previouslyOnline = _state.value is ConnectionState.Online
                 publish(toState(frame.status, desktop), owner)
-                _state.value is ConnectionState.Online && (frame.resync || !previouslyOnline)
+                // Consumers observing `state` already run a full refresh/load on transitioning into
+                // Online; only emit `resyncs` when we remained Online across a gap (quiet reconnect
+                // or event-ring overflow) to avoid double-fetching on every connect.
+                previouslyOnline && _state.value is ConnectionState.Online && frame.resync
             } ?: continue
             if (shouldResync) _resyncs.emit("link_resync")
             for (event in frame.events) {

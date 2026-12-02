@@ -558,4 +558,39 @@
     <string name="kbd_deny">拒绝（审批卡片获得焦点时）</string>
     <string name="outgoing_verifying">正在确认发送结果…</string>
     <string name="outgoing_journal_failed">无法在手机上保存待发送消息。</string>
+    <!-- 电脑端代理状态与健康信息 -->
+    <string name="proxy_section_title">本地代理</string>
+    <string name="proxy_status_label">代理服务</string>
+    <string name="proxy_running">运行中</string>
+    <string name="proxy_stopped">未运行</string>
+    <string name="proxy_unavailable">不可用</string>
+    <string name="proxy_address">监听地址</string>
+    <string name="proxy_active_targets">活跃目标</string>
+    <string name="proxy_current_provider">当前供应商</string>
+    <string name="proxy_requests">请求统计</string>
+    <string name="proxy_requests_total">共 %1$d 次</string>
+    <string name="proxy_success_rate">成功率 %1$s</string>
+    <string name="proxy_failovers">故障转移 %1$d 次</string>
+    <string name="proxy_uptime">运行时长</string>
+    <string name="proxy_active_connections">活跃连接</string>
+    <string name="proxy_last_error">最近错误</string>
+    <string name="health_section_title">系统健康</string>
+    <string name="health_backend">CC Switch 后端</string>
+    <string name="health_ok">正常</string>
+    <string name="health_unavailable">不可用</string>
+    <string name="health_database">数据库：%1$s</string>
+    <string name="health_sessions">会话状态</string>
+    <string name="health_sessions_value">托管 %1$d · 已加载 %2$d</string>
+    <string name="health_agent_ready">已就绪</string>
+    <string name="health_agent_missing">未安装</string>
+    <!-- 订阅额度表盘桌面小组件 -->
+    <string name="widget_quota_label">SwitchTether：订阅额度</string>
+    <string name="widget_quota_description">直观显示各 AI 代理的剩余订阅额度表盘</string>
+    <string name="widget_quota_title">订阅额度</string>
+    <string name="widget_quota_empty">打开 SwitchTether 以加载额度</string>
+    <string name="widget_quota_updated">%1$s更新</string>
+    <string name="widget_quota_5h">5小时</string>
+    <string name="widget_quota_week">每周</string>
+    <!-- 代码块全屏展开 -->
+    <string name="code_expand">全屏查看代码</string>
 </resources>
