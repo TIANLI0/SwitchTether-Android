@@ -2387,8 +2387,12 @@ with "完成后自动回传").
   `POST /v1/sessions/{id}/delegations` with the draft as task and the draft's uploaded files; on success the
   chip, draft and files are cleared and the returned `DelegationView` is shown as a row at once (the desktop's
   `delegation` event with the same id replaces it).
-- **Row** (`render/DelegationRenderers.kt`, `DelegationCard`): agent mark (spinning ring while it works),
-  "已委派给 Codex", model · effort · time, state with a dot (正在启动 / 进行中 / 等你处理 / 已完成 / 失败 / 已停止),
+  From the tap until the desktop answers the chip reads "正在委派给 Codex…" with its words sweeping, cannot be
+  changed or removed, and the send key takes no second tap (`SessionDetailState.delegating`); a refused or
+  unsent delegation keeps the chip and the task. The desktop also answers a repeated identical request with
+  the delegation it already started (PROTOCOL.md §7.16).
+- **Row** (`render/DelegationRenderers.kt`, `DelegationCard`): agent mark, "已委派给 Codex" (its words
+  sweep while the other agent starts or works, §44), model · effort · time, state with a dot (正在启动 / 进行中 / 等你处理 / 已完成 / 失败 / 已停止),
   the task (3 lines, tap for all), the context files, the error, and once done the answer (8 lines, "显示全部").
   Actions: 打开 (the child session's page), 停止 while it runs, "回传给 <this agent>" (filled) once there is an
   answer, then "再次回传" with "HH:mm 已回传".

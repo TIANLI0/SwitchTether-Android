@@ -1368,9 +1368,9 @@ private fun Composer(
             state = InputPillState(
                 enabled = state.canSend || state.canQueue,
                 sendEnabled = sendEnabled,
-                // A message never blocks the field (its bubble shows progress); a delegation has no
-                // bubble until the desktop answered, so its key spins meanwhile.
-                busy = delegating && state.delegating,
+                // Sending never blocks the field; a delegation in flight shows on its chip (the
+                // words sweep) and the key takes no second tap.
+                busy = false,
             ),
             // Hardware keyboard: Ctrl+Enter sends; Enter and Shift+Enter stay a new line (§35).
             fieldModifier = Modifier.testTag("composer").onPreviewKeyEvent { ev ->

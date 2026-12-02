@@ -36,6 +36,7 @@ import io.github.tianli0.coui17.patterns.GroupCard
 import io.github.tianli0.coui17.patterns.PageDefaults
 import io.github.tianli0.coui17.patterns.PanelSheet
 import io.github.tianli0.coui17.patterns.glassSurface
+import io.github.tianli0.coui17.patterns.shimmer
 import io.github.tianli0.switchtether.R
 import io.github.tianli0.switchtether.remote.protocol.ModelOptions
 import io.github.tianli0.switchtether.ui.common.AgentBadge
@@ -137,6 +138,8 @@ fun DelegateTargetBar(
             fontWeight = FontWeight.Medium,
             color = COUITheme.colorScheme.primary,
             maxLines = 1,
+            // Sending: the words sweep (the app's one work-in-progress motion, §44).
+            modifier = Modifier.shimmer(sending),
         )
         Text(
             " · " + delegateRunSummary(target),
@@ -147,10 +150,7 @@ fun DelegateTargetBar(
             modifier = Modifier.weight(1f, fill = false),
         )
         if (sending) {
-            io.github.suqi8.coui.kmp.basic.RotatingProgressIndicator(
-                color = COUITheme.colorScheme.primary, size = 18.dp, ringDiameter = 14.4.dp, strokeWidth = 2.dp,
-                modifier = Modifier.padding(horizontal = 9.dp).testTag("delegate-sending"),
-            )
+            Spacer(Modifier.size(12.dp).testTag("delegate-sending"))
         } else {
             Icon(AppIcons.ChevronDown, contentDescription = null, tint = COUITheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.padding(start = 2.dp).size(16.dp))
             ComposerToolKey(label = stringResource(R.string.delegate_clear), onClick = onClear, modifier = Modifier.testTag("delegate-clear")) {
