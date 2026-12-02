@@ -34,7 +34,8 @@ import io.github.suqi8.coui.kmp.theme.COUITheme
 import io.github.tianli0.coui17.patterns.ActionTone
 import io.github.tianli0.coui17.patterns.ChatBubble
 import io.github.tianli0.coui17.patterns.LinkButton
-import io.github.tianli0.coui17.patterns.PulseDot
+import io.github.tianli0.coui17.patterns.StatusDot
+import io.github.tianli0.coui17.patterns.shimmer
 import io.github.tianli0.coui17.patterns.SmallButton
 import io.github.tianli0.switchtether.R
 import io.github.tianli0.switchtether.remote.protocol.DelegationOrigin
@@ -85,15 +86,17 @@ fun DelegationCard(item: RenderItem, ctx: RenderContext) {
             .testTag("delegation-${v.delegationId}"),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            AgentBadge(v.agent, size = 28.dp, running = v.active && v.status != "waiting")
+            AgentBadge(v.agent, size = 28.dp)
             Spacer(Modifier.size(10.dp))
             Column(Modifier.weight(1f)) {
+                // While the other agent works the title shimmers (the app's one work-in-progress motion).
                 Text(
                     stringResource(R.string.delegation_card_title, agent),
                     style = COUITheme.textStyles.body2,
                     fontWeight = FontWeight.Medium,
                     color = scheme.onSurface,
                     maxLines = 1,
+                    modifier = Modifier.shimmer(v.status == "starting" || v.status == "running"),
                 )
                 val meta = listOfNotNull(
                     modelEffortSummary(v.model, v.effort),
@@ -102,7 +105,7 @@ fun DelegationCard(item: RenderItem, ctx: RenderContext) {
                 Text(meta, style = COUITheme.textStyles.footnote2, color = scheme.onSurfaceVariantSummary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                PulseDot(statusColor, active = v.active, size = 8.dp)
+                StatusDot(statusColor, size = 8.dp)
                 Spacer(Modifier.size(6.dp))
                 Text(delegationStatusLabel(v.status), style = COUITheme.textStyles.footnote1, color = statusColor, maxLines = 1)
             }
