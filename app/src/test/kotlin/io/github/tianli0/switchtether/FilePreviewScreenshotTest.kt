@@ -153,6 +153,9 @@ class FilePreviewScreenshotTest {
             c.drawCircle(600f, 400f, 260f, p)
         }
         val bytes = java.io.ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        // The controls hide 4 s after they show; on a slow runner waiting for idle let the test clock
+        // run past that before the assertions. Step the clock by hand instead.
+        rule.mainClock.autoAdvance = false
         rule.setContent {
             SwitchTetherTheme(ThemeMode.LIGHT) {
                 LightboxContent(
@@ -163,6 +166,7 @@ class FilePreviewScreenshotTest {
                 )
             }
         }
+        rule.mainClock.advanceTimeBy(500)
         rule.onNodeWithTag("image-lightbox").assertExists()
         rule.onNodeWithText("screenshot.png").assertExists()
         shot("files-lightbox")
