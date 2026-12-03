@@ -20,6 +20,48 @@ class ToolViewTest {
     private fun obj(json: String): JsonObject = ProtocolJson.parseToJsonElement(json).jsonObject
 
     @Test
+    fun codexWebActionsKeepQueriesAndPageTargets() {
+        val search = obj("""{"id":"ws_1","type":"webSearch","action":{"type":"search","queries":["rust"]}}""")
+        assertEquals(listOf(Field(Label.QUERY, Value.Chips(listOf("rust")))), ToolView.inputFields("web_search", "web", search))
+
+        val find = obj("""{"action":{"type":"findInPage","url":"https://example.com","pattern":"tokio"}}""")
+        assertEquals(
+            listOf(Field(Label.URL, Value.Link("https://example.com")), Field(Label.PATTERN, Value.Text("tokio", mono = true))),
+            ToolView.inputFields("web_search", "web", find),
+        )
+    }
+
+    @Test
+    fun antigravitySearchUsesAcpInputNames() {
+        val input = obj("""{"Query":"needle","SearchPath":"/workspace","Includes":["*.kt"],"CaseInsensitive":true}""")
+        assertEquals(
+            listOf(Label.PATTERN, Label.PATH, Label.FILE_FILTER, Label.OPTIONS),
+            ToolView.inputFields("grep_search", "search", input).map { it.label },
+        )
+        assertEquals("web", ToolView.categoryFor("search_web", "search"))
+        val shell = obj("""{"input":{"CommandLine":"Get-ChildItem"}}""")
+        assertEquals("Get-ChildItem", io.github.tianli0.switchtether.remote.session.ToolCommands.raw(shell))
+    }
+
+    @Test
+    fun opencodeGrepGroupsMatchesByFileAndLine() {
+        val output = "Found 2 matches (showing first 2)\n/work/a.kt:\n  Line 12: first\n/work/b.kt:\n  Line 4: second"
+        val result = ToolView.output("grep", "search", null, output) as Output.Matches
+        assertEquals(listOf("/work/a.kt", "/work/b.kt"), result.groups.map { it.path })
+        assertEquals(listOf(12L, 4L), result.groups.flatMap { it.lines }.map { it.line })
+    }
+
+    @Test
+    fun deepSeekHarnessWebSearchDisplaysStructuredLinks() {
+        val output = """{"results":[{"url":"https://example.com","title":"Example"}],"summary":"A result"}"""
+        assertEquals(
+            Output.Links(listOf(ToolView.LinkItem("Example", "https://example.com")), "A result"),
+            ToolView.output("web_search", "web", null, output),
+        )
+        assertNull(ToolView.output("grep", "search", null, "Search output could not be parsed"))
+    }
+
+    @Test
     fun grepInputReadsAsLabelledFields() {
         val f = ToolView.inputFields("Grep", "search", obj("""{"pattern":"keepalive","path":"PROTOCOL.md","output_mode":"content","-i":true,"-C":2,"glob":"*.md"}"""))
         assertEquals(listOf(Label.PATTERN, Label.PATH, Label.FILE_FILTER, Label.OUTPUT_MODE, Label.OPTIONS), f.map { it.label })

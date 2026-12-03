@@ -29,6 +29,16 @@ class ProtocolFixturesTest {
     }
 
     @Test
+    fun codexImageGenerationPlaceholder() {
+        val event = ProtocolJson.decodeFromString<io.github.tianli0.switchtether.remote.protocol.AgentEvent>(
+            fixture("codex_image_pending.json"),
+        )
+        assertEquals("assistant_message", event.kind)
+        assertTrue(event.streaming)
+        assertEquals("true", event.data["imageGenerationPending"].toString())
+    }
+
+    @Test
     fun codexQuestionFixture() {
         val event = ProtocolJson.decodeFromString(io.github.tianli0.switchtether.remote.protocol.AgentEvent.serializer(), fixture("agent_question.json"))
         assertEquals("question", event.kind)

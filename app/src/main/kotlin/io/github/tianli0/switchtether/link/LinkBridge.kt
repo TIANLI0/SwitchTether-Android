@@ -30,6 +30,7 @@ interface LinkHost {
     fun onCompanionPresence(present: Boolean?)
     fun retryConnection() {}
     fun checkConnectionAuth(deviceId: String) {}
+    fun onViewedSession(sessionId: String?) {}
 }
 
 /**
@@ -111,6 +112,7 @@ class LinkBridge(private val link: LinkHost) : Handler(Looper.getMainLooper()) {
             }
             LinkProtocol.RETRY_CONNECTION -> link.retryConnection()
             LinkProtocol.CHECK_AUTH -> data.getString(LinkProtocol.K_DEVICE)?.let(link::checkConnectionAuth)
+            LinkProtocol.VIEWED_SESSION -> link.onViewedSession(data.getString(LinkProtocol.K_SESSION))
             else -> super.handleMessage(msg)
         }
     }

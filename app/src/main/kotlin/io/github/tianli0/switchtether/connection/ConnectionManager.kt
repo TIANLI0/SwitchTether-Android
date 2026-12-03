@@ -220,6 +220,7 @@ class ConnectionManager(
     private val streamChecks = Channel<Unit>(Channel.CONFLATED)
 
     private val keepAliveSec = MutableStateFlow(0)
+    private val subscription = MutableStateFlow(io.github.tianli0.switchtether.remote.events.EventSubscription.ALL)
 
     /**
      * Keepalive interval for the event stream, in seconds (0: the default 20 s). A longer one
@@ -228,6 +229,11 @@ class ConnectionManager(
      */
     fun setKeepAlive(seconds: Int) {
         keepAliveSec.value = seconds.coerceAtLeast(0)
+    }
+
+    /** Server-side event filter (`subscribe`, docs/PROTOCOL.md §6); older desktops ignore it. */
+    fun setSubscription(sub: io.github.tianli0.switchtether.remote.events.EventSubscription) {
+        subscription.value = sub
     }
 
     /** The last connection went through the relay: try it right away next time (see [connectOnce]). */
@@ -461,7 +467,7 @@ class ConnectionManager(
         streamChecks.tryReceive() // a check meant for the previous socket
         coroutineScope {
             val stream = launch(start = CoroutineStart.LAZY) {
-                EventStreamClient(remote).connect(streamCursor, streamChecks, keepAliveSec).collect { signal ->
+                EventStreamClient(remote).connect(streamCursor, streamChecks, keepAliveSec, subscription).collect { signal ->
                     when (signal) {
                         StreamSignal.Opened -> {
                             val current = whileOwner(owner) {

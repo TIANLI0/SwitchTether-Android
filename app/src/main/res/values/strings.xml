@@ -179,6 +179,7 @@
     <string name="render_question">Question</string>
     <string name="render_question_other">Other (custom answer)</string>
     <string name="render_question_input_hint">Type your answer…</string>
+    <string name="render_generating_image">Generating image…</string>
     <string name="render_image_preview">Image preview</string>
     <string name="composer_attach_image">Attach image</string>
     <string name="notif_battery_unrestricted">Unrestricted (boot and background reconnect enabled)</string>

@@ -52,6 +52,8 @@ object LinkProtocol {
     const val READ_CONNECTION = 12
     const val RETRY_CONNECTION = 13
     const val CHECK_AUTH = 14
+    /** [K_SESSION] (nullable): the session currently open in the UI, or absent when none is viewed. */
+    const val VIEWED_SESSION = 15
 
     // link → UI
     /** [K_STATE]: pins and forwards, sent on every change. */

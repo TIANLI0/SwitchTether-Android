@@ -4,6 +4,7 @@ import io.github.tianli0.switchtether.remote.protocol.obj
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 /** Display helpers only. Original command/input is retained for expansion and copying. */
 object ToolCommands {
@@ -12,9 +13,9 @@ object ToolCommands {
 
     fun raw(data: JsonObject): String? {
         val input = data["input"].obj() ?: return null
-        val command = input["command"] ?: input["cmd"] ?: return null
+        val command = input["command"] ?: input["cmd"] ?: input["CommandLine"] ?: return null
         return when (command) {
-            is JsonPrimitive -> command.content
+            is JsonPrimitive -> command.contentOrNull
             is JsonArray -> command.joinToString(" ") { (it as? JsonPrimitive)?.content ?: it.toString() }
             else -> null
         }

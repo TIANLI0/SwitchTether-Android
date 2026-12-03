@@ -68,6 +68,7 @@ class LinkClient(private val context: Context) {
     private var service: Messenger? = null
     private var bound = false
     private var foreground = false
+    private var viewedSession: String? = null
     private val queue = ArrayDeque<Message>()
     private val requests = ConcurrentHashMap<String, CompletableDeferred<Bundle?>>()
     private var unbindAt: Runnable? = null
@@ -79,6 +80,7 @@ class LinkClient(private val context: Context) {
             service = s
             deliver(s, LinkProtocol.message(LinkProtocol.REGISTER))
             deliver(s, LinkProtocol.message(LinkProtocol.FOREGROUND, if (foreground) 1 else 0))
+            deliver(s, LinkProtocol.message(LinkProtocol.VIEWED_SESSION) { viewedSession?.let { putString(LinkProtocol.K_SESSION, it) } })
             while (queue.isNotEmpty() && service === s) deliver(s, queue.removeFirst())
             if (service === s) _binding.value = Binding.CONNECTED
         }
@@ -107,6 +109,18 @@ class LinkClient(private val context: Context) {
             bind()
         }
         send(LinkProtocol.message(LinkProtocol.FOREGROUND, if (value) 1 else 0))
+    }
+
+    /** Tells `:link` which session detail page is visible (null when none), so the event stream only streams tokens for it. */
+    fun setViewedSession(sessionId: String?) {
+        if (Looper.myLooper() !== Looper.getMainLooper()) {
+            main.post { setViewedSession(sessionId) }
+            return
+        }
+        if (viewedSession == sessionId) return
+        viewedSession = sessionId
+        val s = service ?: return
+        deliver(s, LinkProtocol.message(LinkProtocol.VIEWED_SESSION) { sessionId?.let { putString(LinkProtocol.K_SESSION, it) } })
     }
 
     /** Lets the binding go after [delayMs] unless the app comes back first (or something is sent). */

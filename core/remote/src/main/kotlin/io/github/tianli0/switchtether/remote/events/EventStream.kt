@@ -16,12 +16,15 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
@@ -35,6 +38,15 @@ sealed interface StreamFrame {
 
     /** The server's answer to a keepalive request: the interval it now uses. */
     data class KeepAlive(val intervalSec: Long) : StreamFrame
+
+    /** The server's answer to a `subscribe` request: the active filter on this socket. */
+    data class Subscribed(
+        val sessionIds: Set<String>?,
+        val streamSessionIds: Set<String>?,
+        val topics: Set<String>?,
+        val scope: String,
+    ) : StreamFrame
+
     data class Unknown(val type: String?) : StreamFrame
 
     companion object {
@@ -51,9 +63,18 @@ sealed interface StreamFrame {
                 "resync" -> Resync(o.str("epoch") ?: "", seq(o, "headSeq") ?: 0, o.str("reason") ?: "unknown")
                 "pong" -> Pong(o.str("ts"))
                 "keepalive" -> KeepAlive(seq(o, "intervalSec")?.takeIf { it > 0 } ?: return Unknown(type))
+                "subscribed" -> Subscribed(
+                    sessionIds = stringSet(o["sessionIds"]),
+                    streamSessionIds = stringSet(o["streamSessionIds"]),
+                    topics = stringSet(o["topics"]),
+                    scope = o.str("scope") ?: "all",
+                )
                 else -> Unknown(type)
             }
         }
+
+        private fun stringSet(e: JsonElement?): Set<String>? =
+            (e as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }?.toSet()
 
         /**
          * A sequence number: a non-negative integer. Anything else (a fraction, `1e30`, a value beyond
@@ -66,13 +87,38 @@ sealed interface StreamFrame {
 }
 
 /**
+ * Optional server-side filter for `GET /v1/events` (`{"type":"subscribe", ...}`, docs/PROTOCOL.md §6).
+ * [ALL] delivers every event (the v1 baseline).
+ */
+data class EventSubscription(
+    val sessionIds: Set<String>? = null,
+    val streamSessionIds: Set<String>? = null,
+    val topics: Set<String>? = null,
+    val mainScopeOnly: Boolean = false,
+) {
+    fun toWireJson(): String = buildJsonObject {
+        put("type", "subscribe")
+        put("sessionIds", sessionIds?.let { JsonArray(it.sorted().map(::JsonPrimitive)) } ?: JsonNull)
+        put("streamSessionIds", streamSessionIds?.let { JsonArray(it.sorted().map(::JsonPrimitive)) } ?: JsonNull)
+        put("topics", topics?.let { JsonArray(it.sorted().map(::JsonPrimitive)) } ?: JsonNull)
+        put("scope", if (mainScopeOnly) "main" else "all")
+    }.toString()
+
+    companion object {
+        val ALL = EventSubscription()
+    }
+}
+
+/**
  * Rebuilds streaming text that a socket opened with `textDelta=1` sends as appended parts
  * (docs/PROTOCOL.md §6): `data.textAppend` + `data.textFrom` instead of the whole `data.text`.
  * One per socket: it mirrors what the server sent on that socket, and a new socket starts empty
  * (its first frame of every event is full again).
  */
 class TextDeltaDecoder {
-    private val last = HashMap<String, String>()
+    // Access-ordered map so reaching MAX_EVENTS evicts only the least-recently-updated stream,
+    // matching the server's LRU eviction instead of clearing active streams.
+    private val last = LinkedHashMap<String, String>(MAX_EVENTS, 0.75f, true)
 
     /** [frame] with its streaming text rebuilt, or null when a delta cannot be applied (drop it: the final frame is full). */
     fun decode(frame: StreamFrame): StreamFrame? {
@@ -102,7 +148,9 @@ class TextDeltaDecoder {
             text = (inner?.get("text") as? JsonPrimitive)?.takeIf { it.isString }?.content
         }
         if (streaming && text != null) {
-            if (last.size >= MAX_EVENTS && id !in last) last.clear()
+            if (last.size >= MAX_EVENTS && id !in last) {
+                last.entries.iterator().let { if (it.hasNext()) { it.next(); it.remove() } }
+            }
             last[id] = text
         } else {
             last.remove(id)
@@ -151,7 +199,7 @@ object EventStreamReducer {
             else -> StreamCursor(frame.epoch.ifEmpty { cursor.epoch }, frame.seq) to StreamDecision.Apply(frame)
         }
         is StreamFrame.Resync -> StreamCursor(frame.epoch.ifEmpty { cursor.epoch }, frame.headSeq) to StreamDecision.Resync(frame.reason)
-        is StreamFrame.Pong, is StreamFrame.KeepAlive, is StreamFrame.Unknown -> cursor to StreamDecision.Ignore
+        is StreamFrame.Pong, is StreamFrame.KeepAlive, is StreamFrame.Subscribed, is StreamFrame.Unknown -> cursor to StreamDecision.Ignore
     }
 }
 
@@ -208,6 +256,7 @@ class EventStreamClient(
         cursor: StreamCursor,
         checks: ReceiveChannel<Unit>? = null,
         keepAliveSec: StateFlow<Int>? = null,
+        subscription: StateFlow<EventSubscription>? = null,
     ): Flow<StreamSignal> = callbackFlow {
         val lastRx = java.util.concurrent.atomic.AtomicLong(nowMs())
         val intervalMs = java.util.concurrent.atomic.AtomicLong(pingIntervalMs)
@@ -234,6 +283,7 @@ class EventStreamClient(
                     if (intervalMs.getAndSet(applied) != applied) retime.trySend(Unit)
                     return
                 }
+                if (frame is StreamFrame.Subscribed) return
                 offer(StreamSignal.Frame(frame))
             }
 
@@ -262,6 +312,17 @@ class EventStreamClient(
                     if (sec == sent) return@collect
                     sent = sec
                     ws.send("""{"type":"keepalive","intervalSec":${if (sec > 0) sec.toLong() else pingIntervalMs / 1000}}""")
+                }
+            }
+        }
+        val subJob = subscription?.let { subFlow ->
+            launch {
+                // A new socket starts with EventSubscription.ALL: only send when non-default or changed.
+                var sent = EventSubscription.ALL
+                subFlow.collect { next ->
+                    if (next == sent) return@collect
+                    sent = next
+                    ws.send(next.toWireJson())
                 }
             }
         }
@@ -297,6 +358,7 @@ class EventStreamClient(
         awaitClose {
             pinger.cancel()
             wanted?.cancel()
+            subJob?.cancel()
             ws.close(1000, null)
             ws.cancel()
         }

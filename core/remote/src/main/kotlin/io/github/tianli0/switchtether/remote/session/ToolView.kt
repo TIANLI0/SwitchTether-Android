@@ -70,14 +70,27 @@ object ToolView {
     /** Keys the card already shows elsewhere (title, command block, file row) or that mean nothing to a reader. */
     private val HIDDEN_KEYS = setOf("run_in_background", "timeout", "dangerouslyDisableSandbox", "callId", "call_id")
 
+    private fun toolName(name: String?): String = when (val lower = name.orEmpty().lowercase()) {
+        "grep_search" -> "grep"
+        "find_by_name" -> "glob"
+        "list_dir" -> "ls"
+        "search_web", "web_search" -> "websearch"
+        "read_url_content", "web_fetch" -> "webfetch"
+        "invoke_subagent" -> "spawn_agent"
+        else -> lower
+    }
+
+    fun categoryFor(name: String?, category: String?): String? =
+        categoryOf(name)?.takeIf { category == null || category == "other" || it == "web" } ?: category
+
     /**
      * Labelled fields of a tool call's input, in reading order. Known keys get their own label and
      * shape; unknown keys keep their name. Empty input → empty list.
      */
-    fun inputFields(name: String?, category: String?, input: JsonObject?): List<Field> {
+    fun inputFields(name: String?, reportedCategory: String?, input: JsonObject?): List<Field> {
         if (input == null || input.isEmpty()) return emptyList()
-        val tool = name.orEmpty()
-        val lower = tool.lowercase()
+        val lower = toolName(name)
+        val category = categoryFor(name, reportedCategory)
         val out = ArrayList<Field>()
         val used = HashSet<String>()
         fun take(vararg keys: String): Pair<String, JsonElement>? {
@@ -126,26 +139,33 @@ object ToolView {
                 add(Label.DESCRIPTION, text("description", "task_name")?.let { Value.Text(it) })
                 add(Label.AGENT_TYPE, text("subagent_type", "subagentType", "agent_type")?.let { Value.Text(it) })
                 add(Label.MODEL, text("model")?.let { Value.Text(it) })
-                add(Label.PROMPT, text("prompt", "message")?.let { Value.Markdown(it) })
+                add(Label.PROMPT, text("prompt", "Prompt", "message")?.let { Value.Markdown(it) })
             }
             lower in setOf("websearch", "web_search", "codesearch") || (category == "web" && input["query"] != null) -> {
-                val action = input["action"].obj()
-                add(Label.QUERY, (text("query") ?: action?.str("query"))?.let { Value.Text(it) })
-                (action?.get("queries") ?: take("queries")?.second)?.let { list(it) }?.takeIf { it.size > 1 }?.let { add(Label.QUERY, Value.Chips(it)) }
-                take("action")
+                val action = take("action")?.second.obj()
+                val query = text("query", "Query") ?: action?.str("query")
+                add(Label.QUERY, query?.let { Value.Text(it) })
+                val queries = take("queries")?.second ?: action?.get("queries")
+                val additional = queries?.let { list(it) }.orEmpty().filter { it != query }.distinct()
+                if (additional.isNotEmpty()) add(Label.QUERY, Value.Chips(additional))
+                add(Label.URL, (text("url", "Url") ?: action?.str("url"))?.let { Value.Link(it) })
+                add(Label.PATTERN, (text("pattern") ?: action?.str("pattern"))?.let { Value.Text(it, mono = true) })
+                text("id")
                 take("allowed_domains")?.let { (_, v) -> list(v)?.takeIf { it.isNotEmpty() }?.let { add(Label.ALLOWED_DOMAINS, Value.Chips(it)) } }
                 take("blocked_domains")?.let { (_, v) -> list(v)?.takeIf { it.isNotEmpty() }?.let { add(Label.BLOCKED_DOMAINS, Value.Chips(it)) } }
                 take("mode", "type", "numResults", "tokensNum")
             }
             lower in setOf("webfetch", "web_fetch") -> {
-                add(Label.URL, text("url")?.let { Value.Link(it) })
+                add(Label.URL, text("url", "Url", "URL")?.let { Value.Link(it) })
                 add(Label.PROMPT, text("prompt")?.let { Value.Markdown(it) })
                 take("format")
             }
             lower in setOf("grep", "glob", "ls", "list", "find", "search_files") || category == "search" -> {
-                add(Label.PATTERN, text("pattern", "query", "regex")?.let { Value.Text(it, mono = true) })
-                add(Label.PATH, text("path", "dir", "directory", "cwd")?.let { Value.Path(it) })
-                add(Label.FILE_FILTER, text("glob", "include", "includes")?.let { Value.Text(it, mono = true) })
+                add(Label.PATTERN, text("pattern", "query", "regex", "Query", "Pattern")?.let { Value.Text(it, mono = true) })
+                add(Label.PATH, text("path", "dir", "directory", "cwd", "SearchPath", "Directory", "Path")?.let { Value.Path(it) })
+                add(Label.FILE_FILTER, take("glob", "include", "includes", "Includes", "Extensions")?.second?.let { filter ->
+                    scalar(filter)?.let { Value.Text(it, mono = true) } ?: list(filter)?.let { Value.Chips(it) }
+                })
                 add(Label.FILE_TYPE, text("type")?.let { Value.Text(it, mono = true) })
                 text("output_mode")?.let { m ->
                     when (m) {
@@ -166,7 +186,7 @@ object ToolView {
                         }
                     }
                 }
-                flag(Opt.IGNORE_CASE, "-i", "ignore_case", "case_insensitive")
+                flag(Opt.IGNORE_CASE, "-i", "ignore_case", "case_insensitive", "CaseInsensitive")
                 flag(Opt.LINE_NUMBERS, "-n", "line_numbers")
                 flag(Opt.MULTILINE, "multiline")
                 flag(Opt.CONTEXT, "-C", "context")
@@ -203,9 +223,9 @@ object ToolView {
     fun categoryOf(name: String?): String? {
         val n = name ?: return null
         if (n.startsWith("mcp__")) return "mcp"
-        return when (n.lowercase()) {
+        return when (toolName(n)) {
             "grep", "glob", "ls", "list", "toolsearch", "codesearch" -> "search"
-            "webfetch", "websearch", "web_fetch", "web_search" -> "web"
+            "webfetch", "websearch" -> "web"
             "read" -> "read"
             "edit", "multiedit", "notebookedit" -> "edit"
             "write" -> "write"
@@ -268,10 +288,17 @@ object ToolView {
     fun output(name: String?, category: String?, input: JsonObject?, text: String?): Output? {
         val t = text?.trim().orEmpty()
         if (t.isEmpty()) return null
-        val lower = name.orEmpty().lowercase()
-        parseJson(t)?.let { json -> jsonOutput(json)?.let { return it } }
+        val lower = toolName(name)
+        parseJson(t)?.let { json ->
+            if (lower == "websearch") {
+                val results = json.obj()?.let { it["results"] ?: it["links"] }
+                val parsed = results?.let { jsonOutput(it) } as? Output.Links
+                if (parsed != null) return parsed.copy(text = json.obj()?.str("text", "summary"))
+            }
+            jsonOutput(json)?.let { return it }
+        }
         if (lower in setOf("websearch", "web_search") || t.startsWith("Web search results for query:")) {
-            webSearch(t)?.let { return it }
+            return webSearch(t) ?: Output.Markdown(t)
         }
         if (lower in setOf("webfetch", "web_fetch")) return Output.Markdown(t)
         if (lower == "glob" || lower == "ls" || lower == "list") return fileList(t)
@@ -280,11 +307,13 @@ object ToolView {
             val names = t.lines().map { it.trim() }.filter { it.isNotEmpty() }
             if (names.isNotEmpty() && names.all { TOOL_NAME.matches(it) }) return Output.ToolsLoaded(names)
         }
+        if (lower == "grep") groupedMatches(t)?.let { return it }
         if (lower == "grep" || (category == "search" && input?.str("pattern") != null)) {
             return when (input?.str("output_mode")) {
                 "content" -> matches(t, input.str("path"))
                 "count" -> counts(t)
-                else -> if (looksLikeMatches(t)) matches(t, input?.str("path")) else fileList(t)
+                else -> if (looksLikeMatches(t)) matches(t, input?.str("path"))
+                else if (input?.str("output_mode") == "files_with_matches" || name == "Grep" || COUNT_NOTE.matches(t.lineSequence().first())) fileList(t) else null
             }
         }
         if (lower == "skill" || lower == "sendmessage" || lower == "todowrite" || lower == "subagenthandback") return Output.Markdown(t)
@@ -365,6 +394,38 @@ object ToolView {
             }
         }
         return Output.Files(paths, notes(notes))
+    }
+
+    private val GROUPED_HEADER = Regex("""Found \d+ matches?(?: in \d+ files?)?(?: \(showing first \d+\))?:?""")
+    private val GROUPED_LINE = Regex("""\s*Line (\d+): ?(.*)""")
+
+    /** OpenCode groups grep output under a file heading and indents each numbered match. */
+    private fun groupedMatches(text: String): Output.Matches? {
+        val lines = text.lineSequence().filter { it.isNotBlank() }.iterator()
+        if (!lines.hasNext()) return null
+        val header = lines.next().trim()
+        if (!GROUPED_HEADER.matches(header)) return null
+        val notes = mutableListOf<String>()
+        if ("(showing first " in header) notes += header
+        val groups = linkedMapOf<String, MutableList<MatchLine>>()
+        var path: String? = null
+        while (lines.hasNext()) {
+            val line = lines.next()
+            if (NOTE.matches(line.trim())) {
+                notes += line.trim()
+                continue
+            }
+            val match = GROUPED_LINE.matchEntire(line)
+            if (match == null) {
+                if (line.first().isWhitespace() || path?.let { groups[it].isNullOrEmpty() } == true) return null
+                path = line.trim().removeSuffix(":")
+            } else {
+                val file = path ?: return null
+                groups.getOrPut(file) { mutableListOf() } += MatchLine(match.groupValues[1].toLongOrNull(), match.groupValues[2])
+            }
+        }
+        if (groups.isEmpty() || path !in groups) return null
+        return Output.Matches(groups.map { (file, matches) -> MatchGroup(file, matches) }, notes(notes))
     }
 
     private val WITH_FILE = Regex("""^(.+?)([:-])(\d+)\2(.*)$""")

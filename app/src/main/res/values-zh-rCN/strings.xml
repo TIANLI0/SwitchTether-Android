@@ -168,6 +168,7 @@
     <string name="render_question">提问</string>
     <string name="render_question_other">其他（自定义输入）</string>
     <string name="render_question_input_hint">输入你的回答…</string>
+    <string name="render_generating_image">正在生成图片…</string>
     <string name="render_image_preview">图片预览</string>
     <string name="composer_attach_image">添加图片</string>
     <string name="notif_battery_unrestricted">已设为无限制（支持开机与后台自动重连）</string>

@@ -200,6 +200,9 @@ class TerminalViewModel(
                 _state.update { it.copy(link = TermLink.NEEDS_STEP_UP) }
                 return@launch
             }
+            val sinceVersion = _state.value.let { st ->
+                if (st.selectedId == id && st.screen.version >= 0) st.screen.version else null
+            }
             ws = api.openTerminal(id, object : WebSocketListener() {
                 override fun onOpen(webSocket: WebSocket, response: Response) {
                     if (gen == streamGen) _state.update { it.copy(link = TermLink.OPEN) }
@@ -233,7 +236,7 @@ class TerminalViewModel(
                         _state.update { it.copy(link = TermLink.CLOSED, error = response?.let { r -> "HTTP ${r.code} ${body.orEmpty().take(160)}" } ?: ConnectionManager.describe(t)) }
                     }
                 }
-            })
+            }, sinceVersion)
         }
     }
 

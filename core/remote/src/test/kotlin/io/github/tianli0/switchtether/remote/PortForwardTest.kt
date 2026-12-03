@@ -276,4 +276,12 @@ class PortForwardTest {
         assertTrue(resp, resp.startsWith("HTTP/1.1 503"))
         assertTrue(resp, resp.endsWith("<p>UNREACHABLE</p>"))
     }
+
+    @Test
+    fun clampWindowEnforcesProtocolBounds() {
+        assertEquals(ForwardFrames.INITIAL_WINDOW, ForwardFrames.clampWindow(null))
+        assertEquals(ForwardFrames.INITIAL_WINDOW, ForwardFrames.clampWindow(0))
+        assertEquals(ForwardFrames.PREFERRED_WINDOW, ForwardFrames.clampWindow(ForwardFrames.PREFERRED_WINDOW))
+        assertEquals(ForwardFrames.MAX_WINDOW, ForwardFrames.clampWindow(ForwardFrames.MAX_WINDOW * 4))
+    }
 }

@@ -510,8 +510,12 @@ class RemoteApi(
     )
 
     /** `GET /v1/terminals/{id}/stream` WebSocket (snapshot/patch frames, §7.6). */
-    fun openTerminal(id: String, listener: WebSocketListener): WebSocket =
-        readClient.newWebSocket(Request.Builder().url(url("v1/terminals", id, "stream")).tagged().build(), listener)
+    fun openTerminal(id: String, listener: WebSocketListener, sinceVersion: Long? = null): WebSocket {
+        val u = url("v1/terminals", id, "stream").newBuilder().apply {
+            sinceVersion?.takeIf { it >= 0 }?.let { addQueryParameter("sinceVersion", it.toString()) }
+        }.build()
+        return readClient.newWebSocket(Request.Builder().url(u).tagged().build(), listener)
+    }
 
     // §7.11 Port forwarding ---------------------------------------------------------------------
 
@@ -560,11 +564,21 @@ class RemoteApi(
     fun openForwardTunnel(
         id: String,
         events: io.github.tianli0.switchtether.remote.forward.TunnelEvents,
+        requestedWindow: Int = io.github.tianli0.switchtether.remote.forward.ForwardFrames.PREFERRED_WINDOW,
     ): io.github.tianli0.switchtether.remote.forward.TunnelLink {
+        val u = url("v1/forwards", id, "tunnel").newBuilder().apply {
+            if (requestedWindow > io.github.tianli0.switchtether.remote.forward.ForwardFrames.INITIAL_WINDOW) {
+                addQueryParameter("window", requestedWindow.toString())
+            }
+        }.build()
         val ws = tunnelClient.newWebSocket(
-            Request.Builder().url(url("v1/forwards", id, "tunnel")).tagged().build(),
+            Request.Builder().url(u).tagged().build(),
             object : WebSocketListener() {
-                override fun onOpen(webSocket: WebSocket, response: Response) = events.onOpen()
+                override fun onOpen(webSocket: WebSocket, response: Response) {
+                    val negotiated = response.header("X-Forward-Window")?.toIntOrNull()
+                        ?: io.github.tianli0.switchtether.remote.forward.ForwardFrames.INITIAL_WINDOW
+                    events.onOpen(negotiated)
+                }
 
                 override fun onMessage(webSocket: WebSocket, bytes: okio.ByteString) = events.onFrame(bytes.toByteArray())
 

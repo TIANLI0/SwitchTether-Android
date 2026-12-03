@@ -22,6 +22,9 @@ interface TerminalApi {
     suspend fun terminalScrollback(id: String, offset: Int, limit: Int): ScrollbackPage
 
     fun openTerminal(id: String, listener: WebSocketListener): WebSocket
+
+    fun openTerminal(id: String, listener: WebSocketListener, sinceVersion: Long?): WebSocket =
+        openTerminal(id, listener)
 }
 
 class RemoteTerminalApi(private val api: RemoteApi) : TerminalApi {
@@ -36,4 +39,7 @@ class RemoteTerminalApi(private val api: RemoteApi) : TerminalApi {
     override suspend fun terminalScrollback(id: String, offset: Int, limit: Int) = api.terminalScrollback(id, offset, limit)
 
     override fun openTerminal(id: String, listener: WebSocketListener) = api.openTerminal(id, listener)
+
+    override fun openTerminal(id: String, listener: WebSocketListener, sinceVersion: Long?) =
+        api.openTerminal(id, listener, sinceVersion)
 }

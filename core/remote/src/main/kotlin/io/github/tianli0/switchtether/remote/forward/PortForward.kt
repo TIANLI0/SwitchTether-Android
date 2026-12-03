@@ -33,11 +33,20 @@ object ForwardFrames {
     const val RESET = 5
     const val WINDOW = 6
 
-    /** Bytes either side may send on a stream before the peer returns credit. */
+    /** Bytes either side may send on a stream before the peer returns credit (baseline v1). */
     const val INITIAL_WINDOW = 256 * 1024
+
+    /** Preferred per-stream window requested via `?window=` for higher TCP/relay BDP throughput. */
+    const val PREFERRED_WINDOW = 1024 * 1024
+
+    /** Upper bound accepted for a negotiated per-stream window (`X-Forward-Window`). */
+    const val MAX_WINDOW = 4 * 1024 * 1024
 
     /** Largest DATA payload. */
     const val MAX_DATA = 32 * 1024
+
+    fun clampWindow(requested: Int?): Int =
+        (requested ?: INITIAL_WINDOW).coerceIn(INITIAL_WINDOW, MAX_WINDOW)
 
     class Frame(val type: Int, val stream: Int, val payload: ByteArray)
 
@@ -87,6 +96,7 @@ object TunnelCloseCodes {
 /** Callbacks from one tunnel WebSocket. */
 interface TunnelEvents {
     fun onOpen()
+    fun onOpen(window: Int) = onOpen()
     fun onFrame(bytes: ByteArray)
 
     /** Closed or failed. [code]: WebSocket close code, HTTP status of a refused upgrade, or -1. */
@@ -147,6 +157,7 @@ class LocalForwarder(
     @Volatile private var stopped = false
     @Volatile private var link: TunnelLink? = null
     @Volatile private var linkGen = 0
+    @Volatile private var tunnelWindow = ForwardFrames.INITIAL_WINDOW
     @Volatile private var openLatch = CountDownLatch(1)
     @Volatile var status: TunnelStatus = TunnelStatus.WAITING
         private set
@@ -207,8 +218,11 @@ class LocalForwarder(
             setStatus(TunnelStatus.CONNECTING)
         }
         val events = object : TunnelEvents {
-            override fun onOpen() {
+            override fun onOpen() = onOpen(ForwardFrames.INITIAL_WINDOW)
+
+            override fun onOpen(window: Int) {
                 if (gen != linkGen || stopped) return
+                tunnelWindow = ForwardFrames.clampWindow(window)
                 synchronized(lock) { attempts = 0 }
                 setStatus(TunnelStatus.OPEN)
                 openLatch.countDown()
@@ -280,7 +294,7 @@ class LocalForwarder(
             }
         }
         val id = nextId.getAndAdd(2).let { if (it <= 0) { nextId.set(3); 1 } else it }
-        val stream = Stream(id, sock)
+        val stream = Stream(id, sock, tunnelWindow)
         streams[id] = stream
         total.incrementAndGet()
         if (!send(ForwardFrames.encode(ForwardFrames.OPEN, id))) {
@@ -301,7 +315,7 @@ class LocalForwarder(
             ForwardFrames.OPENED -> Unit
             ForwardFrames.DATA -> {
                 // The peer may have one window unacknowledged; more is a violation, not something to buffer.
-                if (s.queued.addAndGet(f.payload.size) > ForwardFrames.INITIAL_WINDOW) {
+                if (s.queued.addAndGet(f.payload.size) > s.window) {
                     if (streams.remove(f.stream) != null) send(ForwardFrames.encode(ForwardFrames.RESET, f.stream, "window".toByteArray()))
                     s.abort()
                     return
@@ -315,17 +329,21 @@ class LocalForwarder(
                 val reason = String(f.payload, Charsets.US_ASCII)
                 if (reason == "refused") s.failWithPage(ErrorKind.REFUSED) else s.abort()
             }
-            // Never more outstanding credit than the initial window (a larger grant would also
+            // Never more outstanding credit than the negotiated window (a larger grant would also
             // overflow the semaphore, which throws an Error).
             ForwardFrames.WINDOW -> ForwardFrames.u32(f.payload)?.let {
-                val room = (ForwardFrames.INITIAL_WINDOW - s.credit.availablePermits()).coerceAtLeast(0)
+                val room = (s.window - s.credit.availablePermits()).coerceAtLeast(0)
                 s.credit.release(minOf(it, room.toLong()).toInt())
             }
         }
     }
 
-    private inner class Stream(val id: Int, val socket: Socket) {
-        val credit = Semaphore(ForwardFrames.INITIAL_WINDOW)
+    private inner class Stream(
+        val id: Int,
+        val socket: Socket,
+        val window: Int = ForwardFrames.INITIAL_WINDOW,
+    ) {
+        val credit = Semaphore(window)
         val incoming = LinkedBlockingQueue<ByteArray>()
         /** DATA bytes received and not yet written to the local socket (acknowledged with WINDOW once written). */
         val queued = AtomicInteger(0)
@@ -375,13 +393,20 @@ class LocalForwarder(
             }
         }
 
-        /** Desktop → local app; returns credit after each write. */
+        /** Desktop → local app; coalesces WINDOW credit while queued chunks remain, flushes immediately when drained. */
         fun writerLoop() {
             try {
                 val output = socket.getOutputStream()
+                val windowFlushThreshold = maxOf(window / 4, ForwardFrames.MAX_DATA)
+                var pendingWindow = 0
                 while (!finished) {
                     val chunk = incoming.take()
                     if (chunk === FIN_MARK) {
+                        if (pendingWindow > 0) {
+                            send(ForwardFrames.window(id, pendingWindow))
+                            pendingWindow = 0
+                        }
+                        output.flush()
                         runCatching { socket.shutdownOutput() }
                         halfDone()
                         return
@@ -389,9 +414,14 @@ class LocalForwarder(
                     if (chunk === ABORT_MARK) return
                     receivedAny = true
                     output.write(chunk)
-                    output.flush()
                     queued.addAndGet(-chunk.size)
-                    send(ForwardFrames.window(id, chunk.size))
+                    pendingWindow += chunk.size
+                    val drained = incoming.isEmpty()
+                    if (drained) output.flush()
+                    if (pendingWindow >= windowFlushThreshold || drained) {
+                        send(ForwardFrames.window(id, pendingWindow))
+                        pendingWindow = 0
+                    }
                 }
             } catch (_: InterruptedException) {
             } catch (_: IOException) {

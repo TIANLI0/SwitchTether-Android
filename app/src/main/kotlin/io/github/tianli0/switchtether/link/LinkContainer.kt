@@ -115,6 +115,7 @@ class LinkContainer(private val context: Context) : LinkHost {
             uiForegroundState.value = value
         }
     private val uiForegroundState = kotlinx.coroutines.flow.MutableStateFlow(false)
+    private val viewedSessionState = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
 
     @Volatile private var serviceRunning = false
 
@@ -224,6 +225,18 @@ class LinkContainer(private val context: Context) : LinkHost {
                 }
             }.distinctUntilChanged().collect { connection.setKeepAlive(it) }
         }
+        // Stream intermediate `streaming: true` tokens only for the session currently open in the
+        // UI, and skip nested sub-agent noise on the desktop (`scope: "main"`). Final frames,
+        // approvals, questions and session status still arrive for every session so notifications
+        // and Live Updates stay lossless.
+        appScope.launch {
+            combine(uiForegroundState, viewedSessionState) { foreground, viewed ->
+                io.github.tianli0.switchtether.remote.events.EventSubscription(
+                    streamSessionIds = if (foreground && viewed != null) setOf(viewed) else emptySet(),
+                    mainScopeOnly = true,
+                )
+            }.distinctUntilChanged().collect { connection.setSubscription(it) }
+        }
         // Settings → "Stay connected in background" (written by the UI process).
         appScope.launch {
             settingsStore.backgroundConnection.distinctUntilChanged().drop(1).collect { enabled -> onBackgroundSetting(enabled) }
@@ -289,8 +302,13 @@ class LinkContainer(private val context: Context) : LinkHost {
     fun onUiUnbound() {
         uiBound = false
         uiForeground = false
+        viewedSessionState.value = null
         publishProcessState()
         updateConnection()
+    }
+
+    override fun onViewedSession(sessionId: String?) {
+        viewedSessionState.value = sessionId?.takeIf { it.isNotEmpty() }
     }
 
     override fun onUiForeground(foreground: Boolean) {
