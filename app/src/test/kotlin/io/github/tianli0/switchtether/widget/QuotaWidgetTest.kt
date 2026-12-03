@@ -1,6 +1,7 @@
 package io.github.tianli0.switchtether.widget
 
 import android.content.Context
+import android.graphics.Color
 import androidx.test.core.app.ApplicationProvider
 import io.github.tianli0.switchtether.remote.protocol.QuotaTier
 import io.github.tianli0.switchtether.remote.protocol.QuotaView
@@ -12,6 +13,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 class QuotaWidgetTest {
@@ -39,6 +42,28 @@ class QuotaWidgetTest {
             QuotaTier(name = "weekly_limit", utilizationPercent = 20.0, resetsAt = null),
         ),
     )
+
+    @Test
+    @Config(sdk = [35])
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun singleQuotaHasAContinuousTrackEvenWhenExhausted() {
+        val weekly = codexQuota().tiers.last()
+        val exhausted = codexQuota().copy(tiers = listOf(weekly.copy(utilizationPercent = 100.0)))
+        val partial = exhausted.copy(tiers = listOf(weekly.copy(utilizationPercent = 75.0)))
+        val full = exhausted.copy(tiers = listOf(weekly.copy(utilizationPercent = 0.0)))
+        val emptyDial = QuotaWidgetRenderer.renderDialBitmap(context, exhausted)
+        val partialDial = QuotaWidgetRenderer.renderDialBitmap(context, partial)
+        val fullDial = QuotaWidgetRenderer.renderDialBitmap(context, full)
+
+        val x = emptyDial.width / 2
+        val top = (emptyDial.height * 8 / 68)
+        val bottom = (emptyDial.height * 60 / 68)
+        val trackColor = emptyDial.getPixel(x, bottom)
+        assertTrue(Color.alpha(trackColor) > 0)
+        assertEquals(trackColor, partialDial.getPixel(x, bottom))
+        assertEquals(255, Color.alpha(partialDial.getPixel(x, top)))
+        assertEquals(255, Color.alpha(fullDial.getPixel(x, bottom)))
+    }
 
     @Test
     fun rendersDialsAndPersistsSnapshot() {

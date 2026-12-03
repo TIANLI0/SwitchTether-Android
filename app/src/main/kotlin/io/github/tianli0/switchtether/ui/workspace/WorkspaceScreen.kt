@@ -25,8 +25,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import io.github.tianli0.coui17.patterns.focusedImePadding
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -127,6 +129,8 @@ fun WorkspaceScreen(onOpen: (Route) -> Unit) {
     }
     androidx.compose.runtime.LaunchedEffect(term.online) { if (term.online) termVm.refresh() }
     var showShells by remember { mutableStateOf(false) }
+    var resRefreshTick by remember { mutableIntStateOf(0) }
+    val hostResources = rememberHostResources(container.connection, term.online, resRefreshTick)
     val sizeEstimate = rememberTerminalSizeEstimate(term.fontSp, term.columns)
     Page(
         title = stringResource(R.string.tab_workspace),
@@ -135,11 +139,16 @@ fun WorkspaceScreen(onOpen: (Route) -> Unit) {
             io.github.tianli0.switchtether.ui.common.RefreshToolbarIcon({
                 termVm.refresh()
                 filesVm.loadRoots()
+                resRefreshTick++
             })
         },
     ) {
         LazyColumn(state = rememberPageListState(), flingBehavior = io.github.tianli0.coui17.patterns.pageFlingBehavior(), modifier = Modifier.fillMaxSize().pageScroll(), contentPadding = pageListPadding()) {
-            item { ConnectionBanner(conn, { container.connection.retryNow() }) }
+            item(key = "top-anchor") { Spacer(Modifier.height(0.dp)) }
+            item(key = "connection") { ConnectionBanner(conn, { container.connection.retryNow() }) }
+            if (hostResources != null) {
+                item(key = "host-resources") { Box(Modifier.animateItem()) { HostResourcesCard(hostResources) } }
+            }
             item { SmallTitle(stringResource(R.string.ws_terminals)) }
             item {
                 GroupCard {

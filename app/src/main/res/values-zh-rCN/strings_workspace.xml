@@ -111,6 +111,7 @@
     <string name="files_copy_path">复制路径</string>
     <string name="files_copied">已复制</string>
     <string name="files_line_n">第 %1$d 行</string>
+    <string name="files_visible_lines">第 %1$d–%2$d 行，共 %3$d 行</string>
     <string name="files_lines">%1$d 行</string>
     <string name="files_find">在文件中查找</string>
     <string name="files_find_hint">查找</string>
@@ -148,4 +149,14 @@
     <string name="folder_desktop">桌面</string>
     <string name="folder_documents">文档</string>
     <string name="folder_downloads">下载</string>
+    <plurals name="files_folder_items">
+        <item quantity="other">%1$d 项</item>
+    </plurals>
+    <string name="files_transfer_resume">继续</string>
+    <string name="ws_resources">主机资源</string>
+    <string name="ws_res_cpu">处理器</string>
+    <string name="ws_res_memory">内存</string>
+    <string name="ws_res_disk">磁盘 %1$s</string>
+    <string name="ws_res_gpu">显卡</string>
+    <string name="ws_res_vram">显存</string>
 </resources>

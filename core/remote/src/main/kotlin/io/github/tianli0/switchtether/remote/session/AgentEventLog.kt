@@ -151,24 +151,26 @@ class AgentEventLog private constructor(
             if (ends) settledAfter[e.parentId] = i
         }
         val indexOf = HashMap<String, Int>(events.size).also { m -> events.forEachIndexed { i, e -> m[e.id] = i } }
-        return out.map { item ->
+        // Single in-place pass to avoid allocating two intermediate Lists on every streaming frame.
+        for (i in out.indices) {
+            var item = out[i]
             val e = item.event
             val st = e.data.str("status")
             val stale = e.kind == EventKinds.TOOL_CALL && (st == "running" || st == "pending") &&
                 item.attachedResult == null && e.data.bool("background") != true &&
                 (settledAfter[e.parentId] ?: -1) > (indexOf[e.id] ?: Int.MAX_VALUE)
-            if (stale) item.copy(event = e.copy(data = JsonObject(e.data + ("status" to JsonPrimitive("interrupted")))))
-            else item
-        }.map { item ->
+            if (stale) {
+                item = item.copy(event = e.copy(data = JsonObject(e.data + ("status" to JsonPrimitive("interrupted")))))
+            }
             // The callId alias addresses the tool call itself; a subagent row also carries the
             // callId of the Agent call it hangs under, which must not make it its own parent.
             val callId = item.event.data.str("callId").takeIf { item.event.kind == EventKinds.TOOL_CALL }
             if (item.event.id in parents || (callId != null && callId in parents)) {
-                item.copy(hasChildren = true)
-            } else {
-                item
+                item = item.copy(hasChildren = true)
             }
+            out[i] = item
         }
+        return out
     }
 
     /**

@@ -22,7 +22,14 @@ sealed interface TermFrame {
         val flags: TermFlags,
     ) : TermFrame
 
-    data class Patch(val version: Long, val lines: List<Pair<Int, TermLine>>, val cursor: TermCursor?, val title: String?, val flags: TermFlags?) : TermFrame
+    data class Patch(
+        val version: Long,
+        val lines: List<Pair<Int, TermLine>>,
+        val cursor: TermCursor?,
+        val title: String?,
+        val flags: TermFlags?,
+        val scrollUp: Int = 0,
+    ) : TermFrame
     data class Exit(val code: Int?) : TermFrame
     data class Error(val code: String) : TermFrame
     data object Pong : TermFrame
@@ -52,6 +59,7 @@ sealed interface TermFrame {
                     cursor = cursor(o["cursor"].obj()),
                     title = o.str("title"),
                     flags = flags(o),
+                    scrollUp = (o.long("scrollUp") ?: 0L).coerceIn(0L, TermScreen.MAX_ROWS.toLong()).toInt(),
                 )
                 "exit" -> Exit(o.long("code")?.toInt())
                 "error" -> Error(o.str("code") ?: "error")
@@ -106,7 +114,15 @@ data class TermScreen(
             if (frame.version in 0..<version) {
                 this // stale patch
             } else {
-                val newLines = lines.toMutableList()
+                val shift = frame.scrollUp.coerceAtMost(lines.size)
+                val newLines = if (shift > 0 && lines.isNotEmpty()) {
+                    ArrayList<TermLine>(lines.size).apply {
+                        for (i in shift until lines.size) add(lines[i])
+                        repeat(shift) { add(TermLine()) }
+                    }
+                } else {
+                    lines.toMutableList()
+                }
                 for ((y, l) in frame.lines) {
                     if (y !in 0 until MAX_ROWS) continue
                     while (newLines.size <= y) newLines += TermLine()

@@ -31,7 +31,10 @@ object SyntaxHighlighter {
             "py" to py, "python" to py, "rs" to rust, "rust" to rust, "go" to go,
             "sh" to sh, "bash" to sh, "zsh" to sh, "shell" to sh, "console" to sh, "ps1" to sh, "powershell" to sh,
             "c" to cLike, "cpp" to cLike, "c++" to cLike, "h" to cLike, "cs" to cLike, "csharp" to cLike, "swift" to kotlin,
-            "json" to setOf("true", "false", "null"), "yaml" to setOf("true", "false", "null"), "toml" to setOf("true", "false"),
+            "json" to setOf("true", "false", "null"), "jsonc" to setOf("true", "false", "null"),
+            "json5" to setOf("true", "false", "null", "Infinity", "NaN"),
+            "yaml" to setOf("true", "false", "null"), "yml" to setOf("true", "false", "null"),
+            "toml" to setOf("true", "false"),
         )
     }
 
@@ -40,8 +43,8 @@ object SyntaxHighlighter {
     fun highlight(code: String, language: String?, colors: DevColors): AnnotatedString {
         val lang = language?.lowercase()?.trim()
         val kw = keywords[lang] ?: keywords.getValue("java")
-        val hashComments = lang in setOf("py", "python", "sh", "bash", "zsh", "shell", "console", "yaml", "toml", "ps1", "powershell", "rb", "ruby")
-        val slashComments = !hashComments || lang == null
+        val hashComments = lang in setOf("py", "python", "sh", "bash", "zsh", "shell", "console", "yaml", "yml", "toml", "ps1", "powershell", "rb", "ruby")
+        val slashComments = !hashComments && lang != "json"
         val shell = lang in setOf("sh", "bash", "zsh", "shell", "console")
         val kwStyle = SpanStyle(color = colors.keyword)
         val strStyle = SpanStyle(color = colors.string)
@@ -105,7 +108,7 @@ object SyntaxHighlighter {
                             if (code[j] == '\\') j++
                             j++
                         }
-                        val end = (j + 1).coerceAtMost(n)
+                        val end = if (code.getOrNull(j) == c) j + 1 else j.coerceAtMost(n)
                         addStyle(strStyle, i, end); i = end
                     }
                     c.isDigit() && (i == 0 || !code[i - 1].isLetterOrDigit() && code[i - 1] != '_') -> {

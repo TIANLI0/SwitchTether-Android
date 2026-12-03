@@ -45,6 +45,15 @@ sealed interface TimelineRow {
     }
 }
 
+/** Statuses that are not counted as tool failures. */
+private val NON_FAILED_STATUSES = setOf("denied", "interrupted")
+
+/** Statuses that keep a sub-agent spawn call visible in the timeline. */
+private val VISIBLE_SPAWN_STATUSES = setOf("failed", "denied", "interrupted")
+
+/** Token fields checked to filter zero-token usage rows. */
+private val USAGE_TOKEN_KEYS = listOf("inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens")
+
 /** Kinds that are part of an agent's "work" between messages. */
 private val STEP_KINDS = setOf(EventKinds.TOOL_CALL, EventKinds.TOOL_RESULT, EventKinds.SUBAGENT, EventKinds.REASONING)
 
@@ -84,7 +93,7 @@ fun buildTimeline(items: List<RenderItem>, expandedGroups: Set<String>): Immutab
                 groupId = id,
                 steps = counted,
                 running = run.any { isRunning(it) },
-                failed = run.count { it.event.kind == EventKinds.TOOL_CALL && it.event.data.str("status") !in setOf("denied", "interrupted") && (it.event.data.str("status") == "failed" || it.attachedResult?.data?.bool("isError") == true) },
+                failed = run.count { it.event.kind == EventKinds.TOOL_CALL && it.event.data.str("status") !in NON_FAILED_STATUSES && (it.event.data.str("status") == "failed" || it.attachedResult?.data?.bool("isError") == true) },
                 expanded = expanded,
                 latestTitle = run.lastOrNull(::isCountedStep)?.let(::stepTitle),
             )
@@ -192,7 +201,7 @@ fun withoutSubagentRows(items: List<RenderItem>, events: List<AgentEvent>): List
     // The call that started a sub-agent is its row in another form; it stays only when it went wrong.
     fun startsSubagent(e: AgentEvent): Boolean =
         e.kind == EventKinds.TOOL_CALL && (e.id in roots || e.data.str("callId")?.let { it in roots } == true) &&
-            e.data.str("status") !in setOf("failed", "denied", "interrupted")
+            e.data.str("status") !in VISIBLE_SPAWN_STATUSES
     return items.mapNotNull { item ->
         when {
             item.event.kind == EventKinds.SUBAGENT -> null
@@ -219,7 +228,7 @@ fun withoutRepeatedNotices(items: List<RenderItem>): List<RenderItem> {
                 val key = e.data.str("model") ?: e.data.str("text").orEmpty()
                 (key != lastInit).also { lastInit = key }
             }
-            e.kind == EventKinds.USAGE -> listOf("inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens").any { (e.data.long(it) ?: 0L) > 0L }
+            e.kind == EventKinds.USAGE -> USAGE_TOKEN_KEYS.any { (e.data.long(it) ?: 0L) > 0L }
             else -> true
         }
     }

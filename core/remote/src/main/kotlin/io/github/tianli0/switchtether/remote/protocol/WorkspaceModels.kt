@@ -206,8 +206,12 @@ data class GitWriteBody(
     val amend: Boolean = false,
     /** branch-delete: also an unmerged branch (`-D`). */
     val force: Boolean = false,
-    /** stash-pop: `stash@{index}`. */
+    /** stash-pop / stash-drop: `stash@{index}`. */
     val index: Int? = null,
+    /** resolve-conflict: `"ours"` or `"theirs"`. */
+    val side: String? = null,
+    /** stage-hunk / unstage-hunk: unified diff patch for a single hunk. */
+    val patch: String? = null,
 )
 
 /** Answer of a Git write: the repository afterwards, git's (redacted) output, the new HEAD after commit / pull / checkout. */
@@ -252,7 +256,88 @@ object GitOps {
     const val MERGE_ABORT = "merge-abort"
     const val STASH_PUSH = "stash-push"
     const val STASH_POP = "stash-pop"
+    const val STASH_DROP = "stash-drop"
+    const val RESOLVE_CONFLICT = "resolve-conflict"
+    const val STAGE_HUNK = "stage-hunk"
+    const val UNSTAGE_HUNK = "unstage-hunk"
 }
+
+/** One hunk extracted from a single-file unified diff, with a self-contained patch for `git apply --cached`. */
+data class DiffHunk(
+    val index: Int,
+    val header: String,
+    val body: String,
+    val patch: String,
+)
+
+/** Splits a single-file unified diff into stageable/unstageable hunks. */
+object UnifiedDiffHunks {
+    fun split(diff: String): List<DiffHunk> {
+        if (diff.isBlank()) return emptyList()
+        val lines = diff.lines()
+        val firstHunk = lines.indexOfFirst { it.startsWith("@@ ") }
+        if (firstHunk <= 0) return emptyList()
+        val fileHeader = lines.subList(0, firstHunk)
+        if (fileHeader.none { it.startsWith("--- ") } || fileHeader.none { it.startsWith("+++ ") }) {
+            return emptyList()
+        }
+        val headerPrefix = fileHeader.joinToString("\n")
+        val hunks = ArrayList<DiffHunk>()
+        var i = firstHunk
+        while (i < lines.size) {
+            if (!lines[i].startsWith("@@ ")) {
+                i++
+                continue
+            }
+            var j = i + 1
+            while (j < lines.size && !lines[j].startsWith("@@ ") && !lines[j].startsWith("diff --git ")) {
+                j++
+            }
+            val slice = lines.subList(i, j).dropLastWhile { it.isEmpty() && j == lines.size }
+            val hunkText = slice.joinToString("\n")
+            val patch = "$headerPrefix\n$hunkText\n"
+            hunks += DiffHunk(
+                index = hunks.size,
+                header = lines[i],
+                body = hunkText,
+                patch = patch,
+            )
+            i = j
+        }
+        return hunks
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// §7.17 Host resources (feature `system_resources`)
+// ---------------------------------------------------------------------------------------------
+
+@Serializable
+data class DiskResource(
+    val name: String = "",
+    val usedBytes: Long = 0,
+    val totalBytes: Long = 0,
+)
+
+@Serializable
+data class GpuResource(
+    val name: String = "",
+    val utilizationPercent: Float? = null,
+    val memoryUsedBytes: Long? = null,
+    val memoryTotalBytes: Long? = null,
+    val temperatureC: Int? = null,
+)
+
+@Serializable
+data class SystemResources(
+    val cpuPercent: Float? = null,
+    val cpuCores: Int = 1,
+    val memoryUsedBytes: Long = 0,
+    val memoryTotalBytes: Long = 0,
+    val disks: List<DiskResource> = emptyList(),
+    val gpus: List<GpuResource> = emptyList(),
+    val sampledAtMs: Long = 0,
+)
 
 // ---------------------------------------------------------------------------------------------
 // §7.11 Port forwarding

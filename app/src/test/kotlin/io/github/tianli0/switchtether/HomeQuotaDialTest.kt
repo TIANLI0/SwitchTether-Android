@@ -14,6 +14,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
@@ -29,7 +30,9 @@ import io.github.suqi8.coui.kmp.basic.ListPopupColumn
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import io.github.tianli0.switchtether.ui.home.QuotaGlance
+import io.github.tianli0.switchtether.ui.home.arcSpan
 import io.github.tianli0.switchtether.ui.home.dialTiers
+import io.github.tianli0.switchtether.widget.QuotaWidgetRenderer
 import io.github.tianli0.switchtether.ui.theme.SwitchTetherTheme
 import io.github.tianli0.switchtether.ui.theme.ThemeMode
 import java.io.File
@@ -101,6 +104,24 @@ class HomeQuotaDialTest {
         val hiddenOnly = dialTiers(QuotaView("agy", true, null, null, listOf(QuotaTier("agy_third_party_weekly", 10.0, null))))
         assertNull(hiddenOnly.top)
         assertNull(hiddenOnly.bottom)
+    }
+
+    @Test
+    fun weeklyOnlyCodexUsesOneRingAndShowsOnlyTheWeeklyAllowance() {
+        val weeklyOnly = codex.copy(tiers = listOf(QuotaTier("weekly_limit", 25.0, at(40))))
+        val tiers = dialTiers(weeklyOnly)
+        assertEquals(listOf(DialArc.Bottom), tiers.arcs)
+        assertEquals(360f, arcSpan(DialArc.Bottom, tiers).second, 0f)
+        assertEquals("75%", QuotaWidgetRenderer.dialCaption(tiers))
+
+        rule.setContent {
+            SwitchTetherTheme(ThemeMode.DARK) {
+                QuotaMenuRows(tiers)
+            }
+        }
+        rule.onAllNodesWithTag("home-quota-menu-top").assertCountEquals(0)
+        rule.onNodeWithTag("home-quota-menu-bottom").assertIsDisplayed()
+        rule.onNodeWithText("75%").assertIsDisplayed()
     }
 
     private fun shot(name: String) {

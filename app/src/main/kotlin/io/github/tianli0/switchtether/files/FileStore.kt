@@ -224,6 +224,20 @@ class FileStore(
         }
     }
 
+    private val partialDir: File = File(context.cacheDir, "partial-downloads")
+
+    private fun partialKey(server: String, path: String): String =
+        sha256("$server|$path".toByteArray()).take(32)
+
+    private fun pruneStalePartials() {
+        val dir = partialDir
+        if (!dir.isDirectory) return
+        val cutoff = System.currentTimeMillis() - PARTIAL_TTL_MS
+        dir.listFiles()?.forEach { f ->
+            if (f.lastModified() < cutoff) f.delete()
+        }
+    }
+
     private suspend fun downloadNow(
         path: String,
         name: String,
@@ -242,9 +256,8 @@ class FileStore(
             }
         }
         val cached = cachedCopy(server, path, knownSize, knownTime)
-        val a = if (cached == null) api() ?: throw NotConnectedForFilesException() else null
-        writeDownload(name, server, path, onPending) { out ->
-            if (cached != null) {
+        if (cached != null) {
+            return@withContext writeDownload(name, server, path, onPending) { out ->
                 val total = cached.length()
                 var done = 0L
                 cached.inputStream().use { input ->
@@ -258,9 +271,78 @@ class FileStore(
                     }
                 }
                 done
-            } else {
-                a!!.download(path, out, onProgress)
             }
+        }
+        val a = api() ?: throw NotConnectedForFilesException()
+        pruneStalePartials()
+        partialDir.mkdirs()
+        val key = partialKey(server, path)
+        val partFile = File(partialDir, "$key.part")
+        val metaFile = File(partialDir, "$key.meta")
+        val expectedValidator = knownSize?.let { s -> knownTime?.let { t -> "\"$s-$t\"" } }
+        var savedEtag = runCatching { if (metaFile.isFile) metaFile.readText().trim().ifEmpty { null } else null }.getOrNull()
+            ?: expectedValidator
+        // Discard stale partial if we know the file size shrank or already reached/passed it.
+        if (partFile.isFile && knownSize != null && partFile.length() >= knownSize) {
+            partFile.delete()
+            metaFile.delete()
+            savedEtag = expectedValidator
+        }
+        try {
+            var attempt = 0
+            while (true) {
+                val startOffset = if (partFile.isFile) partFile.length() else 0L
+                if (startOffset > 0L) onProgress(startOffset, knownSize)
+                try {
+                    val leg = a.downloadRange(
+                        path = path,
+                        startOffset = startOffset,
+                        ifRange = if (startOffset > 0L) savedEtag else null,
+                        sinkFor = { resumed -> FileOutputStream(partFile, resumed) },
+                        onProgress = onProgress,
+                    )
+                    val legEtag = leg.etag
+                    if (!legEtag.isNullOrBlank()) {
+                        savedEtag = legEtag
+                        runCatching { metaFile.writeText(legEtag) }
+                    }
+                    break
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    // Explicit cancel cleans up partial data.
+                    partFile.delete()
+                    metaFile.delete()
+                    throw e
+                } catch (e: IOException) {
+                    // Keep the partial file so an automatic retry or a later tap resumes via HTTP Range.
+                    if (attempt >= RESUME_RETRIES || !partFile.isFile || partFile.length() <= 0L) throw e
+                    attempt++
+                    kotlinx.coroutines.delay(500L * attempt)
+                }
+            }
+            val record = writeDownload(name, server, path, onPending) { out ->
+                val total = partFile.length()
+                var copied = 0L
+                partFile.inputStream().use { input ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        out.write(buffer, 0, n)
+                        copied += n
+                    }
+                }
+                if (total > 0) onProgress(copied, total)
+                copied
+            }
+            partFile.delete()
+            metaFile.delete()
+            record
+        } catch (e: io.github.tianli0.switchtether.remote.api.ApiException) {
+            if (e.httpStatus in setOf(403, 404, 416)) {
+                partFile.delete()
+                metaFile.delete()
+            }
+            throw e
         }
     }
 
@@ -377,6 +459,8 @@ class FileStore(
         const val DOWNLOAD_FOLDER = "SwitchTether"
         const val UNKNOWN_META_MAX_AGE_MS = 10L * 60 * 1000
         private const val STAT_TIMEOUT_MS = 5_000L
+        private const val PARTIAL_TTL_MS = 48L * 60 * 60 * 1000
+        private const val RESUME_RETRIES = 2
 
         /** [path]'s size and modified time in its folder's listing; null when it is not listed (or is a folder). */
         fun metaIn(listing: io.github.tianli0.switchtether.remote.protocol.FsListing, path: String): RemoteMeta? {

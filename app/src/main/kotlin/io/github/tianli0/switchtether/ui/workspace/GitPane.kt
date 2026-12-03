@@ -212,6 +212,10 @@ private fun opLabel(op: String): String = stringResource(
         GitOps.MERGE_ABORT -> R.string.git_merge_abort
         GitOps.STASH_PUSH -> R.string.git_stash
         GitOps.STASH_POP -> R.string.git_stash_pop
+        GitOps.STASH_DROP -> R.string.git_stash_drop
+        GitOps.RESOLVE_CONFLICT -> R.string.git_op_resolve_conflict
+        GitOps.STAGE_HUNK -> R.string.git_stage_hunk
+        GitOps.UNSTAGE_HUNK -> R.string.git_unstage_hunk
         else -> R.string.git_checkout
     },
 )
@@ -271,7 +275,43 @@ private fun GitDetailBody(state: FilesUiState, vm: FilesViewModel, detail: Pair<
                 if (text.isBlank()) {
                     Text(stringResource(R.string.git_no_changes), color = COUITheme.colorScheme.onSurfaceVariantSummary)
                 } else {
-                    DiffView(text)
+                    val hunks = remember(text, state.gitDiffWorkingTree, state.gitWritable, state.gitManage) {
+                        if (state.gitDiffWorkingTree && state.gitWritable && state.gitManage) {
+                            io.github.tianli0.switchtether.remote.protocol.UnifiedDiffHunks.split(text)
+                        } else {
+                            emptyList()
+                        }
+                    }
+                    if (hunks.isEmpty()) {
+                        DiffView(text)
+                    } else {
+                        val actionText = stringResource(if (state.gitDiffStaged) R.string.git_unstage_hunk else R.string.git_stage_hunk)
+                        val busy = state.gitBusy != null
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            hunks.forEach { hunk ->
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text(
+                                            stringResource(R.string.git_hunk_n, hunk.index + 1),
+                                            style = COUITheme.textStyles.footnote1,
+                                            color = COUITheme.colorScheme.onSurfaceVariantSummary,
+                                        )
+                                        io.github.tianli0.coui17.patterns.SmallButton(
+                                            text = actionText,
+                                            onClick = { vm.applyHunk(detail.first, hunk.patch, unstage = state.gitDiffStaged) },
+                                            enabled = !busy,
+                                            loading = state.gitBusy == GitOps.STAGE_HUNK || state.gitBusy == GitOps.UNSTAGE_HUNK,
+                                        )
+                                    }
+                                    DiffView(hunk.body)
+                                }
+                            }
+                        }
+                    }
                 }
             } else if (text == GIT_SHOW_BINARY) {
                 Text(stringResource(R.string.git_show_binary), color = COUITheme.colorScheme.onSurfaceVariantSummary)

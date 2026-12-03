@@ -158,7 +158,7 @@ dependencies {
     implementation(libs.zxing.cpp)
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
-    // File viewer: zoomable / tiled images (Coil 3), rendered Markdown, syntax highlighting, Sora Editor.
+    // File viewer: zoomable / tiled images (Coil 3), rendered Markdown, syntax highlighting.
     implementation(libs.telephoto.zoomable)
     implementation(libs.telephoto.zoomable.image.coil3)
     implementation(libs.telephoto.sub.sampling.image)
@@ -167,8 +167,6 @@ dependencies {
     implementation(libs.markdown.renderer)
     implementation(libs.markdown.renderer.code)
     implementation(libs.highlights)
-    implementation(platform(libs.sora.editor.bom))
-    implementation(libs.sora.editor)
     implementation(libs.androidx.compose.ui.tooling.preview)
     // Installs the Baseline Profile on devices without Play's cloud profiles (sideloaded APKs).
     implementation(libs.androidx.profileinstaller)

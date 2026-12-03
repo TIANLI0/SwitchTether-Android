@@ -204,7 +204,9 @@ fun UserMessage(item: RenderItem, ctx: RenderContext) {
             .map { a -> kotlinx.serialization.json.buildJsonObject { put("kind", kotlinx.serialization.json.JsonPrimitive("local")); put("path", a["path"]!!) } }
     }
     val files = remember(attached) { attached.filter { a -> photoItems.none { it["path"] == a["path"] } }.mapNotNull { a -> a.str("name")?.let { it to a.str("path") } } }
-    if (text.isBlank() && imageItems.isEmpty() && photoItems.isEmpty() && files.isEmpty()) return
+    val images = d.long("images")?.toInt() ?: imageItems.size
+    val imagesOnlyPlaceholder = text.isBlank() && imageItems.isEmpty() && photoItems.isEmpty() && files.isEmpty() && images > 0
+    if (text.isBlank() && imageItems.isEmpty() && photoItems.isEmpty() && files.isEmpty() && images <= 0) return
     Column(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalAlignment = Alignment.End) {
         if (origin != null) DelegationOriginLine(origin, ctx)
         if (context.isNotEmpty()) {
@@ -218,6 +220,7 @@ fun UserMessage(item: RenderItem, ctx: RenderContext) {
         ChatBubble {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (imageItems.isNotEmpty() || photoItems.isNotEmpty()) ImageStrip(imageItems + photoItems, ctx)
+                if (imagesOnlyPlaceholder) SubtleMeta(stringResource(R.string.render_images, images))
                 if (files.isNotEmpty()) AttachmentNames(files, onOpen = { path -> ctx.onLink(path) })
                 if (text.isNotBlank()) MarkdownView(text, onLinkClick = ctx.onLink)
             }
@@ -225,9 +228,8 @@ fun UserMessage(item: RenderItem, ctx: RenderContext) {
         // Under the bubble, one line: the time, then the message's actions. Re-using an earlier
         // prompt is common, so one tap copies it (replies have the same button).
         val rewind = ctx.onRewindFiles?.takeIf { io.github.tianli0.switchtether.remote.session.ClaudeTools.canRewindTo(item.event) }
-        val images = d.long("images")?.toInt() ?: imageItems.size
         val meta = listOfNotNull(
-            if (images > 0 && imageItems.isEmpty()) stringResource(R.string.render_images, images) else null,
+            if (images > 0 && imageItems.isEmpty() && !imagesOnlyPlaceholder) stringResource(R.string.render_images, images) else null,
             shortClock(item.event.ts).ifEmpty { null },
         ).joinToString(" · ")
         val actions = text.isNotBlank() || rewind != null

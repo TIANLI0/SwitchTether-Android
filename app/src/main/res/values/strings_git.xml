@@ -75,6 +75,15 @@
     <string name="git_stashes_title">Stashes (%1$d)</string>
     <string name="git_stash_pop">Apply and drop</string>
     <string name="git_stash_pop_confirm">Apply %1$s to the working tree and drop it? If it conflicts, git keeps the stash.</string>
+    <string name="git_stash_drop">Drop stash</string>
+    <string name="git_stash_drop_confirm">Permanently delete %1$s? Its stashed changes cannot be recovered.</string>
+    <string name="git_resolve_ours">Keep ours</string>
+    <string name="git_resolve_theirs">Keep theirs</string>
+    <string name="git_resolve_confirm">Resolve %1$s by keeping %2$s and staging the file?</string>
+    <string name="git_op_resolve_conflict">Resolve conflict</string>
+    <string name="git_stage_hunk">Stage hunk</string>
+    <string name="git_unstage_hunk">Unstage hunk</string>
+    <string name="git_hunk_n">Hunk %1$d</string>
     <string name="git_choose_repo_short">Repository</string>
     <string name="git_sync_title">Sync</string>
     <string name="git_op_merge">Merge</string>

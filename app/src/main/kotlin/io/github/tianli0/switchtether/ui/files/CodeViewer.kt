@@ -6,6 +6,7 @@ import io.github.tianli0.coui17.patterns.FormDialog
 import android.content.ClipData
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -32,18 +34,25 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -55,6 +64,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -70,14 +80,8 @@ import com.adamglin.phosphoricons.Regular
 import com.adamglin.phosphoricons.regular.CaretDown
 import com.adamglin.phosphoricons.regular.CaretUp
 import com.adamglin.phosphoricons.regular.MagnifyingGlass
-import io.github.suqi8.coui.kmp.basic.DropdownImpl
-import io.github.suqi8.coui.kmp.basic.ListPopupColumn
 import io.github.suqi8.coui.kmp.basic.Text
-import io.github.suqi8.coui.kmp.layout.DialogButtonBar
-import io.github.suqi8.coui.kmp.layout.DialogButtonBarAction
 import io.github.suqi8.coui.kmp.theme.COUITheme
-import io.github.suqi8.coui.kmp.window.WindowDialog
-import io.github.suqi8.coui.kmp.window.WindowListPopup
 import io.github.tianli0.switchtether.R
 import io.github.tianli0.switchtether.files.TextDocument
 import io.github.tianli0.switchtether.files.TextMatch
@@ -144,13 +148,13 @@ fun CodeViewer(
     controls: CodeViewerState? = null,
 ) {
     val dev = LocalDevColors.current
-    val doc = remember(text) { TextDocument(text) }
-    val highlighted by produceState<AnnotatedString?>(null, doc, language, dev) {
-        value = null
-        value = withContext(Dispatchers.Default) { CodeHighlighting.highlight(doc.display, path, language, dev) }
+    val doc = remember(text) { TextDocument(text, displayLineLimit = MAX_LINE_CHARS) }
+    val highlighted by key(doc, path, language, dev) {
+        produceState<AnnotatedString?>(null) {
+            value = withContext(Dispatchers.Default) { CodeHighlighting.highlight(doc.display, path, language, dev) }
+        }
     }
-    val own = rememberCodeViewerState(path)
-    val st = controls ?: own
+    val st = controls ?: rememberCodeViewerState(path)
     var wrap by st::wrap
     var fontSp by st::fontSp
     var findOpen by st::findOpen
@@ -158,15 +162,16 @@ fun CodeViewer(
     var query by rememberSaveable(path) { mutableStateOf("") }
     var current by rememberSaveable(path) { mutableIntStateOf(0) }
     var menuOpen by remember { mutableStateOf(false) }
-    val matches by produceState<List<TextMatch>>(emptyList(), doc, query, findOpen) {
-        if (!findOpen || query.isEmpty()) {
-            value = emptyList()
-            return@produceState
+    val matches by key(doc, query, findOpen) {
+        produceState<List<TextMatch>?>(null) {
+            if (findOpen && query.isNotEmpty()) {
+                delay(150)
+                value = withContext(Dispatchers.Default) { doc.find(query) }
+            }
         }
-        delay(150) // typing debounce
-        value = withContext(Dispatchers.Default) { doc.find(query) }
     }
-    val listState = rememberLazyListState()
+    val hits = matches.orEmpty()
+    val listState = key(path) { rememberLazyListState() }
     io.github.suqi8.coui.kmp.basic.BindScrollToTop(listState)
     io.github.tianli0.switchtether.ui.common.TrackPageList(listState)
     val scope = rememberCoroutineScope()
@@ -181,11 +186,7 @@ fun CodeViewer(
     val gutterWidth = with(density) { (charWidthPx * digits).toDp() } + 16.dp
 
     var scrollX by remember(path) { mutableFloatStateOf(0f) }
-    // "Go to line" lands the line with context above it and marks it for a moment.
     var flashLine by remember(path) { mutableStateOf<Int?>(null) }
-    var soraGotoLine by remember(path) { mutableStateOf<Int?>(null) }
-    var soraSearchStep by remember(path) { mutableIntStateOf(0) }
-    val useSora = remember { useSoraCodeEditor() }
     LaunchedEffect(flashLine) {
         if (flashLine != null) {
             delay(1400)
@@ -193,29 +194,39 @@ fun CodeViewer(
         }
     }
     var viewportPx by remember { mutableIntStateOf(0) }
-    val textViewportPx = (viewportPx - with(density) { (gutterWidth + 12.dp).toPx() }).coerceAtLeast(1f)
-    val contentPx = charWidthPx * doc.widestLineCells.coerceAtMost(MAX_LINE_CHARS + 64)
-    val maxScrollX = if (wrap) 0f else (contentPx - textViewportPx + charWidthPx * 2).coerceAtLeast(0f)
-    if (scrollX > maxScrollX) scrollX = maxScrollX
+    val textViewportPx = (viewportPx - with(density) { (gutterWidth + 20.dp).toPx() }).coerceAtLeast(1f)
+    val widestCells by key(doc) {
+        produceState(0) { value = withContext(Dispatchers.Default) { doc.widestLineCells } }
+    }
+    val contentPx = charWidthPx * widestCells
+    val maxScrollX = if (wrap) 0f else (contentPx - textViewportPx).coerceAtLeast(0f)
+    LaunchedEffect(maxScrollX) { scrollX = scrollX.coerceAtMost(maxScrollX) }
     val hScroll = rememberScrollableState { delta ->
         val old = scrollX
         scrollX = (scrollX - delta).coerceIn(0f, maxScrollX)
         old - scrollX
     }
 
-    fun reveal(m: TextMatch) {
-        scope.launch { listState.animateScrollToItem((m.line - 3).coerceAtLeast(0)) }
+    suspend fun revealMatch(match: TextMatch) {
         if (!wrap) {
-            val col = m.start - doc.lineStart(m.line)
-            val x = col * charWidthPx
-            if (x < scrollX || x > scrollX + textViewportPx * 0.8f) scrollX = (x - textViewportPx / 3f).coerceIn(0f, maxScrollX)
+            val x = doc.columnCells(match.line, match.start) * charWidthPx
+            val end = doc.columnCells(match.line, match.end) * charWidthPx
+            if (x < scrollX || end > scrollX + textViewportPx) {
+                scrollX = (x - textViewportPx / 3f).coerceIn(0f, maxScrollX)
+            }
         }
+        listState.scrollToItem((match.line - 2).coerceAtLeast(0))
     }
-    LaunchedEffect(matches) {
-        if (matches.isNotEmpty()) {
-            current = current.coerceIn(0, matches.lastIndex)
-            reveal(matches[current])
-        }
+
+    val currentMatch = hits.getOrNull(current.coerceAtMost(hits.lastIndex))
+    LaunchedEffect(matches, wrap, widestCells) {
+        currentMatch?.let { revealMatch(it) }
+    }
+    fun stepMatch(delta: Int) {
+        if (hits.isEmpty()) return
+        current = (current.coerceAtMost(hits.lastIndex) + delta).mod(hits.size)
+        val match = hits[current]
+        scope.launch { revealMatch(match) }
     }
 
     val fixedControls = controls == null || findOpen || doc.display.length > CodeHighlighting.MAX_CHARS
@@ -226,10 +237,7 @@ fun CodeViewer(
         if (controls == null) Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             extraActions()
             Text(
-                listOfNotNull(
-                    CodeHighlighting.label(path, language),
-                    stringResource(R.string.files_lines, doc.lineCount),
-                ).joinToString(" · "),
+                CodeHighlighting.label(path, language).orEmpty(),
                 style = DevType.label, color = dev.gutter, maxLines = 1,
                 modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
             )
@@ -262,25 +270,11 @@ fun CodeViewer(
             FindBar(
                 query = query,
                 onQuery = { query = it; current = 0 },
-                count = matches.size,
-                current = current,
-                capped = matches.size >= TextDocument.MAX_MATCHES,
-                onPrev = {
-                    if (useSora) {
-                        soraSearchStep = if (soraSearchStep <= 0) soraSearchStep - 1 else -1
-                    } else if (matches.isNotEmpty()) {
-                        current = (current - 1 + matches.size) % matches.size
-                        reveal(matches[current])
-                    }
-                },
-                onNext = {
-                    if (useSora) {
-                        soraSearchStep = if (soraSearchStep >= 0) soraSearchStep + 1 else 1
-                    } else if (matches.isNotEmpty()) {
-                        current = (current + 1) % matches.size
-                        reveal(matches[current])
-                    }
-                },
+                count = matches?.size,
+                current = current.coerceAtMost(hits.lastIndex),
+                capped = hits.size >= TextDocument.MAX_MATCHES,
+                onPrev = { stepMatch(-1) },
+                onNext = { stepMatch(1) },
                 onClose = { findOpen = false; query = "" },
             )
         }
@@ -309,57 +303,97 @@ fun CodeViewer(
                         } while (event.changes.any { it.pressed })
                     }
                 }
-                .scrollable(hScroll, Orientation.Horizontal, enabled = !wrap)
+                .scrollable(hScroll, Orientation.Horizontal, enabled = !wrap && maxScrollX > 0f)
+                .drawWithContent {
+                    val gutterX = gutterWidth.toPx()
+                    drawRect(dev.gutter.copy(alpha = 0.06f), size = Size(gutterX, size.height))
+                    drawLine(dev.gutter.copy(alpha = 0.18f), Offset(gutterX, 0f), Offset(gutterX, size.height))
+                    drawContent()
+                    if (maxScrollX > 0f) {
+                        val track = (size.width - (gutterWidth + 20.dp).toPx()).coerceAtLeast(0f)
+                        val thumb = (track * textViewportPx / (textViewportPx + maxScrollX))
+                            .coerceIn(minOf(20.dp.toPx(), track), track)
+                        val offset = (track - thumb) * (scrollX / maxScrollX).coerceIn(0f, 1f)
+                        drawRoundRect(
+                            color = dev.gutter.copy(alpha = if (hScroll.isScrollInProgress) 0.72f else 0.38f),
+                            topLeft = Offset((gutterWidth + 8.dp).toPx() + offset, size.height - 5.dp.toPx()),
+                            size = Size(thumb, 3.dp.toPx()),
+                            cornerRadius = CornerRadius(2.dp.toPx()),
+                        )
+                    }
+                }
                 .testTag("code-viewer"),
         ) {
-            if (useSora) {
-                SoraCodeView(
-                    text = doc.display,
-                    wrap = wrap,
-                    fontSp = fontSp,
-                    query = query,
-                    findOpen = findOpen,
-                    searchStep = soraSearchStep,
-                    gotoLineTarget = soraGotoLine,
-                    onGotoHandled = { soraGotoLine = null },
-                )
-            } else {
-                CodeLines(
-                    doc = doc,
-                    highlighted = highlighted,
-                    matches = matches,
-                    currentMatch = matches.getOrNull(current),
-                    wrap = wrap,
-                    scrollX = { scrollX },
-                    charWidthPx = charWidthPx,
-                    textViewportPx = textViewportPx,
-                    flashLine = flashLine,
-                    style = style,
-                    gutterWidth = gutterWidth,
-                    listState = listState,
-                    topInset = if (fixedControls) 0.dp else top,
-                    shortenedNote = shortened,
-                    onLongPress = { line ->
-                        scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(path, doc.line(line)))) }
-                        Toast.makeText(context, String.format(lineCopied, line + 1), Toast.LENGTH_SHORT).show()
-                    },
-                )
-            }
+            CodeLines(
+                doc = doc,
+                highlighted = highlighted,
+                matches = hits,
+                currentMatch = currentMatch,
+                wrap = wrap,
+                scrollX = { scrollX },
+                charWidthPx = charWidthPx,
+                textViewportPx = textViewportPx,
+                flashLine = flashLine,
+                style = style,
+                gutterWidth = gutterWidth,
+                listState = listState,
+                topInset = if (fixedControls) 0.dp else top,
+                shortenedNote = shortened,
+                onLongPress = { line ->
+                    scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(path, doc.line(line)))) }
+                    Toast.makeText(context, String.format(lineCopied, line + 1), Toast.LENGTH_SHORT).show()
+                },
+            )
         }
+        CodeStatusBar(listState, doc.lineCount) { gotoOpen = true }
     }
     if (gotoOpen) {
         GotoLineDialog(doc.lineCount, onDismiss = { gotoOpen = false }) { line ->
             gotoOpen = false
             val target = (line - 1).coerceIn(0, doc.lineCount - 1)
-            if (useSora) {
-                soraGotoLine = target
-            } else {
-                // Three lines of context above it, like find; the target was the second row, half cut
-                // by the card's top edge.
-                scope.launch { listState.scrollToItem((target - 3).coerceAtLeast(0)) }
+            scope.launch {
+                hScroll.scroll { scrollX = 0f }
+                listState.scrollToItem(target)
                 flashLine = target
             }
         }
+    }
+}
+
+@Composable
+private fun CodeStatusBar(listState: LazyListState, lineCount: Int, onGoToLine: () -> Unit) {
+    val dev = LocalDevColors.current
+    val visibleLines by remember(listState) {
+        derivedStateOf {
+            val layout = listState.layoutInfo
+            val lines = layout.visibleItemsInfo
+            val first = lines.firstOrNull { it.offset + it.size > layout.viewportStartOffset + layout.beforeContentPadding }
+            (first?.index ?: listState.firstVisibleItemIndex) + 1 to
+                ((lines.lastOrNull()?.index ?: listState.firstVisibleItemIndex) + 1)
+        }
+    }
+    val gotoLabel = stringResource(R.string.files_goto_line)
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp)
+            .padding(bottom = LocalBottomBarSpace.current)
+            .heightIn(min = 48.dp)
+            .clickable(role = Role.Button, onClickLabel = gotoLabel, onClick = onGoToLine)
+            .testTag("code-visible-lines")
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            stringResource(
+                R.string.files_visible_lines,
+                visibleLines.first.coerceIn(1, lineCount),
+                visibleLines.second.coerceIn(1, lineCount),
+                lineCount,
+            ),
+            style = DevType.label,
+            color = dev.gutter,
+            modifier = Modifier.weight(1f),
+        )
+        Text(gotoLabel, style = COUITheme.textStyles.footnote1, color = COUITheme.colorScheme.primary)
     }
 }
 
@@ -390,10 +424,11 @@ private fun CodeLines(
     val density = LocalDensity.current
     // Matches grouped by line once, so each row looks up only its own.
     val byLine = remember(matches) { matches.groupBy { it.line } }
+    val copyLine by rememberUpdatedState(onLongPress)
     LazyColumn(
         Modifier.fillMaxSize().pageScroll(),
         state = listState,
-        contentPadding = PaddingValues(top = 12.dp + topInset, bottom = 24.dp + LocalBottomBarSpace.current),
+        contentPadding = PaddingValues(top = 12.dp + topInset, bottom = 16.dp),
     ) {
         items(doc.lineCount, key = { it }) { line ->
             val lineStart = doc.lineStart(line)
@@ -410,7 +445,7 @@ private fun CodeLines(
             if (lead > maxLead) lead = maxLead
             if (lineStart + lead >= shownEnd) lead = 0
             val start = lineStart + lead
-            val content = remember(highlighted, line, lead, byLine[line], currentMatch?.takeIf { it.line == line }) {
+            val content = remember(doc, highlighted, line, lead, byLine[line], currentMatch?.takeIf { it.line == line }, primary, dev.gutter, shortenedNote) {
                 buildAnnotatedString {
                     if (highlighted != null && highlighted.length >= shownEnd) append(highlighted.subSequence(start, shownEnd)) else append(doc.display, start, shownEnd)
                     byLine[line]?.forEach { m ->
@@ -428,16 +463,16 @@ private fun CodeLines(
             }
             Row(
                 Modifier.fillMaxWidth()
-                    .then(if (flashLine == line) Modifier.background(primary.copy(alpha = 0.18f)) else Modifier)
-                    .pointerInput(line) { detectTapGestures(onLongPress = { onLongPress(line) }) },
+                    .then(if (flashLine == line || currentMatch?.line == line) Modifier.background(primary.copy(alpha = 0.09f)) else Modifier)
+                    .pointerInput(line) { detectTapGestures(onLongPress = { copyLine(line) }) },
             ) {
                 Text(
                     (line + 1).toString(),
-                    style = style.copy(color = dev.gutter),
+                    style = style.copy(color = if (flashLine == line || currentMatch?.line == line) primary else dev.gutter),
                     textAlign = TextAlign.End,
-                    modifier = Modifier.width(gutterWidth).padding(end = 12.dp),
+                    modifier = Modifier.width(gutterWidth).alignByBaseline().padding(end = 8.dp),
                 )
-                Box(Modifier.weight(1f).clipToBounds().padding(end = 12.dp)) {
+                Box(Modifier.weight(1f).alignByBaseline().clipToBounds().padding(start = 8.dp, end = 12.dp)) {
                     if (wrap) {
                         val indent = with(density) { (charWidthPx * lead).toSp() }
                         Text(content, style = style.copy(textIndent = androidx.compose.ui.text.style.TextIndent(firstLine = indent, restLine = indent)), softWrap = true)
@@ -457,7 +492,7 @@ private fun CodeLines(
 private fun FindBar(
     query: String,
     onQuery: (String) -> Unit,
-    count: Int,
+    count: Int?,
     current: Int,
     capped: Boolean,
     onPrev: () -> Unit,
@@ -489,7 +524,7 @@ private fun FindBar(
                 onExpandedChange = { expanded = it },
                 label = stringResource(R.string.files_find_hint),
                 modifier = Modifier.testTag("find-input"),
-                trailingIcon = if (query.isEmpty()) {
+                trailingIcon = if (query.isEmpty() || count == null) {
                     null
                 } else {
                     {
@@ -541,14 +576,14 @@ private fun GotoLineDialog(lineCount: Int, onDismiss: () -> Unit, onGo: (Int) ->
         title = stringResource(R.string.files_goto_line),
         confirmText = stringResource(R.string.action_ok),
         confirmEnabled = valid,
-        onConfirm = { if (valid) onGo(n!!) },
+        onConfirm = { if (valid) onGo(n) },
         onDismiss = onDismiss,
     ) {
         TextInput(
             value, { value = it.filter(Char::isDigit) }, stringResource(R.string.files_goto_line_hint, lineCount),
             modifier = Modifier.focusRequester(focus),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Go),
-            keyboardActions = KeyboardActions(onGo = { if (valid) onGo(n!!) }),
+            keyboardActions = KeyboardActions(onGo = { if (valid) onGo(n) }),
         )
 
     }

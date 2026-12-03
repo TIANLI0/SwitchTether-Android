@@ -145,6 +145,15 @@ class TextDocumentTest {
     }
 
     @Test
+    fun widthAndSearchColumnsUseTheDisplayedPrefix() {
+        val doc = TextDocument("中文x-and-more", displayLineLimit = 4)
+        assertEquals(6, doc.widestLineCells)
+        val x = doc.find("x").single()
+        assertEquals(4, doc.columnCells(x.line, x.start))
+        assertEquals(5, doc.columnCells(x.line, x.end))
+    }
+
+    @Test
     fun findIsCaseInsensitiveAndReportsLines() {
         val doc = TextDocument("Foo bar\nfoo\nBAR foo")
         val hits = doc.find("foo")

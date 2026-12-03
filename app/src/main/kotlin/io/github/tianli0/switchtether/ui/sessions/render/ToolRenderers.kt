@@ -528,6 +528,10 @@ fun FileChange(item: RenderItem, ctx: RenderContext? = null) {
     val name = path.substringAfterLast('/').substringAfterLast('\\')
     val dir = path.dropLast(name.length).trimEnd('/', '\\')
     val change = d.str("change") ?: "modify"
+    val oldPath = d.str("oldPath")?.takeIf { change == "rename" && it.isNotBlank() }
+    val title = oldPath?.let { "${it.substringAfterLast('/').substringAfterLast('\\')} → $name" }
+        ?: name.ifEmpty { path }
+    val detail = oldPath?.let { "$it → $path" } ?: dir
     TimelineCard(padding = 0.dp) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(role = Role.Button, onClickLabel = stringResource(R.string.render_toggle)) { open = !open }
@@ -539,9 +543,9 @@ fun FileChange(item: RenderItem, ctx: RenderContext? = null) {
             }
             Spacer(Modifier.size(10.dp))
             Column(Modifier.weight(1f)) {
-                Text(name.ifEmpty { path }, style = COUITheme.textStyles.body2, fontWeight = FontWeight.Medium, color = COUITheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(title, style = COUITheme.textStyles.body2, fontWeight = FontWeight.Medium, color = COUITheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 // The end of a long folder says more than its start.
-                if (dir.isNotEmpty()) Text(dir, style = COUITheme.textStyles.footnote2, color = COUITheme.colorScheme.onSurfaceVariantSummary, maxLines = 1, overflow = TextOverflow.StartEllipsis)
+                if (detail.isNotEmpty()) Text(detail, style = COUITheme.textStyles.footnote2, color = COUITheme.colorScheme.onSurfaceVariantSummary, maxLines = 1, overflow = TextOverflow.StartEllipsis)
             }
             Spacer(Modifier.size(8.dp))
             Text("+${d.long("additions") ?: 0}", style = DevType.label, fontWeight = FontWeight.SemiBold, color = dev.addedText)

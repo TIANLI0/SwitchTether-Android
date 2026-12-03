@@ -34,7 +34,6 @@ androidx-camera = "1.7.0"
 okhttp = "5.5.1"
 zxing-cpp = "3.2.0"
 coil = "3.6.3"
-sora-editor = "0.24.7"
 metro = "1.6.0"
 # File viewer (docs/ANDROID_UI.md "Files UI"): Telephoto zoomable images (Apache-2.0), Mike Penz's
 # multiplatform-markdown-renderer (Apache-2.0), SnipMeDev Highlights syntax highlighter (Apache-2.0).
@@ -112,8 +111,6 @@ telephoto-flick = { module = "me.saket.telephoto:flick", version.ref = "telephot
 markdown-renderer = { module = "com.mikepenz:multiplatform-markdown-renderer", version.ref = "markdown-renderer" }
 markdown-renderer-code = { module = "com.mikepenz:multiplatform-markdown-renderer-code", version.ref = "markdown-renderer" }
 highlights = { module = "dev.snipme:highlights", version.ref = "highlights" }
-sora-editor-bom = { module = "io.github.rosemoe:editor-bom", version.ref = "sora-editor" }
-sora-editor = { module = "io.github.rosemoe:editor" }
 
 # Baseline Profile / Macrobenchmark
 androidx-profileinstaller = { module = "androidx.profileinstaller:profileinstaller", version.ref = "androidx-profileinstaller" }

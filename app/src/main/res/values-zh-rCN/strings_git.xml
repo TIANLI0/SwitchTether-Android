@@ -75,6 +75,15 @@
     <string name="git_stashes_title">贮藏（%1$d）</string>
     <string name="git_stash_pop">恢复并删除</string>
     <string name="git_stash_pop_confirm">把 %1$s 恢复到工作区并删除它？如果有冲突，git 会保留这个贮藏。</string>
+    <string name="git_stash_drop">删除贮藏</string>
+    <string name="git_stash_drop_confirm">永久删除 %1$s？贮藏中的改动将无法找回。</string>
+    <string name="git_resolve_ours">保留我方</string>
+    <string name="git_resolve_theirs">保留对方</string>
+    <string name="git_resolve_confirm">使用“%2$s”解决 %1$s 的冲突并暂存该文件？</string>
+    <string name="git_op_resolve_conflict">解决冲突</string>
+    <string name="git_stage_hunk">暂存此块</string>
+    <string name="git_unstage_hunk">取消暂存此块</string>
+    <string name="git_hunk_n">变更块 %1$d</string>
     <string name="git_choose_repo_short">仓库</string>
     <string name="git_sync_title">同步</string>
     <string name="git_op_merge">合并</string>

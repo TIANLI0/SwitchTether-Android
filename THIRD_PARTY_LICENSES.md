@@ -39,7 +39,6 @@ Settings → About → Open source licenses (`LicensesScreen`).
 | multiplatform-markdown-renderer `com.mikepenz:multiplatform-markdown-renderer` (+ `-code`) | 0.46.0 | Apache-2.0 | Rendered Markdown in the file viewer |
 | JetBrains Markdown `org.jetbrains:markdown` | 0.7.17 | Apache-2.0 | Markdown parser (via the renderer) |
 | Highlights `dev.snipme:highlights` | 1.2.0 | Apache-2.0 | Syntax highlighting in the file viewer |
-| Sora Editor (`io.github.rosemoe:editor`) | 0.24.7 | LGPL-2.1 | Virtualized read-only code viewer canvas |
 | Metro (`dev.zacsweers.metro`) | 1.6.0 | Apache-2.0 | Compile-time Kotlin K2 dependency injection |
 | LobeHub Icons (`@lobehub/icons-static-svg`): Claude + OpenAI marks | 1.102.0 | MIT | Converted to VectorDrawables; see `third_party/brand-icons/NOTICE.md` |
 

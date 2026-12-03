@@ -70,6 +70,15 @@ data class ConflictState(
     val diff: String get() = TextDiff.unified(desktopText.orEmpty(), mine)
 }
 
+/** An interrupted chunked upload that can resume from the desktop's received offset. */
+data class ResumableUpload(
+    val uri: Uri,
+    val dir: String,
+    val name: String,
+    val size: Long,
+    val uploadId: String,
+)
+
 /** [downloaded] is set when a download finished: the record the "Open" / "Manage downloads" actions work on. */
 data class TransferState(
     val label: String,
@@ -78,6 +87,7 @@ data class TransferState(
     val error: UiText? = null,
     val finished: Boolean = false,
     val downloaded: DownloadRecord? = null,
+    val resumable: ResumableUpload? = null,
 )
 
 /** A remote file opened from a local copy (cache, or the user's download): pdf / image / video / audio. */
@@ -114,6 +124,10 @@ data class FilesUiState(
     val repo: String? = null,
     val git: Loadable<RepoStatus>? = null,
     val gitDiff: Pair<String, Loadable<String>>? = null,
+    /** Whether the open working-tree [gitDiff] shows staged changes (`--cached`), for per-hunk actions. */
+    val gitDiffStaged: Boolean = false,
+    /** True when [gitDiff] is a working-tree diff (not a historical commit diff). */
+    val gitDiffWorkingTree: Boolean = false,
     val gitLog: Loadable<List<GitCommit>>? = null,
     val gitShow: Pair<String, Loadable<String>>? = null,
     /** The desktop offers Git writes (feature `git_write`); without it the page stays read-only. */
@@ -210,6 +224,27 @@ class FilesViewModel(
     /** Status, history and stashes of repositories opened before, shown at once when one is opened again. */
     private val gitCache = HashMap<String, GitSnapshot>()
     private var gitLoadedAt = 0L
+
+    /** Bounded in-memory LRU cache of decoded image thumbnails (memory only, never persisted). */
+    private val thumbLock = Any()
+    private val thumbCache = object : LinkedHashMap<String, android.graphics.Bitmap>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, android.graphics.Bitmap>?) = size > 64
+    }
+    @Volatile private var thumbsSupported = true
+
+    /** Loads or returns a cached 160px thumbnail for an image file (`GET /v1/fs/thumbnail`). */
+    suspend fun loadThumbnail(path: String, modifiedMs: Long?): android.graphics.Bitmap? {
+        if (!thumbsSupported) return null
+        val key = "$path|${modifiedMs ?: 0L}"
+        synchronized(thumbLock) { thumbCache[key] }?.let { return it }
+        val api = api() ?: return null
+        val bytes = runCatching { api.fsThumbnail(path, 160, 160) }.getOrNull() ?: return null
+        val bmp = withContext(Dispatchers.Default) {
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        } ?: return null
+        synchronized(thumbLock) { thumbCache[key] = bmp }
+        return bmp
+    }
 
     init {
         snapshots?.let { snaps ->
@@ -618,7 +653,7 @@ class FilesViewModel(
 
     // ---- upload / download -------------------------------------------------------------------------
 
-    /** SAF document → chunked upload into the current directory (progress + cancel). */
+    /** SAF document → chunked upload into the current directory (progress, cancel, and resume on transient failure). */
     fun upload(uri: Uri) {
         val dir = currentDir() ?: return
         if (refuseBusyTransfer()) return
@@ -642,55 +677,113 @@ class FilesViewModel(
                 _state.update { it.copy(transfer = it.transfer?.copy(error = (begin as? CommandOutcome.Rejected)?.error?.body?.message?.let(::plainText) ?: UiText(R.string.files_err_upload_refused))) }
                 return@launch
             }
+            streamUpload(ResumableUpload(uri, dir, name, size, uploadId), startOffset = 0L)
+        }
+    }
+
+    /** Resumes an interrupted upload from the desktop's authoritative `received` offset. */
+    fun resumeUpload() {
+        val resumable = _state.value.transfer?.resumable ?: return
+        if (refuseBusyTransfer()) return
+        uploadJob = viewModelScope.launch {
             val api = api()
             if (api == null) {
-                // The connection went away after the upload was opened: no request can be sent, not even the
-                // cancel, but the transfer must not look in progress forever.
                 _state.update { it.copy(transfer = it.transfer?.copy(error = UiText(R.string.files_err_not_connected))) }
                 return@launch
             }
-            try {
-                transfers.run(io.github.tianli0.switchtether.transfer.TransferKind.FILE_UPLOAD, name, size) { ticket ->
-                  ticket.ref(io.github.tianli0.switchtether.transfer.RemoteRef(uploadId = uploadId))
-                  withContext(Dispatchers.IO) {
-                    resolver.openInputStream(uri)!!.use { input ->
-                        for ((offset, len) in UploadPlan.chunks(size)) {
+            val existing = runCatching { api.uploadStatus(resumable.uploadId) }.getOrNull()
+            if (existing == null) {
+                // Upload expired or desktop does not support resume: start a fresh upload of the same file.
+                upload(resumable.uri)
+                return@launch
+            }
+            if (existing.complete) {
+                _state.update { it.copy(transfer = TransferState(resumable.name, resumable.size, resumable.size, finished = true)) }
+                refreshAfterOp(resumable.dir)
+                return@launch
+            }
+            _state.update { it.copy(transfer = TransferState(resumable.name, existing.received, resumable.size)) }
+            streamUpload(resumable, startOffset = existing.received)
+        }
+    }
+
+    private suspend fun streamUpload(plan: ResumableUpload, startOffset: Long) {
+        val api = api()
+        if (api == null) {
+            _state.update { it.copy(transfer = it.transfer?.copy(error = UiText(R.string.files_err_not_connected), resumable = plan)) }
+            return
+        }
+        try {
+            transfers.run(io.github.tianli0.switchtether.transfer.TransferKind.FILE_UPLOAD, plan.name, plan.size) { ticket ->
+                ticket.ref(io.github.tianli0.switchtether.transfer.RemoteRef(uploadId = plan.uploadId))
+                if (startOffset > 0L) ticket.progress(startOffset, plan.size)
+                withContext(Dispatchers.IO) {
+                    resolver.openInputStream(plan.uri)!!.use { input ->
+                        var skipped = 0L
+                        while (skipped < startOffset) {
+                            val s = input.skip(startOffset - skipped)
+                            if (s > 0) {
+                                skipped += s
+                            } else {
+                                if (input.read() < 0) throw java.io.IOException("file ended before resume offset $startOffset")
+                                skipped++
+                            }
+                        }
+                        for ((offset, len) in UploadPlan.chunks(plan.size, resumeFrom = startOffset)) {
                             ensureActive()
-                            val buf = ByteArray(len.toInt())
+                            val chunkLen = len.toInt()
+                            val buf = ByteArray(chunkLen)
                             var read = 0
-                            while (read < len) {
-                                val r = input.read(buf, read, len.toInt() - read)
+                            while (read < chunkLen) {
+                                val r = input.read(buf, read, chunkLen - read)
                                 if (r < 0) break
                                 read += r
                             }
-                            // The document ended before the size it reported: never report a truncated upload as done.
-                            if (read < len) throw java.io.IOException("file ended after ${offset + read} of $size bytes")
-                            api.uploadChunk(uploadId, offset, if (read == buf.size) buf else buf.copyOf(read))
-                            ticket.progress(offset + read, size)
+                            if (read < chunkLen) throw java.io.IOException("file ended after ${offset + read} of ${plan.size} bytes")
+                            api.uploadChunk(plan.uploadId, offset, if (read == buf.size) buf else buf.copyOf(read))
+                            ticket.progress(offset + read, plan.size)
                             _state.update { it.copy(transfer = it.transfer?.copy(done = offset + read)) }
                         }
                     }
-                  }
                 }
-                _state.update { it.copy(transfer = it.transfer?.copy(finished = true)) }
-                refreshAfterOp(dir)
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                // The job is already cancelled: without NonCancellable the request would never be sent and the
-                // partial upload would stay on the computer.
-                withContext(NonCancellable) { runCatching { api.cancelUpload(uploadId) } }
-                // Also when cancelled from the transfer notification: the card must not stay "in progress".
-                _state.update { it.copy(transfer = it.transfer?.takeIf { t -> t.error == null }?.copy(error = UiText(R.string.files_err_cancelled)) ?: it.transfer) }
-                throw e
-            } catch (e: Exception) {
-                runCatching { api.cancelUpload(uploadId) }
-                _state.update { it.copy(transfer = it.transfer?.copy(error = plainText((e as? ApiException)?.body?.message ?: ConnectionManager.describe(e)))) }
+            }
+            _state.update { it.copy(transfer = it.transfer?.copy(finished = true, resumable = null)) }
+            refreshAfterOp(plan.dir)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            withContext(NonCancellable) { runCatching { api.cancelUpload(plan.uploadId) } }
+            _state.update { it.copy(transfer = it.transfer?.takeIf { t -> t.error == null }?.copy(error = UiText(R.string.files_err_cancelled), resumable = null) ?: it.transfer) }
+            throw e
+        } catch (e: ApiException) {
+            val permanent = e.httpStatus in setOf(400, 403, 404, 409, 413)
+            if (permanent) runCatching { api.cancelUpload(plan.uploadId) }
+            _state.update {
+                it.copy(
+                    transfer = it.transfer?.copy(
+                        error = plainText(e.body.message),
+                        resumable = if (permanent) null else plan,
+                    ),
+                )
+            }
+        } catch (e: Exception) {
+            _state.update {
+                it.copy(
+                    transfer = it.transfer?.copy(
+                        error = plainText(ConnectionManager.describe(e)),
+                        resumable = plan,
+                    ),
+                )
             }
         }
     }
 
     fun cancelTransfer() {
+        val resumable = _state.value.transfer?.resumable
         uploadJob?.cancel()
-        _state.update { it.copy(transfer = it.transfer?.copy(error = UiText(R.string.files_err_cancelled))) }
+        if (resumable != null) {
+            val api = api()
+            if (api != null) viewModelScope.launch { runCatching { api.cancelUpload(resumable.uploadId) } }
+        }
+        _state.update { it.copy(transfer = it.transfer?.copy(error = UiText(R.string.files_err_cancelled), resumable = null)) }
     }
 
     fun dismissTransfer() = _state.update { it.copy(transfer = null) }
@@ -848,7 +941,7 @@ class FilesViewModel(
         val api = api() ?: return
         val repo = _state.value.repo ?: return
         val key = "${rev.take(8)}:$path"
-        _state.update { it.copy(gitDiff = key to Loadable.Loading) }
+        _state.update { it.copy(gitDiff = key to Loadable.Loading, gitDiffStaged = false, gitDiffWorkingTree = false) }
         viewModelScope.launch {
             val d = loadable { api.gitDiff(repo, path, rev = rev, origPath = origPath).diff }
             _state.update { if (it.gitDiff?.first == key) it.copy(gitDiff = key to d) else it }
@@ -913,6 +1006,19 @@ class FilesViewModel(
 
     fun stashPop(index: Int) =
         gitWrite(GitOps.STASH_POP, after = { loadStashes() }) { id, repo -> GitWriteBody(id, repo, index = index) }
+
+    fun stashDrop(index: Int) =
+        gitWrite(GitOps.STASH_DROP, after = { loadStashes() }) { id, repo -> GitWriteBody(id, repo, index = index) }
+
+    /** Resolves merge conflicts by choosing `ours` or `theirs` and staging the resolved paths. */
+    fun resolveConflict(paths: List<String>, side: String) =
+        gitWrite(GitOps.RESOLVE_CONFLICT) { id, repo -> GitWriteBody(id, repo, paths = paths, side = side) }
+
+    /** Stages or unstages a single unified-diff hunk and refreshes the open diff view. */
+    fun applyHunk(path: String, patch: String, unstage: Boolean) {
+        val op = if (unstage) GitOps.UNSTAGE_HUNK else GitOps.STAGE_HUNK
+        gitWrite(op, after = { gitDiff(path, staged = unstage) }) { id, repo -> GitWriteBody(id, repo, patch = patch) }
+    }
 
     /** Pushes the current branch; a branch without upstream is published to origin (`-u`). */
     fun push() {
@@ -989,7 +1095,7 @@ class FilesViewModel(
         lastGitDetail = { gitDiff(path, staged) }
         val api = api() ?: return
         val repo = _state.value.repo ?: return
-        _state.update { it.copy(gitDiff = path to Loadable.Loading) }
+        _state.update { it.copy(gitDiff = path to Loadable.Loading, gitDiffStaged = staged, gitDiffWorkingTree = true) }
         viewModelScope.launch {
             val d = loadable { api.gitDiff(repo, path, staged).diff }
             _state.update { it.copy(gitDiff = path to d) }
@@ -1000,7 +1106,7 @@ class FilesViewModel(
         lastGitDetail = { gitShow(rev, path) }
         val api = api() ?: return
         val repo = _state.value.repo ?: return
-        _state.update { it.copy(gitShow = "$rev:$path" to Loadable.Loading) }
+        _state.update { it.copy(gitShow = "$rev:$path" to Loadable.Loading, gitDiffWorkingTree = false) }
         viewModelScope.launch {
             val r = loadable { api.gitShow(repo, rev, path).text ?: GIT_SHOW_BINARY }
             _state.update { it.copy(gitShow = "$rev:$path" to r) }
@@ -1014,6 +1120,6 @@ class FilesViewModel(
 
     fun closeGitDetail() {
         lastGitDetail = null
-        _state.update { it.copy(gitDiff = null, gitShow = null) }
+        _state.update { it.copy(gitDiff = null, gitShow = null, gitDiffStaged = false, gitDiffWorkingTree = false) }
     }
 }

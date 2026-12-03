@@ -23,8 +23,8 @@ import io.github.tianli0.switchtether.connection.ConnectionState
 import io.github.tianli0.switchtether.domain.QUOTA_TOOLS
 import io.github.tianli0.switchtether.remote.protocol.ProtocolJson
 import io.github.tianli0.switchtether.remote.protocol.QuotaView
-import io.github.tianli0.switchtether.ui.home.DialArc
 import io.github.tianli0.switchtether.ui.home.DialTiers
+import io.github.tianli0.switchtether.ui.home.arcSpan
 import io.github.tianli0.switchtether.ui.home.dialTiers
 import io.github.tianli0.switchtether.ui.home.leftPercent
 import java.io.File
@@ -136,8 +136,6 @@ internal fun orderQuotaTools(quotas: List<QuotaView>): List<QuotaView> {
 }
 
 object QuotaWidgetRenderer {
-    private const val SPLIT_DROP_DEG = 24f
-    private const val GAP_HALF_DEG = 12f
     private const val CLAUDE_BRAND = 0xFFD97757.toInt()
     private const val DEEPSEEK_BRAND = 0xFF4D6BFE.toInt()
     private const val ANTIGRAVITY_BRAND = 0xFF3186FF.toInt()
@@ -220,19 +218,18 @@ object QuotaWidgetRenderer {
 
         // Draw faint background tracks first.
         paint.color = trackColor
-        DialArc.entries.forEach { arc ->
-            if (arc != DialArc.BottomEnd || tiers.split) {
-                val (start, sweep) = arcSpan(arc, tiers.split)
-                canvas.drawArc(rect, start, sweep, false, paint)
-            }
+        val arcs = tiers.arcs
+        arcs.forEach { arc ->
+            val (start, sweep) = arcSpan(arc, tiers)
+            canvas.drawArc(rect, start, sweep, false, paint)
         }
 
         // Draw remaining-quota fills on top.
-        tiers.arcs.forEach { arc ->
+        arcs.forEach { arc ->
             val left = tiers.of(arc)?.leftPercent() ?: return@forEach
             val fill = (left / 100.0).toFloat().coerceIn(0f, 1f)
             if (fill <= 0.004f) return@forEach
-            val (start, sweep) = arcSpan(arc, tiers.split)
+            val (start, sweep) = arcSpan(arc, tiers)
             paint.color = when {
                 left <= 10.0 -> dangerColor
                 left <= 30.0 -> warnColor
@@ -253,16 +250,6 @@ object QuotaWidgetRenderer {
         }
 
         return bmp
-    }
-
-    private fun arcSpan(arc: DialArc, split: Boolean): Pair<Float, Float> {
-        val leftGap = 180f - SPLIT_DROP_DEG
-        val lower = 180f - 2f * SPLIT_DROP_DEG
-        return when (arc) {
-            DialArc.Top -> (leftGap + GAP_HALF_DEG) to (180f + 2f * SPLIT_DROP_DEG - 2f * GAP_HALF_DEG)
-            DialArc.Bottom -> (leftGap - GAP_HALF_DEG) to -(if (split) lower / 2f - 2f * GAP_HALF_DEG else lower - 2f * GAP_HALF_DEG)
-            DialArc.BottomEnd -> (90f - GAP_HALF_DEG) to -(lower / 2f - 2f * GAP_HALF_DEG)
-        }
     }
 
     private fun brandDrawable(tool: String, monochromeTint: Int): Pair<Int, Int> = when (tool) {

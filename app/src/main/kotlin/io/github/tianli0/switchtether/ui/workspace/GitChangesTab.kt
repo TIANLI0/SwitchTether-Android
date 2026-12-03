@@ -64,6 +64,8 @@ internal fun GitChangesTab(state: FilesUiState, st: RepoStatus, vm: FilesViewMod
     val turnLabel = stringResource(R.string.git_turn_badge)
     var pendingDiscard by remember { mutableStateOf<List<String>?>(null) }
     var pendingPop by remember { mutableStateOf<io.github.tianli0.switchtether.remote.protocol.GitStash?>(null) }
+    var pendingDrop by remember { mutableStateOf<io.github.tianli0.switchtether.remote.protocol.GitStash?>(null) }
+    var pendingResolve by remember { mutableStateOf<Pair<String, String>?>(null) }
     pendingDiscard?.let { paths ->
         ConfirmDialog(
             show = true,
@@ -91,9 +93,41 @@ internal fun GitChangesTab(state: FilesUiState, st: RepoStatus, vm: FilesViewMod
             onDismiss = { pendingPop = null },
         )
     }
+    pendingDrop?.let { s ->
+        ConfirmDialog(
+            show = true,
+            title = stringResource(R.string.git_stash_drop),
+            message = stringResource(R.string.git_stash_drop_confirm, s.message.ifBlank { "stash@{${s.index}}" }),
+            confirmText = stringResource(R.string.git_stash_drop),
+            onConfirm = {
+                pendingDrop = null
+                vm.stashDrop(s.index)
+            },
+            onDismiss = { pendingDrop = null },
+            destructive = true,
+        )
+    }
+    pendingResolve?.let { (path, side) ->
+        val sideLabel = stringResource(if (side == "ours") R.string.git_resolve_ours else R.string.git_resolve_theirs)
+        ConfirmDialog(
+            show = true,
+            title = sideLabel,
+            message = stringResource(R.string.git_resolve_confirm, path, sideLabel),
+            confirmText = sideLabel,
+            onConfirm = {
+                pendingResolve = null
+                vm.resolveConflict(listOf(path), side)
+            },
+            onDismiss = { pendingResolve = null },
+        )
+    }
     val viewDiff = stringResource(R.string.git_view_diff)
     val openFile = stringResource(R.string.git_open_file)
     val discardLabel = stringResource(R.string.git_discard)
+    val resolveOursLabel = stringResource(R.string.git_resolve_ours)
+    val resolveTheirsLabel = stringResource(R.string.git_resolve_theirs)
+    val stashPopLabel = stringResource(R.string.git_stash_pop)
+    val stashDropLabel = stringResource(R.string.git_stash_drop)
     val root = st.root.trimEnd('/', '\\')
     LazyColumn(
         state = rememberPageListState(),
@@ -249,6 +283,10 @@ internal fun GitChangesTab(state: FilesUiState, st: RepoStatus, vm: FilesViewMod
                     val menu = buildList {
                         if (!e.untracked && !e.path.endsWith("/")) add(MenuEntry(viewDiff, onClick = { vm.gitDiff(e.path, staged = false) }))
                         if (!e.path.endsWith("/") && letter != "D") add(MenuEntry(openFile, onClick = { vm.openPath(fullPath) }))
+                        if (writable && state.gitManage && e.conflicted) {
+                            add(MenuEntry(resolveOursLabel, enabled = idle, onClick = { pendingResolve = e.path to "ours" }))
+                            add(MenuEntry(resolveTheirsLabel, enabled = idle, onClick = { pendingResolve = e.path to "theirs" }))
+                        }
                         if (writable && !e.conflicted) add(MenuEntry(discardLabel, danger = true, enabled = idle, onClick = { pendingDiscard = listOf(e.path) }))
                     }
                     FileChangeRow(
@@ -276,6 +314,14 @@ internal fun GitChangesTab(state: FilesUiState, st: RepoStatus, vm: FilesViewMod
         if (state.gitManage && stashes.isNotEmpty()) {
             item(key = "stash-title") { GitSectionHeader(stringResource(R.string.git_stashes_title, stashes.size)) }
             itemsIndexed(stashes, key = { _, s -> "st:" + s.index }) { i, s ->
+                val stashMenu = if (writable) {
+                    listOf(
+                        MenuEntry(stashPopLabel, enabled = idle, onClick = { pendingPop = s }),
+                        MenuEntry(stashDropLabel, danger = true, enabled = idle, onClick = { pendingDrop = s }),
+                    )
+                } else {
+                    emptyList()
+                }
                 GitRow(
                     title = s.message.ifBlank { "stash@{${s.index}}" },
                     summary = listOfNotNull("stash@{${s.index}}", s.timeMs.takeIf { it > 0 }?.let { io.github.tianli0.switchtether.ui.common.relativeTime(it) }).joinToString(" · "),
@@ -283,6 +329,7 @@ internal fun GitChangesTab(state: FilesUiState, st: RepoStatus, vm: FilesViewMod
                     divider = i < stashes.lastIndex,
                     position = io.github.suqi8.coui.kmp.basic.cardListPositionOf(i, stashes.size),
                     onClick = if (writable) ({ pendingPop = s }) else null,
+                    menu = stashMenu,
                 )
             }
         }

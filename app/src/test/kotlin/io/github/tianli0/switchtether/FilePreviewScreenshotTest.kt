@@ -9,6 +9,18 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -21,9 +33,12 @@ import io.github.tianli0.switchtether.ui.files.LightboxContent
 import io.github.tianli0.switchtether.ui.files.LightboxImage
 import io.github.tianli0.switchtether.ui.files.TextFileBody
 import io.github.tianli0.switchtether.ui.icons.AppIcons
+import io.github.tianli0.switchtether.ui.theme.DevColors
 import io.github.tianli0.switchtether.ui.theme.SwitchTetherTheme
 import io.github.tianli0.switchtether.ui.theme.ThemeMode
 import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -106,6 +121,39 @@ class FilePreviewScreenshotTest {
     fun codeFileDark() {
         codePage(ThemeMode.DARK)
         shot("files-code-dark")
+    }
+
+    @Test
+    fun codePreviewHighlightsAndScrollsOnBothAxes() {
+        val first = "fun example() = " + (1..55).joinToString(" + ")
+        val file = code.copy(text = (listOf(first) + List(200) { "// row ${it + 2}" }).joinToString("\n"))
+        page(ThemeMode.LIGHT) {
+            TextFileBody(file, Modifier.fillMaxSize())
+        }
+        val line = rule.onNodeWithText(first)
+        val layouts = mutableListOf<TextLayoutResult>()
+        rule.waitUntil(timeoutMillis = 10_000) {
+            layouts.clear()
+            line.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            layouts.singleOrNull()?.layoutInput?.text?.spanStyles?.any { span ->
+                span.start == 0 && span.end == 3 && span.item.color == DevColors.Light.keyword
+            } == true
+        }
+        val gutter = rule.onNodeWithText("1")
+        val firstGutterX = gutter.getUnclippedBoundsInRoot().left
+        val firstCodeX = line.getUnclippedBoundsInRoot().left
+        val viewport = rule.onNodeWithTag("code-viewer")
+        viewport.performTouchInput {
+            swipe(Offset(width * 0.8f, height * 0.2f), Offset(width * 0.25f, height * 0.2f))
+        }
+        assertTrue(line.getUnclippedBoundsInRoot().left < firstCodeX)
+        assertEquals(firstGutterX, gutter.getUnclippedBoundsInRoot().left)
+        viewport.performTouchInput { swipeUp() }
+        gutter.assertDoesNotExist()
+        rule.onNodeWithTag("code-visible-lines").assertIsDisplayed().performClick()
+        rule.onNode(hasSetTextAction()).performTextInput("170")
+        rule.onNodeWithText(rule.activity.getString(io.github.tianli0.switchtether.R.string.action_ok)).performClick()
+        rule.onNodeWithText("// row 170").assertIsDisplayed()
     }
 
     @Test

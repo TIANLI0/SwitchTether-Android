@@ -140,6 +140,19 @@ class TaskInteractionTest {
         assertEquals(listOf("/repo/src/lib.rs"), opened)
     }
 
+    @Test fun codexRenameShowsBothPathsAndOpensTheDestination() {
+        val opened = mutableListOf<String>()
+        val data = """{"path":"/repo/docs/guide.md","oldPath":"/repo/readme.md","change":"rename","diff":""}"""
+        val item = AgentEventLog.of(listOf(event("rename", 1, "file_change", data))).renderItems().single()
+        rule.setContent { SwitchTetherTheme(ThemeMode.LIGHT) {
+            io.github.tianli0.switchtether.ui.sessions.render.FileChange(item, context().copy(onOpenFile = { opened += it }))
+        } }
+        rule.onNodeWithText("readme.md → guide.md").assertExists()
+        rule.onNodeWithText("/repo/readme.md → /repo/docs/guide.md").assertExists()
+        rule.onNode(androidx.compose.ui.test.hasTestTag("tool-file")).performClick()
+        assertEquals(listOf("/repo/docs/guide.md"), opened)
+    }
+
     /** Direct file reads render as a compact file row (no tool name or raw output) and open directly on tap. */
     @Test fun directFileReadOpensWithoutToolOutput() {
         val opened = mutableListOf<String>()

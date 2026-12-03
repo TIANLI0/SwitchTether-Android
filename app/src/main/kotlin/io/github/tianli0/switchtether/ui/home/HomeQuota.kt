@@ -93,7 +93,7 @@ import kotlinx.coroutines.launch
  * Remaining subscription quota at a glance on Home, one dial per agent side by side: the agent's
  * mark filling the middle on no background, held between two arcs — the longer upper one is the short window
  * (5 hours), the shorter lower one the long window (the week). Each arc fills from its left end with what is LEFT and
- * turns amber / red as it runs low, so three agents take one row.
+ * turns amber / red as it runs low. A single reported window uses one continuous ring.
  *
  * Tap a dial to open the Usage page. Long-press it to read it: the arc under the finger swells
  * and the other one fades, the middle shows that arc's percentage, and a bubble above the finger
@@ -136,7 +136,7 @@ internal data class DialTiers(val top: QuotaTier?, val bottom: QuotaTier?, val b
     val split: Boolean get() = bottomEnd != null
 
     /** The arcs that have a window, in dial order (upper, lower left, lower right). */
-    val arcs: List<DialArc> get() = DialArc.entries.filter { of(it) != null }
+    val arcs: List<DialArc> = DialArc.entries.filter { of(it) != null }
 }
 
 /**
@@ -206,14 +206,15 @@ private val MarkSize = 30.dp
 /**
  * Start angle and signed sweep of an arc (Compose angles: 0° at 3 o'clock, clockwise). Every arc
  * runs left to right: the upper one clockwise over the top, the lower ones counter-clockwise under
- * the bottom. With [split], a third gap at 6 o'clock halves the lower arc.
+ * the bottom. With split tiers, a third gap at 6 o'clock halves the lower arc.
  */
-private fun arcSpan(arc: DialArc, split: Boolean): Pair<Float, Float> {
+internal fun arcSpan(arc: DialArc, tiers: DialTiers): Pair<Float, Float> {
+    if (tiers.arcs.size == 1) return 270f to 360f
     val leftGap = 180f - SPLIT_DROP_DEG
     val lower = 180f - 2f * SPLIT_DROP_DEG
     return when (arc) {
         DialArc.Top -> (leftGap + GAP_HALF_DEG) to (180f + 2f * SPLIT_DROP_DEG - 2f * GAP_HALF_DEG)
-        DialArc.Bottom -> (leftGap - GAP_HALF_DEG) to -(if (split) lower / 2f - 2f * GAP_HALF_DEG else lower - 2f * GAP_HALF_DEG)
+        DialArc.Bottom -> (leftGap - GAP_HALF_DEG) to -(if (tiers.split) lower / 2f - 2f * GAP_HALF_DEG else lower - 2f * GAP_HALF_DEG)
         DialArc.BottomEnd -> (90f - GAP_HALF_DEG) to -(lower / 2f - 2f * GAP_HALF_DEG)
     }
 }
@@ -363,18 +364,18 @@ private fun QuotaDial(tiers: DialTiers, held: DialArc?, index: Int) {
     val arcs = tiers.arcs
     Box(Modifier.size(DialSize)) {
         // The grey tracks. The middle has no disc of its own: the mark stands on the page, as large
-        // as the ring allows, so nothing competes with the arcs. A missing window keeps its track.
+        // as the ring allows, so nothing competes with the arcs.
         Canvas(Modifier.matchParentSize()) {
             val track = surface.copy(alpha = surfaceAlpha)
-            DialArc.entries.forEach { a ->
-                if (a != DialArc.BottomEnd || tiers.split) drawDialArc(a, tiers.split, 1f, grows[a.ordinal], track, 1f)
+            arcs.forEach { a ->
+                drawDialArc(a, tiers, 1f, grows[a.ordinal], track, 1f)
             }
         }
         // What is left, on top of the tracks; the arcs not held step back.
         Canvas(Modifier.matchParentSize()) {
             arcs.forEach { a ->
                 if (tiers.of(a)?.leftPercent() != null) {
-                    drawDialArc(a, tiers.split, fills[a.ordinal].value, grows[a.ordinal], colors[a.ordinal], alphas[a.ordinal])
+                    drawDialArc(a, tiers, fills[a.ordinal].value, grows[a.ordinal], colors[a.ordinal], alphas[a.ordinal])
                 }
             }
         }
@@ -386,11 +387,11 @@ private fun QuotaDial(tiers: DialTiers, held: DialArc?, index: Int) {
  * over the top, the lower one counter-clockwise under the bottom, so both read left to right.
  * [grow] (0..1, may overshoot) thickens it outward; its inner edge stays on the middle disc.
  */
-private fun DrawScope.drawDialArc(arc: DialArc, split: Boolean, fill: Float, grow: Float, color: Color, alpha: Float) {
+private fun DrawScope.drawDialArc(arc: DialArc, tiers: DialTiers, fill: Float, grow: Float, color: Color, alpha: Float) {
     if (fill <= 0.004f) return
     val radius = ArcRadius.toPx() + ArcGrow.toPx() * grow
     val stroke = Stroke(width = ArcStroke.toPx() + (ArcStrokeHeld - ArcStroke).toPx() * grow, cap = StrokeCap.Round)
-    val (start, sweep) = arcSpan(arc, split)
+    val (start, sweep) = arcSpan(arc, tiers)
     drawArc(
         color.copy(alpha = color.alpha * alpha), start, sweep * fill.coerceIn(0f, 1f), false,
         Offset(center.x - radius, center.y - radius), Size(radius * 2f, radius * 2f), style = stroke,
@@ -465,13 +466,13 @@ private fun QuotaDialMenu(tiers: DialTiers, show: Boolean, onDismiss: () -> Unit
 internal fun QuotaMenuRows(tiers: DialTiers) {
     Column(Modifier.width(IntrinsicSize.Max).padding(vertical = 4.dp)) {
         tiers.arcs.forEach { arc ->
-            tiers.of(arc)?.let { QuotaMenuRow(it, arc, tiers.split) }
+            tiers.of(arc)?.let { QuotaMenuRow(it, arc, tiers) }
         }
     }
 }
 
 @Composable
-private fun QuotaMenuRow(t: QuotaTier, arc: DialArc, split: Boolean) {
+private fun QuotaMenuRow(t: QuotaTier, arc: DialArc, tiers: DialTiers) {
     val left = t.leftPercent()
     val color = leftColor(left)
     Row(
@@ -482,7 +483,7 @@ private fun QuotaMenuRow(t: QuotaTier, arc: DialArc, split: Boolean) {
             .testTag("home-quota-menu-${arc.name.lowercase()}"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ArcGlyph(arc, split, color, Modifier.size(24.dp))
+        ArcGlyph(arc, tiers, color, Modifier.size(24.dp))
         Spacer(Modifier.width(12.dp))
         Column {
             Text(
@@ -579,15 +580,15 @@ private fun shortResetText(raw: String?): String? {
  * other one as a faint track.
  */
 @Composable
-private fun ArcGlyph(arc: DialArc, split: Boolean, color: Color, modifier: Modifier) {
+private fun ArcGlyph(arc: DialArc, tiers: DialTiers, color: Color, modifier: Modifier) {
     val track = COUITheme.colorScheme.onSurface.copy(alpha = if (LocalDevColors.current.isDark) 0.18f else 0.10f)
     Canvas(modifier) {
         val stroke = Stroke(2.dp.toPx(), cap = StrokeCap.Round)
         val r = size.minDimension / 2f - stroke.width / 2f
         val topLeft = Offset(center.x - r, center.y - r)
         val ring = Size(r * 2f, r * 2f)
-        DialArc.entries.filter { it != DialArc.BottomEnd || split }.forEach { a ->
-            val (start, sweep) = arcSpan(a, split)
+        tiers.arcs.forEach { a ->
+            val (start, sweep) = arcSpan(a, tiers)
             drawArc(if (a == arc) color else track, start, sweep, false, topLeft, ring, style = stroke)
         }
     }

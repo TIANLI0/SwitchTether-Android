@@ -522,6 +522,8 @@ data class FsEntry(
     val sensitive: Boolean = false,
     val symlink: Boolean = false,
     val readonly: Boolean = false,
+    /** Direct visible child count of a folder, when reported by the desktop (§7.7). */
+    val itemCount: Int? = null,
 ) {
     val isDir: Boolean get() = kind == "dir"
 }

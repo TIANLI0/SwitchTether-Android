@@ -66,9 +66,13 @@ object CodeHighlighting {
     fun highlight(text: String, path: String, serverLanguage: String?, colors: DevColors): AnnotatedString? {
         if (text.isEmpty() || text.length > MAX_CHARS) return null
         val lang = libraryLanguage(path, serverLanguage)
-        if (lang != null) return runCatching { withLibrary(text, lang, colors) }.getOrNull()
+        if (lang != null) {
+            runCatching { withLibrary(text, lang, colors) }.getOrNull()?.let { return it }
+            return SyntaxHighlighter.highlight(text, lang.name.lowercase(), colors)
+        }
+        val hint = serverLanguage?.trim()?.lowercase()
         val ext = FileTypes.extension(path)
-        val fallback = serverLanguage?.lowercase() ?: ext.takeIf { it in fallbackExtensions } ?: return null
+        val fallback = ext.takeIf { it in fallbackExtensions } ?: hint?.takeIf { it in fallbackExtensions } ?: return null
         return SyntaxHighlighter.highlight(text, fallback, colors)
     }
 

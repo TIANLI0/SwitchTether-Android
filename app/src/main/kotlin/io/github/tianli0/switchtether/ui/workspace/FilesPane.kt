@@ -72,6 +72,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -576,8 +577,13 @@ private fun Browser(state: FilesUiState, vm: FilesViewModel, onOpenDownloads: ()
                             }
                         }
                         itemsIndexed(visible, key = { _, e -> e.path }) { i, e ->
+                            val isImage = !e.isDir && !e.sensitive && FileTypes.kindOf(e.name) == io.github.tianli0.switchtether.files.FileKind.IMAGE
+                            val thumb by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(null, e.path, e.modifiedMs, isImage) {
+                                value = if (isImage) vm.loadThumbnail(e.path, e.modifiedMs) else null
+                            }
                             FlatRow(
                                 icon = FileTypes.iconOf(e.name, e.isDir, e.sensitive),
+                                thumbnail = thumb,
                                 title = e.name,
                                 summary = entrySummary(e),
                                 chevron = e.isDir,
@@ -683,11 +689,16 @@ private fun Browser(state: FilesUiState, vm: FilesViewModel, onOpenDownloads: ()
     }
 }
 
-/** "12 KiB | 5月30日" for files, the date for folders (the computer does not report item counts). */
+/** "12 KiB | 5月30日" for files; "4 项 | 5月30日" (or date alone on older desktops) for folders. */
 @Composable
 private fun entrySummary(e: FsEntry): String? {
     val date = e.modifiedMs?.let { shortDate(it) }
-    return if (e.isDir) date else listOfNotNull(Formatters.bytes(e.size), date).joinToString(" | ")
+    return if (e.isDir) {
+        val count = e.itemCount?.let { pluralStringResource(R.plurals.files_folder_items, it, it) }
+        listOfNotNull(count, date).joinToString(" | ").ifEmpty { null }
+    } else {
+        listOfNotNull(Formatters.bytes(e.size), date).joinToString(" | ").ifEmpty { null }
+    }
 }
 
 private val shortDateFormatters = java.util.concurrent.ConcurrentHashMap<Pair<java.util.Locale, String>, java.time.format.DateTimeFormatter>()
@@ -756,6 +767,7 @@ private fun FlatRow(
     chevron: Boolean,
     divider: Boolean,
     onClick: () -> Unit,
+    thumbnail: android.graphics.Bitmap? = null,
     snippet: String? = null,
     /** A warning pill before the chevron (sensitive files). */
     warnPill: String? = null,
@@ -770,7 +782,19 @@ private fun FlatRow(
             Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(start = PageDefaults.TextGutter, end = 16.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(width = 44.dp, height = 44.dp), contentAlignment = Alignment.Center) { EntryIcon(icon) }
+            Box(Modifier.size(width = 44.dp, height = 44.dp), contentAlignment = Alignment.Center) {
+                if (thumbnail != null) {
+                    val imgBitmap = remember(thumbnail) { thumbnail.asImageBitmap() }
+                    androidx.compose.foundation.Image(
+                        bitmap = imgBitmap,
+                        contentDescription = null,
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        modifier = Modifier.size(44.dp).clip(SquircleShape(10.dp)),
+                    )
+                } else {
+                    EntryIcon(icon)
+                }
+            }
             Spacer(Modifier.size(16.dp))
             Column(Modifier.weight(1f)) {
                 Text(title, style = COUITheme.textStyles.body1, color = COUITheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -819,6 +843,9 @@ private fun TransferRow(t: TransferState, vm: FilesViewModel, onOpenDownloads: (
                 t.downloaded?.let { r ->
                     LinkButton(stringResource(R.string.files_transfer_open), { io.github.tianli0.switchtether.ui.files.startSafely(context, store.viewIntent(store.asLocal(r)), noApp) })
                     LinkButton(stringResource(R.string.viewer_manage), onOpenDownloads)
+                }
+                if (t.error != null && t.resumable != null) {
+                    LinkButton(stringResource(R.string.files_transfer_resume), vm::resumeUpload)
                 }
                 if (t.error == null && !t.finished) LinkButton(stringResource(R.string.action_cancel), vm::cancelTransfer) else LinkButton(stringResource(R.string.action_close), vm::dismissTransfer)
             }

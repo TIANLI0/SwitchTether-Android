@@ -513,9 +513,14 @@ class RemoteApi(
     fun openTerminal(id: String, listener: WebSocketListener, sinceVersion: Long? = null): WebSocket {
         val u = url("v1/terminals", id, "stream").newBuilder().apply {
             sinceVersion?.takeIf { it >= 0 }?.let { addQueryParameter("sinceVersion", it.toString()) }
+            addQueryParameter("scrollDelta", "1")
         }.build()
         return readClient.newWebSocket(Request.Builder().url(u).tagged().build(), listener)
     }
+
+    /** `GET /v1/system/resources` (feature `system_resources`, §7.17). 404 on older desktops. */
+    suspend fun systemResources(): io.github.tianli0.switchtether.remote.protocol.SystemResources =
+        get("v1/system/resources")
 
     // §7.11 Port forwarding ---------------------------------------------------------------------
 
@@ -645,31 +650,95 @@ class RemoteApi(
     suspend fun cancelUpload(uploadId: String): JsonElement =
         executeJson(Request.Builder().url(url("v1/fs/upload", uploadId)).delete().tagged().build())
 
-    /** Streams `GET /v1/fs/download` into [sink]; returns the number of bytes written. Runs on IO. */
-    suspend fun download(path: String, sink: java.io.OutputStream, onProgress: (Long, Long?) -> Unit = { _, _ -> }): Long =
+    /** `GET /v1/fs/upload/{id}`: current received offset of an in-progress upload, or null when gone. */
+    suspend fun uploadStatus(uploadId: String): UploadView? {
+        val r = fetch(Request.Builder().url(url("v1/fs/upload", uploadId)).get().tagged().build(), readClient)
+        if (r.code == 404) return null
+        if (!r.ok) throw toApiException(r)
+        return json.decodeFromString(UploadView.serializer(), r.text)
+    }
+
+    /** `GET /v1/fs/thumbnail?path=&w=&h=` (feature `fs_thumbnail`). Returns null when unsupported or unavailable. */
+    suspend fun fsThumbnail(path: String, maxW: Int = 160, maxH: Int = maxW): ByteArray? =
         withContext(Dispatchers.IO) {
-            val req = Request.Builder().url(url("v1/fs/download").newBuilder().addQueryParameter("path", path).build()).get().tagged().build()
+            val u = url("v1/fs/thumbnail").newBuilder()
+                .addQueryParameter("path", path)
+                .addQueryParameter("w", maxW.toString())
+                .addQueryParameter("h", maxH.toString())
+                .build()
+            val req = Request.Builder().url(u).get().tagged().build()
             val call = readClient.newCall(req)
             val handle = kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job]?.invokeOnCompletion { cause ->
                 if (cause != null) call.cancel()
             }
             try {
                 call.execute().use { resp ->
+                    if (!resp.isSuccessful) return@use null
+                    resp.body.bytes()
+                }
+            } finally {
+                handle?.dispose()
+            }
+        }
+
+    /** Result of a single download leg (full `200` or resumed `206`). */
+    data class DownloadLeg(val bytesWritten: Long, val total: Long?, val etag: String?, val resumed: Boolean)
+
+    /** Streams `GET /v1/fs/download` into [sink]; returns the number of bytes written. Runs on IO. */
+    suspend fun download(path: String, sink: java.io.OutputStream, onProgress: (Long, Long?) -> Unit = { _, _ -> }): Long =
+        downloadRange(path, startOffset = 0L, ifRange = null, sinkFor = { sink }, onProgress = onProgress).bytesWritten
+
+    /**
+     * Streams `GET /v1/fs/download` with optional HTTP `Range` / `If-Range` resumption (§7.7).
+     * [sinkFor] is given `resumed = true` when the server answered `206 Partial Content` (append to
+     * existing partial file), or `false` on `200 OK` (start fresh / truncate).
+     */
+    suspend fun downloadRange(
+        path: String,
+        startOffset: Long,
+        ifRange: String?,
+        sinkFor: (resumed: Boolean) -> java.io.OutputStream,
+        onProgress: (Long, Long?) -> Unit = { _, _ -> },
+    ): DownloadLeg =
+        withContext(Dispatchers.IO) {
+            val reqBuilder = Request.Builder()
+                .url(url("v1/fs/download").newBuilder().addQueryParameter("path", path).build())
+                .get()
+                .tagged()
+            if (startOffset > 0L) {
+                reqBuilder.header("Range", "bytes=$startOffset-")
+                if (!ifRange.isNullOrBlank()) reqBuilder.header("If-Range", ifRange)
+            }
+            val call = readClient.newCall(reqBuilder.build())
+            val handle = kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job]?.invokeOnCompletion { cause ->
+                if (cause != null) call.cancel()
+            }
+            try {
+                call.execute().use { resp ->
                     if (!resp.isSuccessful) throw toApiException(Fetched(resp.code, resp.headers, resp.body.string()))
-                    val total = resp.body.contentLength().takeIf { it >= 0 }
-                    var n = 0L
-                    resp.body.byteStream().use { input ->
-                        val buf = ByteArray(64 * 1024)
-                        while (true) {
-                            ensureActive()
-                            val r = input.read(buf)
-                            if (r < 0) break
-                            sink.write(buf, 0, r)
-                            n += r
-                            onProgress(n, total)
+                    val resumed = startOffset > 0L && resp.code == 206
+                    val etag = resp.header("ETag")
+                    val contentRangeTotal = resp.header("Content-Range")
+                        ?.substringAfter('/', "")
+                        ?.toLongOrNull()
+                    val bodyLen = resp.body.contentLength().takeIf { it >= 0 }
+                    val total = contentRangeTotal ?: if (resumed && bodyLen != null) startOffset + bodyLen else bodyLen
+                    val baseOffset = if (resumed) startOffset else 0L
+                    var written = 0L
+                    sinkFor(resumed).use { sink ->
+                        resp.body.byteStream().use { input ->
+                            val buf = ByteArray(64 * 1024)
+                            while (true) {
+                                ensureActive()
+                                val r = input.read(buf)
+                                if (r < 0) break
+                                sink.write(buf, 0, r)
+                                written += r
+                                onProgress(baseOffset + written, total)
+                            }
                         }
                     }
-                    n
+                    DownloadLeg(baseOffset + written, total, etag, resumed)
                 }
             } finally {
                 handle?.dispose()

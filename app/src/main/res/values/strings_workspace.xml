@@ -113,6 +113,7 @@
     <string name="files_copy_path">Copy path</string>
     <string name="files_copied">Copied</string>
     <string name="files_line_n">line %1$d</string>
+    <string name="files_visible_lines">Lines %1$d–%2$d of %3$d</string>
     <string name="files_lines">%1$d lines</string>
     <string name="files_find">Find in file</string>
     <string name="files_find_hint">Find</string>
@@ -150,4 +151,15 @@
     <string name="folder_desktop">Desktop</string>
     <string name="folder_documents">Documents</string>
     <string name="folder_downloads">Downloads</string>
+    <plurals name="files_folder_items">
+        <item quantity="one">%1$d item</item>
+        <item quantity="other">%1$d items</item>
+    </plurals>
+    <string name="files_transfer_resume">Resume</string>
+    <string name="ws_resources">Host resources</string>
+    <string name="ws_res_cpu">CPU</string>
+    <string name="ws_res_memory">Memory</string>
+    <string name="ws_res_disk">Disk %1$s</string>
+    <string name="ws_res_gpu">GPU</string>
+    <string name="ws_res_vram">VRAM</string>
 </resources>

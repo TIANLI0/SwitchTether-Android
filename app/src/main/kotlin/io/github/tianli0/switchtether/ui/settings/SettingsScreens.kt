@@ -707,7 +707,6 @@ val LICENSES = listOf(
     LicenseEntry("Telephoto (zoomable, zoomable-image-coil3, sub-sampling-image, flick)", "Apache-2.0", "Saket Narayan"),
     LicenseEntry("multiplatform-markdown-renderer, JetBrains Markdown", "Apache-2.0", "Mike Penz; JetBrains s.r.o."),
     LicenseEntry("Highlights (dev.snipme)", "Apache-2.0", "SnipMe"),
-    LicenseEntry("Sora Editor (io.github.rosemoe:editor)", "LGPL-2.1", "Rosemoe"),
     LicenseEntry("Metro (dev.zacsweers.metro)", "Apache-2.0", "Zac Sweers"),
     LicenseEntry("Lottie for Android (airbnb/lottie-android)", "Apache-2.0", "Airbnb, Inc."),
     LicenseEntry("useAnimations (useAnimations/react-useanimations @ f7af6f5): clock, gitBranch, notification4", "MIT", "Copyright (c) useAnimations. Animated icons bundled as res/raw/lottie_*.json"),

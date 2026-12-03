@@ -117,8 +117,9 @@ data class EventSubscription(
  */
 class TextDeltaDecoder {
     // Access-ordered map so reaching MAX_EVENTS evicts only the least-recently-updated stream,
-    // matching the server's LRU eviction instead of clearing active streams.
-    private val last = LinkedHashMap<String, String>(MAX_EVENTS, 0.75f, true)
+    // matching the server's LRU eviction instead of clearing active streams. Using StringBuilder
+    // avoids O(N^2) intermediate String concatenation churn on long streaming replies.
+    private val last = LinkedHashMap<String, StringBuilder>(MAX_EVENTS, 0.75f, true)
 
     /** [frame] with its streaming text rebuilt, or null when a delta cannot be applied (drop it: the final frame is full). */
     fun decode(frame: StreamFrame): StreamFrame? {
@@ -129,7 +130,6 @@ class TextDeltaDecoder {
         val streaming = (ev["streaming"] as? JsonPrimitive)?.booleanOrNull == true
         val append = (inner?.get("textAppend") as? JsonPrimitive)?.takeIf { it.isString }?.content
         var out: StreamFrame = frame
-        val text: String?
         if (inner != null && append != null) {
             val from = (inner["textFrom"] as? JsonPrimitive)?.takeIf { !it.isString }?.longOrNull
             val base = last[id]
@@ -137,21 +137,29 @@ class TextDeltaDecoder {
                 last.remove(id)
                 return null
             }
-            text = base + append
+            base.append(append)
+            val text = base.toString()
             val rebuilt = LinkedHashMap(inner).apply {
                 remove("textAppend")
                 remove("textFrom")
                 put("text", JsonPrimitive(text))
             }
             out = frame.copy(data = JsonObject(LinkedHashMap(ev).apply { put("data", JsonObject(rebuilt)) }))
-        } else {
-            text = (inner?.get("text") as? JsonPrimitive)?.takeIf { it.isString }?.content
+            if (!streaming) last.remove(id)
+            return out
         }
+        val text = (inner?.get("text") as? JsonPrimitive)?.takeIf { it.isString }?.content
         if (streaming && text != null) {
-            if (last.size >= MAX_EVENTS && id !in last) {
-                last.entries.iterator().let { if (it.hasNext()) { it.next(); it.remove() } }
+            val existing = last[id]
+            if (existing != null) {
+                existing.setLength(0)
+                existing.append(text)
+            } else {
+                if (last.size >= MAX_EVENTS) {
+                    last.entries.iterator().let { if (it.hasNext()) { it.next(); it.remove() } }
+                }
+                last[id] = StringBuilder(text.length + 128).append(text)
             }
-            last[id] = text
         } else {
             last.remove(id)
         }

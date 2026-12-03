@@ -8,7 +8,7 @@ data class TextMatch(val line: Int, val start: Int, val end: Int)
  * line start offsets indexed once, so a 2 MiB file renders as a lazy list of lines instead of one huge text.
  * Pure Kotlin (JVM-testable); the original text stays untouched for copying and editing.
  */
-class TextDocument(val original: String, tabWidth: Int = 4) {
+class TextDocument(val original: String, tabWidth: Int = 4, private val displayLineLimit: Int = Int.MAX_VALUE) {
     val display: String = if (original.indexOf('\t') < 0) original else original.replace("\t", " ".repeat(tabWidth))
 
     /** Start offset of each line in [display]; a trailing newline does not add an empty last line. */
@@ -52,13 +52,17 @@ class TextDocument(val original: String, tabWidth: Int = 4) {
     val widestLineCells: Int by lazy {
         var best = 0
         for (l in 0 until lineCount) {
-            val s = lineStart(l)
-            val e = lineEnd(l)
-            var cells = 0
-            for (i in s until e) cells += if (isWide(display[i])) 2 else 1
-            if (cells > best) best = cells
+            best = maxOf(best, columnCells(l, lineEnd(l)))
         }
         best
+    }
+
+    fun columnCells(line: Int, offset: Int): Int {
+        val start = lineStart(line)
+        val end = start + (offset - start).coerceIn(0, displayLineLimit)
+        var cells = 0
+        for (i in start until end) cells += if (isWide(display[i])) 2 else 1
+        return cells
     }
 
     /** Case-insensitive (unless [matchCase]) occurrences of [query]; at most [limit], in order. Never spans lines. */

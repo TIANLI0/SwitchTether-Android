@@ -85,9 +85,11 @@ import io.github.tianli0.coui17.patterns.EmptyMessage
 import io.github.tianli0.coui17.patterns.SectionHeader
 import io.github.tianli0.coui17.patterns.StatusPill
 import io.github.tianli0.switchtether.ui.containerViewModel
+import io.github.tianli0.switchtether.ui.home.leftPercent
 import io.github.tianli0.switchtether.ui.nav.Route
 import io.github.tianli0.switchtether.ui.theme.DevType
 import io.github.tianli0.switchtether.ui.theme.LocalDevColors
+import kotlin.math.roundToInt
 
 /** Manage + Settings in one page: computer, agent management, then app preferences. */
 @Composable
@@ -758,22 +760,31 @@ private fun QuotaCard(q: QuotaView) {
             Text(q.reason ?: stringResource(R.string.quota_no_reason), style = COUITheme.textStyles.footnote1, color = COUITheme.colorScheme.onSurfaceVariantSummary)
         } else {
             q.tiers.forEach { t ->
-                val pct = t.utilizationPercent
+                val left = t.leftPercent()
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
                     Text(quotaTierLabel(t.name), style = COUITheme.textStyles.body2, color = COUITheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
                     Text(
-                        pct?.let { "%.0f%%".format(it) } ?: "—",
+                        left?.let { stringResource(R.string.home_quota_left, it.roundToInt()) } ?: "—",
                         style = COUITheme.textStyles.body2,
                         fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
                         color = when {
-                            pct == null -> COUITheme.colorScheme.onSurfaceVariantSummary
-                            pct >= 90 -> dev.danger
-                            pct >= 70 -> dev.warn
+                            left == null -> COUITheme.colorScheme.onSurfaceVariantSummary
+                            left <= 10 -> dev.danger
+                            left <= 30 -> dev.warn
                             else -> COUITheme.colorScheme.onSurface
                         },
                     )
                 }
-                io.github.suqi8.coui.kmp.basic.LinearProgressIndicator(progress = androidx.compose.animation.core.animateFloatAsState(((pct ?: 0.0) / 100.0).toFloat().coerceIn(0f, 1f), label = "quota").value, modifier = Modifier.fillMaxWidth())
+                if (left != null) {
+                    val progress by androidx.compose.animation.core.animateFloatAsState(
+                        (left / 100.0).toFloat(),
+                        label = "quota",
+                    )
+                    io.github.suqi8.coui.kmp.basic.LinearProgressIndicator(
+                        progress = progress,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
                 quotaResetText(t.resetsAt)?.let {
                     Text(it, style = COUITheme.textStyles.footnote2, color = COUITheme.colorScheme.onSurfaceVariantSummary)
                 }

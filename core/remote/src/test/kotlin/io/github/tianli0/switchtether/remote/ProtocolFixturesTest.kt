@@ -39,6 +39,82 @@ class ProtocolFixturesTest {
     }
 
     @Test
+    fun codexTimelineKeepsImagesRenamesAndAnswerPhase() {
+        val events = ProtocolJson.decodeFromString<List<io.github.tianli0.switchtether.remote.protocol.AgentEvent>>(
+            fixture("codex_timeline.json"),
+        )
+        assertEquals(listOf("user_message", "file_change", "assistant_message"), events.map { it.kind })
+        assertEquals("turn-demo", events.map { it.turnId }.distinct().single())
+        val image = (events[0].data["imageItems"] as kotlinx.serialization.json.JsonArray).single().jsonObject
+        assertEquals("local", image.str("kind"))
+        assertEquals("/workspace/example.png", image.str("path"))
+        assertEquals("rename", events[1].data.str("change"))
+        assertEquals("/workspace/example.md", events[1].data.str("path"))
+        assertEquals("/workspace/readme.md", events[1].data.str("oldPath"))
+        assertEquals("final_answer", events[2].data.str("phase"))
+    }
+
+    @Test
+    fun systemResourcesFixture() {
+        val r = ProtocolJson.decodeFromString(
+            io.github.tianli0.switchtether.remote.protocol.SystemResources.serializer(),
+            fixture("system_resources.json"),
+        )
+        assertEquals(24.5f, r.cpuPercent!!, 1e-4f)
+        assertEquals(16, r.cpuCores)
+        assertEquals(12_884_901_888L, r.memoryUsedBytes)
+        assertEquals(34_359_738_368L, r.memoryTotalBytes)
+        assertEquals(1, r.disks.size)
+        assertEquals("C:", r.disks[0].name)
+        assertEquals(1, r.gpus.size)
+        assertEquals("NVIDIA GeForce RTX 4090", r.gpus[0].name)
+        assertEquals(52, r.gpus[0].temperatureC)
+    }
+
+    @Test
+    fun unifiedDiffHunksSplitsMultiHunkFileDiff() {
+        val diff = """
+            diff --git a/doc.txt b/doc.txt
+            index 1111111..2222222 100644
+            --- a/doc.txt
+            +++ b/doc.txt
+            @@ -1,3 +1,3 @@
+             line 1
+            -line 2
+            +LINE TWO
+             line 3
+            @@ -18,3 +18,3 @@
+             line 18
+            -line 19
+            +LINE NINETEEN
+             line 20
+        """.trimIndent()
+        val hunks = io.github.tianli0.switchtether.remote.protocol.UnifiedDiffHunks.split(diff)
+        assertEquals(2, hunks.size)
+        assertTrue(hunks[0].patch.contains("--- a/doc.txt"))
+        assertTrue(hunks[0].patch.contains("+LINE TWO"))
+        assertFalse(hunks[0].patch.contains("+LINE NINETEEN"))
+        assertTrue(hunks[1].patch.contains("--- a/doc.txt"))
+        assertTrue(hunks[1].patch.contains("+LINE NINETEEN"))
+    }
+
+    @Test
+    fun terminalScrollUpPatchShiftsExistingLines() {
+        val line = { t: String -> io.github.tianli0.switchtether.remote.protocol.TermLine(listOf(io.github.tianli0.switchtether.remote.protocol.TermRun(t))) }
+        val base = io.github.tianli0.switchtether.remote.terminal.TermScreen(
+            version = 1,
+            cols = 80,
+            rows = 4,
+            lines = listOf(line("a"), line("b"), line("c"), line("d")),
+        )
+        val frame = io.github.tianli0.switchtether.remote.terminal.TermFrame.parse(
+            """{"type":"patch","version":2,"scrollUp":2,"lines":[{"y":2,"line":{"runs":[{"t":"e"}]}},{"y":3,"line":{"runs":[{"t":"f"}]}}]}""",
+        )
+        val next = base.apply(frame)
+        assertEquals(listOf("c", "d", "e", "f"), next.lines.map { it.text })
+    }
+
+    @Test
     fun codexQuestionFixture() {
         val event = ProtocolJson.decodeFromString(io.github.tianli0.switchtether.remote.protocol.AgentEvent.serializer(), fixture("agent_question.json"))
         assertEquals("question", event.kind)
