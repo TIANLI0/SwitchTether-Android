@@ -8,6 +8,8 @@ import io.github.tianli0.switchtether.ui.home.HomeState
 import io.github.tianli0.switchtether.ui.home.SessionActivity
 import io.github.tianli0.switchtether.ui.sessions.SessionScope
 import io.github.tianli0.switchtether.ui.sessions.sessionRowOrder
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentMapOf
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -21,7 +23,7 @@ class ActiveTasksGroupingTest {
     fun homeCountsIdleSessionsWithActiveTasksAsRunning() {
         val st = HomeState(
             sessions = Loadable.Ready(
-                listOf(
+                persistentListOf(
                     live("busy", "busy", at = 5),
                     live("bg", "idle", activeTasks = 2, at = 4),
                     live("done", "completed", activeTasks = 0, at = 3),
@@ -37,11 +39,11 @@ class ActiveTasksGroupingTest {
 
     @Test
     fun homeFallsBackToItsAgentMapPollForOlderDesktops() {
-        val sessions = Loadable.Ready(listOf(live("a", "idle", at = 2), live("b", "idle", at = 1)))
+        val sessions = Loadable.Ready(persistentListOf(live("a", "idle", at = 2), live("b", "idle", at = 1)))
         val polled = HomeState(
             sessions = sessions,
-            activity = mapOf(
-                "a" to SessionActivity(tasks = listOf(BackgroundTaskNode(taskId = "t1", status = "running"))),
+            activity = persistentMapOf(
+                "a" to SessionActivity(tasks = persistentListOf(BackgroundTaskNode(taskId = "t1", status = "running"))),
                 "b" to SessionActivity(),
             ),
         )
@@ -51,8 +53,8 @@ class ActiveTasksGroupingTest {
         assertEquals(listOf("a", "b"), HomeState(sessions = sessions).idle.map { it.id })
         // The desktop's count wins over the poll.
         val reported = HomeState(
-            sessions = Loadable.Ready(listOf(live("a", "idle", activeTasks = 0))),
-            activity = mapOf("a" to SessionActivity(agents = listOf(SubagentNode(agentId = "x", status = "running")))),
+            sessions = Loadable.Ready(persistentListOf(live("a", "idle", activeTasks = 0))),
+            activity = persistentMapOf("a" to SessionActivity(agents = persistentListOf(SubagentNode(agentId = "x", status = "running")))),
         )
         assertEquals(listOf("a"), reported.idle.map { it.id })
     }

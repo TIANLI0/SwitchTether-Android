@@ -5,6 +5,7 @@ plugins {
     alias(libs.plugins.composeCompiler)
     alias(libs.plugins.kotlinSerialization)
     alias(libs.plugins.baselineprofile)
+    alias(libs.plugins.metro)
 }
 
 android {
@@ -149,19 +150,25 @@ dependencies {
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.work.runtime)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.kotlinx.collections.immutable)
     implementation(libs.androidx.camera.core)
     implementation(libs.androidx.camera.camera2)
     implementation(libs.androidx.camera.lifecycle)
     implementation(libs.androidx.camera.view)
-    implementation(libs.zxing.core)
-    // File viewer: zoomable / tiled images, rendered Markdown, syntax highlighting (all Apache-2.0).
+    implementation(libs.zxing.cpp)
+    implementation(libs.coil.compose)
+    implementation(libs.coil.network.okhttp)
+    // File viewer: zoomable / tiled images (Coil 3), rendered Markdown, syntax highlighting, Sora Editor.
     implementation(libs.telephoto.zoomable)
+    implementation(libs.telephoto.zoomable.image.coil3)
     implementation(libs.telephoto.sub.sampling.image)
     // Flick-to-dismiss for the image lightbox (same author / license as zoomable, Apache-2.0).
     implementation(libs.telephoto.flick)
     implementation(libs.markdown.renderer)
     implementation(libs.markdown.renderer.code)
     implementation(libs.highlights)
+    implementation(platform(libs.sora.editor.bom))
+    implementation(libs.sora.editor)
     implementation(libs.androidx.compose.ui.tooling.preview)
     // Installs the Baseline Profile on devices without Play's cloud profiles (sideloaded APKs).
     implementation(libs.androidx.profileinstaller)

@@ -27,16 +27,20 @@ Settings → About → Open source licenses (`LicensesScreen`).
 | `androidx.work:work-runtime` | 2.12.0 | Apache-2.0 | 12-hourly update check |
 | `androidx.biometric:biometric` | 1.1.0 | Apache-2.0 | step-up confirmation |
 | `androidx.camera` (core, camera2, lifecycle, view) | 1.7.0 | Apache-2.0 | QR scanning preview |
-| `com.google.zxing:core` | 3.5.4 | Apache-2.0 | QR decoding (no Play Services / ML Kit) |
+| `io.github.zxing-cpp:android` | 3.2.0 | Apache-2.0 | Native C++ QR decoding (no Play Services / ML Kit) |
+| Coil 3 (`io.coil-kt.coil3:coil-compose`, `coil-network-okhttp`) | 3.6.3 | Apache-2.0 | Image decoding and bounded memory caching |
 | `com.squareup.okhttp3:okhttp` (+ okio) | 5.5.1 | Apache-2.0 | HTTPS + WebSocket |
 | Kotlin stdlib | 2.4.21 | Apache-2.0 | |
 | `kotlinx-coroutines` | 1.11.0 | Apache-2.0 | |
 | `kotlinx-serialization-json` | 1.13.0 | Apache-2.0 | |
+| `kotlinx-collections-immutable` | 0.5.2 | Apache-2.0 | Immutable collections for Compose stability |
 | Phosphor Icons, Compose port `com.adamglin:phosphor-icon` | 1.0.0 | MIT | App icon set (Regular / Fill); icons © Phosphor Icons (phosphoricons.com, MIT); unused icons removed by R8 in release |
-| Telephoto `me.saket.telephoto:zoomable`, `sub-sampling-image`, `flick` | 0.19.0 | Apache-2.0 | Zoomable images and PDF pages in the file viewer; flick-to-dismiss in the image lightbox |
+| Telephoto `me.saket.telephoto:zoomable`, `zoomable-image-coil3`, `sub-sampling-image`, `flick` | 0.19.0 | Apache-2.0 | Zoomable images and PDF pages in the file viewer; flick-to-dismiss in the image lightbox |
 | multiplatform-markdown-renderer `com.mikepenz:multiplatform-markdown-renderer` (+ `-code`) | 0.46.0 | Apache-2.0 | Rendered Markdown in the file viewer |
 | JetBrains Markdown `org.jetbrains:markdown` | 0.7.17 | Apache-2.0 | Markdown parser (via the renderer) |
 | Highlights `dev.snipme:highlights` | 1.2.0 | Apache-2.0 | Syntax highlighting in the file viewer |
+| Sora Editor (`io.github.rosemoe:editor`) | 0.24.7 | LGPL-2.1 | Virtualized read-only code viewer canvas |
+| Metro (`dev.zacsweers.metro`) | 1.6.0 | Apache-2.0 | Compile-time Kotlin K2 dependency injection |
 | LobeHub Icons (`@lobehub/icons-static-svg`): Claude + OpenAI marks | 1.102.0 | MIT | Converted to VectorDrawables; see `third_party/brand-icons/NOTICE.md` |
 
 Transitive dependencies of the above (AndroidX annotation/collection/arch-core, Guava

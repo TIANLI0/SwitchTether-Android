@@ -35,6 +35,8 @@ import io.github.tianli0.switchtether.ui.sessions.render.RenderContext
 import io.github.tianli0.switchtether.ui.theme.SwitchTetherTheme
 import io.github.tianli0.switchtether.ui.theme.ThemeMode
 import java.io.File
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -112,7 +114,7 @@ class TwoPaneTest {
 
     @Composable
     private fun list(searchRequested: Boolean = false) = SessionsContent(
-        SessionsState(items = Loadable.Ready(sessions), connection = ONLINE, knownAgents = listOf("claude_code", "codex"), knownProjects = listOf("app", "docs")),
+        SessionsState(items = Loadable.Ready(sessions.toImmutableList()), connection = ONLINE, knownAgents = persistentListOf("claude_code", "codex"), knownProjects = persistentListOf("app", "docs")),
         onScope = {}, onAgent = {}, onProject = {}, onQuery = {}, onReload = {}, onLoadMore = {}, onRetryConnection = {}, onOpen = {}, searchRequested = searchRequested,
     )
 

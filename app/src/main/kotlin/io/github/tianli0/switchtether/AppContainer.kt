@@ -3,6 +3,8 @@ package io.github.tianli0.switchtether
 import android.content.Context
 import android.os.Build
 import androidx.fragment.app.FragmentActivity
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
 import io.github.tianli0.switchtether.connection.NotConnectedException
 import io.github.tianli0.switchtether.data.DataStoreStores
 import io.github.tianli0.switchtether.data.DraftStore
@@ -36,15 +38,34 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
- * Manual dependency container (no DI framework) of the UI process. The background side —
- * notifications, Live Update cards, the widget, port forwards, the monitor service — lives in the
- * `:link` process ([io.github.tianli0.switchtether.link.LinkContainer], docs/ANDROID_UI.md §38);
- * this process subscribes to that event connection and can be reclaimed once it is left.
+ * Dependency container of the UI process, wired at compile time by Metro ([AppGraph]). The
+ * background side — notifications, Live Update cards, the widget, port forwards, the monitor
+ * service — lives in the `:link` process ([io.github.tianli0.switchtether.link.LinkContainer],
+ * docs/ANDROID_UI.md §38); this process subscribes to that event connection and can be reclaimed
+ * once it is left.
  */
-class AppContainer(private val context: Context) {
-    val appScope = CoroutineScope(SupervisorJob())
-    val keys = KeystoreKeys(context)
-    private val stores = DataStoreStores(context)
+@Inject
+@SingleIn(AppScope::class)
+class AppContainer(
+    private val context: Context,
+    val appScope: CoroutineScope,
+    val keys: KeystoreKeys,
+    private val stores: DataStoreStores,
+    /** Shared base client: pools/dispatcher reused by every pinned client built from it. */
+    private val baseClient: okhttp3.OkHttpClient,
+    /** Android 17 local network permission state. */
+    val localNetwork: io.github.tianli0.switchtether.connection.LocalNetworkAccess,
+    /** LAN discovery (NSD); runs only on demand. */
+    val discovery: io.github.tianli0.switchtether.connection.NsdDiscovery,
+    /** Messages to / from the `:link` process. */
+    val link: io.github.tianli0.switchtether.link.LinkClient,
+    /** Offline snapshot: sealed session list, recent events and quota/usage on disk (see SessionCache). */
+    val sessionCache: io.github.tianli0.switchtether.data.SessionCache,
+    /** Why earlier app processes ended (About → 诊断记录, docs/ANDROID_UI.md §37). */
+    val diagnostics: io.github.tianli0.switchtether.diag.ExitDiagnostics,
+    /** Self-update (GitHub releases; checksum + signing-certificate verified). */
+    val updates: io.github.tianli0.switchtether.update.UpdateManager,
+) {
     val pairingStore: PairingStore = stores
     val settingsStore: SettingsStore = stores
     val draftStore: DraftStore = stores
@@ -56,9 +77,6 @@ class AppContainer(private val context: Context) {
             io.github.tianli0.switchtether.data.OutgoingJournal.Pairing(it.serverId, it.deviceId)
         }
     }
-
-    /** Shared base client: pools/dispatcher reused by every pinned client built from it. */
-    private val baseClient = TlsClientFactory.newSharedClient()
 
     /** In-memory caches only (cleared by Settings → Clear cache). Transcripts never touch disk. */
     private val _cacheGeneration = MutableStateFlow(0)
@@ -73,15 +91,6 @@ class AppContainer(private val context: Context) {
         override fun delete(alias: String?) = keys.delete(alias)
     }
 
-    /** Android 17 local network permission state. */
-    val localNetwork = io.github.tianli0.switchtether.connection.LocalNetworkAccess(context)
-
-    /** LAN discovery (NSD); runs only on demand. */
-    val discovery = io.github.tianli0.switchtether.connection.NsdDiscovery(context)
-
-    /** Messages to / from the `:link` process. */
-    val link = io.github.tianli0.switchtether.link.LinkClient(context)
-
     internal val connection = io.github.tianli0.switchtether.link.LinkedConnection(
         scope = appScope,
         link = link,
@@ -89,12 +98,6 @@ class AppContainer(private val context: Context) {
         identityLoader = { keys.loadIdentity(it) },
         base = baseClient,
         relaySecrets = io.github.tianli0.switchtether.connection.KeystoreRelaySecrets,
-    )
-
-    /** Offline snapshot: sealed session list, recent events and quota/usage on disk (see SessionCache). */
-    val sessionCache = io.github.tianli0.switchtether.data.SessionCache(
-        java.io.File(context.filesDir, "session-cache"),
-        io.github.tianli0.switchtether.security.KeystoreBlobCipher("switchtether_session_snapshot"),
     )
 
     val sessions: SessionRepository = RemoteSessionRepository(connection, sessionCache, appScope) { pairingStore.current()?.serverId }
@@ -159,14 +162,12 @@ class AppContainer(private val context: Context) {
     /** A request socket kept ready while the app is on screen (matters through the relay). */
     private val requestWarmth = io.github.tianli0.switchtether.connection.RequestWarmth(appScope, connection)
 
-    /** Why earlier app processes ended (About → 诊断记录, docs/ANDROID_UI.md §37). */
-    val diagnostics = io.github.tianli0.switchtether.diag.ExitDiagnostics(context)
-
     /** Preview cache + explicit downloads of remote files (docs/ANDROID_UI.md "Downloads vs cache"). */
     val fileStore = io.github.tianli0.switchtether.files.FileStore(context, serverId = { pairedServerIdCache }, api = { connection.apiOrNull() }, transfers = transfers)
 
     init {
         appScope.launch { pairingStore.desktop.collect { pairedServerIdCache = it?.serverId } }
+        appScope.launch { handoffSession.collect { link.setViewedSession(it) } }
         appScope.launch(kotlinx.coroutines.Dispatchers.IO) { diagnostics.refresh() }
         appScope.launch {
             kotlinx.coroutines.flow.combine(connection.state, transfers.active) { s, t -> (s is io.github.tianli0.switchtether.connection.ConnectionState.Online) to t.size }
@@ -254,9 +255,6 @@ class AppContainer(private val context: Context) {
             transfers.cleanedUp(e.id)
         }
     }
-
-    /** Self-update (GitHub releases; checksum + signing-certificate verified). */
-    val updates = io.github.tianli0.switchtether.update.UpdateManager(context)
 
     /** Set by the "new version" notification: the main shell shows the update sheet. */
     val showUpdateRequest = MutableStateFlow(false)

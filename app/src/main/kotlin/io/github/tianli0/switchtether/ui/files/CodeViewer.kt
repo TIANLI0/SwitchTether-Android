@@ -183,6 +183,9 @@ fun CodeViewer(
     var scrollX by remember(path) { mutableFloatStateOf(0f) }
     // "Go to line" lands the line with context above it and marks it for a moment.
     var flashLine by remember(path) { mutableStateOf<Int?>(null) }
+    var soraGotoLine by remember(path) { mutableStateOf<Int?>(null) }
+    var soraSearchStep by remember(path) { mutableIntStateOf(0) }
+    val useSora = remember { useSoraCodeEditor() }
     LaunchedEffect(flashLine) {
         if (flashLine != null) {
             delay(1400)
@@ -262,8 +265,22 @@ fun CodeViewer(
                 count = matches.size,
                 current = current,
                 capped = matches.size >= TextDocument.MAX_MATCHES,
-                onPrev = { if (matches.isNotEmpty()) { current = (current - 1 + matches.size) % matches.size; reveal(matches[current]) } },
-                onNext = { if (matches.isNotEmpty()) { current = (current + 1) % matches.size; reveal(matches[current]) } },
+                onPrev = {
+                    if (useSora) {
+                        soraSearchStep = if (soraSearchStep <= 0) soraSearchStep - 1 else -1
+                    } else if (matches.isNotEmpty()) {
+                        current = (current - 1 + matches.size) % matches.size
+                        reveal(matches[current])
+                    }
+                },
+                onNext = {
+                    if (useSora) {
+                        soraSearchStep = if (soraSearchStep >= 0) soraSearchStep + 1 else 1
+                    } else if (matches.isNotEmpty()) {
+                        current = (current + 1) % matches.size
+                        reveal(matches[current])
+                    }
+                },
                 onClose = { findOpen = false; query = "" },
             )
         }
@@ -295,36 +312,53 @@ fun CodeViewer(
                 .scrollable(hScroll, Orientation.Horizontal, enabled = !wrap)
                 .testTag("code-viewer"),
         ) {
-            CodeLines(
-                doc = doc,
-                highlighted = highlighted,
-                matches = matches,
-                currentMatch = matches.getOrNull(current),
-                wrap = wrap,
-                scrollX = { scrollX },
-                charWidthPx = charWidthPx,
-                textViewportPx = textViewportPx,
-                flashLine = flashLine,
-                style = style,
-                gutterWidth = gutterWidth,
-                listState = listState,
-                topInset = if (fixedControls) 0.dp else top,
-                shortenedNote = shortened,
-                onLongPress = { line ->
-                    scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(path, doc.line(line)))) }
-                    Toast.makeText(context, String.format(lineCopied, line + 1), Toast.LENGTH_SHORT).show()
-                },
-            )
+            if (useSora) {
+                SoraCodeView(
+                    text = doc.display,
+                    wrap = wrap,
+                    fontSp = fontSp,
+                    query = query,
+                    findOpen = findOpen,
+                    searchStep = soraSearchStep,
+                    gotoLineTarget = soraGotoLine,
+                    onGotoHandled = { soraGotoLine = null },
+                )
+            } else {
+                CodeLines(
+                    doc = doc,
+                    highlighted = highlighted,
+                    matches = matches,
+                    currentMatch = matches.getOrNull(current),
+                    wrap = wrap,
+                    scrollX = { scrollX },
+                    charWidthPx = charWidthPx,
+                    textViewportPx = textViewportPx,
+                    flashLine = flashLine,
+                    style = style,
+                    gutterWidth = gutterWidth,
+                    listState = listState,
+                    topInset = if (fixedControls) 0.dp else top,
+                    shortenedNote = shortened,
+                    onLongPress = { line ->
+                        scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(path, doc.line(line)))) }
+                        Toast.makeText(context, String.format(lineCopied, line + 1), Toast.LENGTH_SHORT).show()
+                    },
+                )
+            }
         }
     }
     if (gotoOpen) {
         GotoLineDialog(doc.lineCount, onDismiss = { gotoOpen = false }) { line ->
             gotoOpen = false
             val target = (line - 1).coerceIn(0, doc.lineCount - 1)
-            // Three lines of context above it, like find; the target was the second row, half cut
-            // by the card's top edge.
-            scope.launch { listState.scrollToItem((target - 3).coerceAtLeast(0)) }
-            flashLine = target
+            if (useSora) {
+                soraGotoLine = target
+            } else {
+                // Three lines of context above it, like find; the target was the second row, half cut
+                // by the card's top edge.
+                scope.launch { listState.scrollToItem((target - 3).coerceAtLeast(0)) }
+                flashLine = target
+            }
         }
     }
 }

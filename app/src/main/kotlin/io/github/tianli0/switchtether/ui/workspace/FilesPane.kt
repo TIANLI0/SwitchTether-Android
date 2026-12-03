@@ -927,9 +927,17 @@ private fun FileScreen(state: FilesUiState, vm: FilesViewModel, onOpenDownloads:
         LoadableContent(state.file!!, onRetry = { (state.file as? Loadable.Ready)?.value?.path?.let(vm::openPath) }) { file ->
             val dev = LocalDevColors.current
             if (state.editing) {
+                val editorState = androidx.compose.foundation.text.input.rememberTextFieldState(state.editText)
+                LaunchedEffect(state.editText) {
+                    if (editorState.text.toString() != state.editText) {
+                        editorState.edit { replace(0, length, state.editText) }
+                    }
+                }
+                LaunchedEffect(editorState) {
+                    androidx.compose.runtime.snapshotFlow { editorState.text.toString() }.collect { vm.setEditText(it) }
+                }
                 BasicTextField(
-                    value = state.editText,
-                    onValueChange = vm::setEditText,
+                    state = editorState,
                     textStyle = DevType.code.copy(color = dev.codeText),
                     cursorBrush = SolidColor(COUITheme.colorScheme.primary),
                     modifier = Modifier.fillMaxSize().padding(8.dp).background(dev.codeBackground).padding(8.dp).testTag("editor"),

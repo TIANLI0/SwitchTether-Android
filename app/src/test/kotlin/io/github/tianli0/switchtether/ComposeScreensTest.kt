@@ -305,7 +305,7 @@ class ComposeScreensTest {
         val running = summary(id = "r1", status = "busy").copy(title = "Busy session")
         val state = io.github.tianli0.switchtether.ui.home.HomeState(
             connection = ONLINE,
-            sessions = Loadable.Ready(listOf(running, waiting)),
+            sessions = Loadable.Ready(kotlinx.collections.immutable.persistentListOf(running, waiting)),
         )
         rule.setContent {
             SwitchTetherTheme {

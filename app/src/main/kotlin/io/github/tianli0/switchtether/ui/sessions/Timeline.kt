@@ -7,6 +7,8 @@ import io.github.tianli0.switchtether.remote.protocol.long
 import io.github.tianli0.switchtether.remote.protocol.str
 import io.github.tianli0.switchtether.remote.session.RenderItem
 import io.github.tianli0.coui17.patterns.SegmentPosition
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.toImmutableList
 
 /**
  * One row of the session timeline. Consecutive agent steps (tool calls, sub-agents, thinking
@@ -60,7 +62,7 @@ private fun isCountedStep(item: RenderItem) = item.event.kind == EventKinds.TOOL
 /** Minimum number of tool calls / sub-agents in a run before it is folded into a block. */
 const val MIN_GROUP_STEPS = 2
 
-fun buildTimeline(items: List<RenderItem>, expandedGroups: Set<String>): List<TimelineRow> {
+fun buildTimeline(items: List<RenderItem>, expandedGroups: Set<String>): ImmutableList<TimelineRow> {
     val out = ArrayList<TimelineRow>(items.size)
     var i = 0
     while (i < items.size) {
@@ -92,7 +94,7 @@ fun buildTimeline(items: List<RenderItem>, expandedGroups: Set<String>): List<Ti
         }
         i = j
     }
-    return out
+    return out.toImmutableList()
 }
 
 private fun isRunning(item: RenderItem): Boolean {

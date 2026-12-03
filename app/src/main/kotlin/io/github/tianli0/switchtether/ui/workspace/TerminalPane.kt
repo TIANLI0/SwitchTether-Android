@@ -34,8 +34,9 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -476,23 +477,31 @@ internal fun imeEdit(old: String, new: String): ImeEdit {
  */
 @Composable
 private fun HiddenInput(focus: FocusRequester, onText: (String) -> Unit, onKey: (TermKey) -> Unit) {
-    var value by remember { mutableStateOf(TextFieldValue(SENTINEL, TextRange(SENTINEL.length))) }
+    val state = rememberTextFieldState(SENTINEL)
+    var lastText by remember { mutableStateOf(SENTINEL) }
+    LaunchedEffect(state) {
+        snapshotFlow { state.text.toString() }.collect { current ->
+            if (current == lastText) return@collect
+            val edit = imeEdit(lastText, current)
+            repeat(edit.backspaces) { onKey(TermKey.BACKSPACE) }
+            if (edit.text.isNotEmpty()) onText(edit.text)
+            if (!current.startsWith(SENTINEL) || current.length > 256) {
+                lastText = SENTINEL
+                state.setTextAndPlaceCursorAtEnd(SENTINEL)
+            } else {
+                lastText = current
+            }
+        }
+    }
     // While this input has focus the app's keyboard shortcuts stand back: Ctrl and Esc belong to the shell (§35).
     val shortcuts = io.github.tianli0.switchtether.ui.keys.LocalShortcuts.current
     androidx.compose.runtime.DisposableEffect(shortcuts) {
         onDispose { shortcuts?.focus = io.github.tianli0.switchtether.ui.keys.KeyFocus.ELSEWHERE }
     }
     BasicTextField(
-        value = value,
-        onValueChange = { nv ->
-            val edit = imeEdit(value.text, nv.text)
-            repeat(edit.backspaces) { onKey(TermKey.BACKSPACE) }
-            if (edit.text.isNotEmpty()) onText(edit.text)
-            val new = nv.text
-            value = if (!new.startsWith(SENTINEL) || new.length > 256) TextFieldValue(SENTINEL, TextRange(SENTINEL.length)) else nv
-        },
+        state = state,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Send, autoCorrectEnabled = false),
-        keyboardActions = KeyboardActions(onSend = { onKey(TermKey.ENTER) }),
+        onKeyboardAction = { onKey(TermKey.ENTER) },
         modifier = Modifier.size(1.dp).alpha(0f).focusRequester(focus).onFocusChanged {
             shortcuts?.focus = if (it.isFocused) io.github.tianli0.switchtether.ui.keys.KeyFocus.TERMINAL else io.github.tianli0.switchtether.ui.keys.KeyFocus.ELSEWHERE
         }.onPreviewKeyEvent { ev ->

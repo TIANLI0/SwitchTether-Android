@@ -33,6 +33,8 @@ import io.github.tianli0.switchtether.ui.sessions.render.RenderContext
 import io.github.tianli0.switchtether.ui.theme.SwitchTetherTheme
 import io.github.tianli0.switchtether.ui.theme.ThemeMode
 import java.io.File
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
 import org.junit.Rule
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -95,13 +97,13 @@ class PageGalleryScreenshotTest {
 
     @Test
     fun home() {
-        page { HomeContent(HomeState(connection = ONLINE, sessions = Loadable.Ready(sessions)), onOpen = {}, onSelectTab = {}, onRetry = {}, onRefresh = {}) }
+        page { HomeContent(HomeState(connection = ONLINE, sessions = Loadable.Ready(sessions.toImmutableList())), onOpen = {}, onSelectTab = {}, onRetry = {}, onRefresh = {}) }
         shot("page-home")
     }
 
     @Test
     fun homeEmpty() {
-        page { HomeContent(HomeState(connection = ONLINE, sessions = Loadable.Ready(sessions.takeLast(2))), onOpen = {}, onSelectTab = {}, onRetry = {}, onRefresh = {}) }
+        page { HomeContent(HomeState(connection = ONLINE, sessions = Loadable.Ready(sessions.takeLast(2).toImmutableList())), onOpen = {}, onSelectTab = {}, onRetry = {}, onRefresh = {}) }
         shot("page-home-empty")
     }
 
@@ -109,7 +111,7 @@ class PageGalleryScreenshotTest {
     fun sessionsList() {
         page {
             SessionsContent(
-                SessionsState(items = Loadable.Ready(sessions), nextCursor = "more", connection = ONLINE, knownAgents = listOf("claude_code", "codex"), knownProjects = listOf("app", "docs")),
+                SessionsState(items = Loadable.Ready(sessions.toImmutableList()), nextCursor = "more", connection = ONLINE, knownAgents = persistentListOf("claude_code", "codex"), knownProjects = persistentListOf("app", "docs")),
                 onScope = {}, onAgent = {}, onProject = {}, onQuery = {}, onReload = {}, onLoadMore = {}, onRetryConnection = {}, onOpen = {},
             )
         }

@@ -15,19 +15,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.google.zxing.BarcodeFormat
-import com.google.zxing.BinaryBitmap
-import com.google.zxing.DecodeHintType
-import com.google.zxing.MultiFormatReader
-import com.google.zxing.NotFoundException
-import com.google.zxing.PlanarYUVLuminanceSource
-import com.google.zxing.common.HybridBinarizer
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import zxingcpp.BarcodeReader
 
 /**
- * QR scanner with CameraX preview + ZXing core decoding on the luminance plane. No Google Play
- * Services / ML Kit. The camera preview is a platform PreviewView (not a WebView).
+ * QR scanner with CameraX preview + native ZXing-C++ decoding directly on CameraX ImageProxy frames.
+ * No Google Play Services / ML Kit. The camera preview is a platform PreviewView (not a WebView).
  */
 @Composable
 fun QrScanner(onResult: (String) -> Unit, modifier: Modifier = Modifier) {
@@ -67,28 +61,22 @@ fun QrScanner(onResult: (String) -> Unit, modifier: Modifier = Modifier) {
     AndroidView(factory = { previewView }, modifier = modifier)
 }
 
-/** Decodes QR codes from the Y (luminance) plane of YUV_420_888 frames. */
+/** Decodes QR codes from CameraX YUV_420_888 frames using native ZXing-C++. */
 class QrAnalyzer(private val onResult: (String) -> Unit) : ImageAnalysis.Analyzer {
-    private val reader = MultiFormatReader().apply {
-        setHints(mapOf(DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE), DecodeHintType.TRY_HARDER to true))
+    private val reader = BarcodeReader().apply {
+        options = options.copy(
+            formats = setOf(BarcodeReader.Format.QR_CODE),
+            tryHarder = true,
+            tryRotate = true,
+        )
     }
 
     override fun analyze(image: ImageProxy) {
         try {
-            val plane = image.planes[0]
-            val buffer = plane.buffer
-            val data = ByteArray(buffer.remaining())
-            buffer.get(data)
-            val source = PlanarYUVLuminanceSource(data, plane.rowStride, image.height, 0, 0, image.width, image.height, false)
-            val result = reader.decodeWithState(BinaryBitmap(HybridBinarizer(source)))
-            onResult(result.text)
-        } catch (_: NotFoundException) {
-            // no QR code in this frame
+            val text = image.use { reader.read(it).firstOrNull()?.text }
+            if (!text.isNullOrEmpty()) onResult(text)
         } catch (_: Exception) {
             // corrupt frame; keep scanning
-        } finally {
-            reader.reset()
-            image.close()
         }
     }
 }

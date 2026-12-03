@@ -11,14 +11,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Size
 import io.github.suqi8.coui.kmp.basic.Icon
-import me.saket.telephoto.subsamplingimage.SubSamplingImage
-import me.saket.telephoto.subsamplingimage.SubSamplingImageErrorReporter
-import me.saket.telephoto.subsamplingimage.SubSamplingImageSource
-import me.saket.telephoto.subsamplingimage.rememberSubSamplingImageState
-import me.saket.telephoto.subsamplingimage.util.canBeSubSampled
 import me.saket.telephoto.zoomable.ZoomableContentLocation
+import me.saket.telephoto.zoomable.coil3.ZoomableAsyncImage
+import me.saket.telephoto.zoomable.rememberZoomableImageState
 import me.saket.telephoto.zoomable.rememberZoomableState
 import me.saket.telephoto.zoomable.zoomable
+import coil3.request.ImageRequest
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -456,69 +454,36 @@ fun LocalFileBody(file: LocalFile, kind: FileKind, modifier: Modifier = Modifier
 
 // ---- image ------------------------------------------------------------------------------------------------
 
-private const val MAX_IMAGE_DIM = 3072
-
 /**
- * Pinch / double-tap zoom, pan and fling via Telephoto (Saket Narayan, Apache-2.0). JPEG / PNG / WebP / HEIF
- * are shown with `SubSamplingImage`: tiles are decoded at the zoom level on screen, so a 50-megapixel photo stays
- * sharp at full zoom without running out of memory. GIF / AVIF / BMP / ICO (not tileable by Android's region
- * decoder) are decoded once, down-sampled, and zoomed with `Modifier.zoomable`.
+ * Pinch / double-tap zoom, pan and fling via Telephoto + Coil 3. Telephoto automatically tiles
+ * sub-sampleable formats (JPEG / PNG / WebP / HEIF) and falls back to Coil 3 decoding + memory
+ * caching for everything else (GIF / AVIF / BMP / ICO).
  */
 @Composable
 private fun ZoomableImage(file: LocalFile, modifier: Modifier) {
     val context = LocalContext.current
-    val source = remember(file.uri) { SubSamplingImageSource.contentUriOrNull(file.uri) }
-    val tileable by produceState<Boolean?>(null, source) {
-        value = source != null && runCatching { source.canBeSubSampled(context) }.getOrDefault(false)
+    val zoom = rememberZoomableState(zoomSpec = PictureZoomSpec)
+    val imageState = rememberZoomableImageState(zoom)
+    var failed by remember(file.uri) { mutableStateOf(false) }
+    val request = remember(file.uri) {
+        ImageRequest.Builder(context)
+            .data(file.uri)
+            .listener(onError = { _, _ -> failed = true })
+            .build()
     }
-    var tilingFailed by remember(file.uri) { mutableStateOf(false) }
     Box(modifier.background(Color.Black), contentAlignment = Alignment.Center) {
+        ZoomableAsyncImage(
+            model = request,
+            contentDescription = file.name,
+            state = imageState,
+            contentScale = ContentScale.Fit,
+            onDoubleClick = PictureDoubleTap,
+            modifier = Modifier.fillMaxSize(),
+        )
         when {
-            tileable == null -> ImageMessage(stringResource(R.string.state_loading))
-            tileable == true && source != null && !tilingFailed -> TiledImage(file, source) { tilingFailed = true }
-            else -> DecodedZoomableImage(file)
+            failed -> ImageMessage(stringResource(R.string.viewer_image_failed))
+            !imageState.isImageDisplayed -> ImageMessage(stringResource(R.string.state_loading))
         }
-    }
-}
-
-@Composable
-private fun TiledImage(file: LocalFile, source: SubSamplingImageSource, onFailed: () -> Unit) {
-    val zoom = rememberZoomableState(zoomSpec = PictureZoomSpec)
-    val reporter = remember(onFailed) {
-        object : SubSamplingImageErrorReporter {
-            override fun onImageLoadingFailed(e: java.io.IOException, imageSource: SubSamplingImageSource) = onFailed()
-        }
-    }
-    val state = rememberSubSamplingImageState(imageSource = source, zoomableState = zoom, errorReporter = reporter)
-    SubSamplingImage(state = state, contentDescription = file.name, modifier = Modifier.fillMaxSize().zoomable(zoom, onDoubleClick = PictureDoubleTap))
-    if (!state.isImageDisplayed) ImageMessage(stringResource(R.string.state_loading))
-}
-
-@Composable
-private fun DecodedZoomableImage(file: LocalFile) {
-    val context = LocalContext.current
-    val bitmap by produceState<Result<ImageBitmap>?>(null, file.uri) {
-        value = withContext(Dispatchers.IO) {
-            runCatching {
-                val src = ImageDecoder.createSource(context.contentResolver, file.uri)
-                ImageDecoder.decodeBitmap(src) { decoder, info, _ ->
-                    // Large images are decoded at reduced size: bounded memory, still sharp when zoomed on a phone.
-                    val longSide = maxOf(info.size.width, info.size.height)
-                    if (longSide > MAX_IMAGE_DIM) decoder.setTargetSampleSize((longSide + MAX_IMAGE_DIM - 1) / MAX_IMAGE_DIM)
-                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                }.asImageBitmap()
-            }
-        }
-    }
-    val zoom = rememberZoomableState(zoomSpec = PictureZoomSpec)
-    val bmp = bitmap?.getOrNull()
-    LaunchedEffect(bmp) {
-        if (bmp != null) zoom.setContentLocation(ZoomableContentLocation.scaledToFitAndCenterAligned(Size(bmp.width.toFloat(), bmp.height.toFloat())))
-    }
-    when {
-        bitmap == null -> ImageMessage(stringResource(R.string.state_loading))
-        bmp == null -> ImageMessage(stringResource(R.string.viewer_image_failed))
-        else -> Image(bitmap = bmp, contentDescription = file.name, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().zoomable(zoom, onDoubleClick = PictureDoubleTap))
     }
 }
 

@@ -11,6 +11,7 @@ plugins {
     alias(libs.plugins.composeMultiplatform) apply false
     alias(libs.plugins.detekt)
     alias(libs.plugins.baselineprofile) apply false
+    alias(libs.plugins.metro) apply false
 }
 
 // detekt over SwitchTether's own Kotlin sources (third_party/ is excluded): a light config on top of

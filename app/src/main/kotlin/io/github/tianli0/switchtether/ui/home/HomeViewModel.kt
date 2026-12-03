@@ -16,6 +16,12 @@ import io.github.tianli0.switchtether.ui.common.Loadable
 import io.github.tianli0.switchtether.ui.common.loadable
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.ImmutableMap
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentMapOf
+import kotlinx.collections.immutable.toImmutableList
+import kotlinx.collections.immutable.toImmutableMap
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,31 +33,31 @@ import kotlinx.coroutines.launch
 
 data class HomeState(
     val connection: ConnectionState = ConnectionState.Unpaired,
-    val sessions: Loadable<List<SessionSummary>> = Loadable.Loading,
+    val sessions: Loadable<ImmutableList<SessionSummary>> = Loadable.Loading,
     val usageToday: Loadable<UsageSummary> = Loadable.Loading,
     val usageMonth: Loadable<UsageSummary> = Loadable.Loading,
     /** Today's phone activity (Phone activity page); null until read or on a desktop without it. */
     val statsToday: io.github.tianli0.switchtether.remote.protocol.StatsCounters? = null,
     /** Subscription quotas the desktop could read (Claude, Codex); unavailable ones are left out. */
-    val quotas: List<io.github.tianli0.switchtether.remote.protocol.QuotaView> = emptyList(),
+    val quotas: ImmutableList<io.github.tianli0.switchtether.remote.protocol.QuotaView> = persistentListOf(),
     /** Change in utilization percentage per tool and tier since the last cached reading. */
-    val quotaDeltas: Map<String, Map<String, Double>> = emptyMap(),
+    val quotaDeltas: ImmutableMap<String, ImmutableMap<String, Double>> = persistentMapOf(),
     /** Change in today's cost (USD) since the last cached reading, when positive. */
     val usageTodayDeltaUsd: Double? = null,
     /** A pull-to-refresh is in flight (the list stays visible). */
     val refreshing: Boolean = false,
     /** What runs inside each live session (sub-agents, background tasks), by session id. */
-    val activity: Map<String, SessionActivity> = emptyMap(),
+    val activity: ImmutableMap<String, SessionActivity> = persistentMapOf(),
     /** Set while [sessions] is an offline snapshot (see SessionsState.snapshotAtMs). */
     val snapshotAtMs: Long? = null,
 ) {
-    val live: List<SessionSummary> by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        sessions.valueOrNull.orEmpty().filter { it.isLive }.sortedWith(RECENT_FIRST)
+    val live: ImmutableList<SessionSummary> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        sessions.valueOrNull.orEmpty().filter { it.isLive }.sortedWith(RECENT_FIRST).toImmutableList()
     }
 
     /** Live sessions that wait for the user (approval / question / input): shown first on Home. */
-    val attention: List<SessionSummary> by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        live.filter { it.status == "waiting" || it.waitingFor != null }
+    val attention: ImmutableList<SessionSummary> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        live.filter { it.status == "waiting" || it.waitingFor != null }.toImmutableList()
     }
     val waitingCount: Int get() = attention.size
     private val notWaiting: List<SessionSummary> by lazy(LazyThreadSafetyMode.PUBLICATION) {
@@ -63,19 +69,19 @@ data class HomeState(
      * sub-agents or background tasks still running counts as working: the desktop's `activeTasks`,
      * or what Home's own Agent map poll found (older desktops).
      */
-    val running: List<SessionSummary> by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        notWaiting.filter { !it.isIdle(activeCount(it.id)) }
+    val running: ImmutableList<SessionSummary> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        notWaiting.filter { !it.isIdle(activeCount(it.id)) }.toImmutableList()
     }
 
     /** Live sessions sitting idle (process open, turn finished, nothing left running): listed apart so "running" means running. */
-    val idle: List<SessionSummary> by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        notWaiting.filter { it.isIdle(activeCount(it.id)) }
+    val idle: ImmutableList<SessionSummary> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        notWaiting.filter { it.isIdle(activeCount(it.id)) }.toImmutableList()
     }
 
     /** Sub-agents and background tasks Home saw running in a session (null: not polled). */
     fun activeCount(id: String): Int? = activity[id]?.let { it.agents.size + it.tasks.size }
-    val recent: List<SessionSummary> by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        sessions.valueOrNull.orEmpty().filter { !it.isLive }.sortedWith(RECENT_FIRST).take(MAX_RECENT_ROWS)
+    val recent: ImmutableList<SessionSummary> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        sessions.valueOrNull.orEmpty().filter { !it.isLive }.sortedWith(RECENT_FIRST).take(MAX_RECENT_ROWS).toImmutableList()
     }
 
     /** Ended sessions in the list: more than [recent] shows → a link to the Sessions tab. */
@@ -90,8 +96,8 @@ data class HomeState(
  * left running after the turn ended, or agents working in parallel, are visible without opening it.
  */
 data class SessionActivity(
-    val agents: List<io.github.tianli0.switchtether.remote.session.SubagentNode> = emptyList(),
-    val tasks: List<io.github.tianli0.switchtether.remote.session.BackgroundTaskNode> = emptyList(),
+    val agents: ImmutableList<io.github.tianli0.switchtether.remote.session.SubagentNode> = persistentListOf(),
+    val tasks: ImmutableList<io.github.tianli0.switchtether.remote.session.BackgroundTaskNode> = persistentListOf(),
 ) {
     val isEmpty: Boolean get() = agents.isEmpty() && tasks.isEmpty()
     val waiting: Boolean get() = agents.any { it.waiting == true }
@@ -99,8 +105,8 @@ data class SessionActivity(
     companion object {
         fun of(map: io.github.tianli0.switchtether.remote.session.AgentMap): SessionActivity = SessionActivity(
             // Waiting agents first: they need the user.
-            agents = map.agents.filter { it.isRunning() }.sortedByDescending { it.waiting == true },
-            tasks = map.backgroundTasks.filter { it.status == "running" || it.status == "pending" },
+            agents = map.agents.filter { it.isRunning() }.sortedByDescending { it.waiting == true }.toImmutableList(),
+            tasks = map.backgroundTasks.filter { it.status == "running" || it.status == "pending" }.toImmutableList(),
         )
     }
 }
@@ -155,7 +161,7 @@ class HomeViewModel(
     private val _state = MutableStateFlow(
         HomeState(
             connection = conn.state.value,
-            quotas = QUOTA_TOOLS.mapNotNull { t -> management.quotas.value[t]?.takeIf { q -> q.available && q.tiers.isNotEmpty() } },
+            quotas = QUOTA_TOOLS.mapNotNull { t -> management.quotas.value[t]?.takeIf { q -> q.available && q.tiers.isNotEmpty() } }.toImmutableList(),
         ),
     )
     val state: StateFlow<HomeState> = _state.asStateFlow()
@@ -180,7 +186,7 @@ class HomeViewModel(
         viewModelScope.launch {
             val cached = runCatching { sessions.cachedList() }.getOrNull()
             if (cached != null && cached.items.isNotEmpty()) {
-                _state.update { if (it.sessions is Loadable.Ready) it else it.copy(sessions = Loadable.Ready(cached.items), snapshotAtMs = io.github.tianli0.switchtether.ui.common.snapshotLabelFor(it.connection, cached.savedAtMs)) }
+                _state.update { if (it.sessions is Loadable.Ready) it else it.copy(sessions = Loadable.Ready(cached.items.toImmutableList()), snapshotAtMs = io.github.tianli0.switchtether.ui.common.snapshotLabelFor(it.connection, cached.savedAtMs)) }
             }
         }
         viewModelScope.launch {
@@ -202,12 +208,12 @@ class HomeViewModel(
                         _state.update { st ->
                             val list = st.sessions.valueOrNull ?: return@update st
                             val nextActivity = if (!ch.session.isLive || ch.session.activeTasks == 0) {
-                                st.activity - ch.session.id
+                                (st.activity - ch.session.id).toImmutableMap()
                             } else {
                                 st.activity
                             }
                             st.copy(
-                                sessions = Loadable.Ready(listOf(ch.session) + list.filter { it.id != ch.session.id }),
+                                sessions = Loadable.Ready((listOf(ch.session) + list.filter { it.id != ch.session.id }).toImmutableList()),
                                 activity = nextActivity,
                             )
                         }
@@ -224,8 +230,8 @@ class HomeViewModel(
                         _state.update { st ->
                             val list = st.sessions.valueOrNull ?: return@update st
                             st.copy(
-                                sessions = Loadable.Ready(list.filter { it.id != ch.id }),
-                                activity = st.activity - ch.id,
+                                sessions = Loadable.Ready(list.filter { it.id != ch.id }.toImmutableList()),
+                                activity = (st.activity - ch.id).toImmutableMap(),
                             )
                         }
                     }
@@ -246,12 +252,12 @@ class HomeViewModel(
         // Usage and quotas read by any screen (the Usage page included) show here too.
         viewModelScope.launch {
             management.quotas.collect { m ->
-                _state.update { it.copy(quotas = QUOTA_TOOLS.mapNotNull { t -> m[t]?.takeIf { q -> q.available && q.tiers.isNotEmpty() } }) }
+                _state.update { it.copy(quotas = QUOTA_TOOLS.mapNotNull { t -> m[t]?.takeIf { q -> q.available && q.tiers.isNotEmpty() } }.toImmutableList()) }
             }
         }
         viewModelScope.launch {
             management.quotaDeltas.collect { deltas ->
-                _state.update { it.copy(quotaDeltas = deltas) }
+                _state.update { it.copy(quotaDeltas = deltas.mapValues { (_, v) -> v.toImmutableMap() }.toImmutableMap()) }
             }
         }
         viewModelScope.launch {
@@ -323,7 +329,7 @@ class HomeViewModel(
         val live = _state.value.live.take(MAX_ACTIVITY_SESSIONS)
         val ids = live.map { it.id }.toSet()
         // Ended sessions drop their lines.
-        _state.update { st -> if (st.activity.keys.all { it in ids }) st else st.copy(activity = st.activity.filterKeys { it in ids }) }
+        _state.update { st -> if (st.activity.keys.all { it in ids }) st else st.copy(activity = st.activity.filterKeys { it in ids }.toImmutableMap()) }
         val now = System.nanoTime() / 1_000_000
         for (s in live) {
             if (only != null && s.id != only) continue
@@ -339,7 +345,7 @@ class HomeViewModel(
                     // An agent without an Agent map (or an older desktop): nothing to show.
                     return@launch
                 }
-                _state.update { st -> if (st.activity[s.id] == a) st else st.copy(activity = st.activity + (s.id to a)) }
+                _state.update { st -> if (st.activity[s.id] == a) st else st.copy(activity = (st.activity + (s.id to a)).toImmutableMap()) }
             }
         }
     }
@@ -371,9 +377,12 @@ class HomeViewModel(
         listReadAt = if (fetched is Loadable.Ready) nowMs() else null
         // The answer was read before these live changes: they stay on top of it.
         val r = if (fetched is Loadable.Ready && changed.isNotEmpty()) {
-            Loadable.Ready(changed.values.filterNotNull() + fetched.value.filter { it.id !in changed })
+            Loadable.Ready((changed.values.filterNotNull() + fetched.value.filter { it.id !in changed }).toImmutableList())
+        } else if (fetched is Loadable.Ready) {
+            Loadable.Ready(fetched.value.toImmutableList())
         } else {
-            fetched
+            @Suppress("UNCHECKED_CAST")
+            fetched as Loadable<ImmutableList<SessionSummary>>
         }
         // A failed refresh keeps the list that is already shown.
         _state.update {
@@ -381,7 +390,7 @@ class HomeViewModel(
                 r is Loadable.Failed && it.sessions is Loadable.Ready -> it
                 r is Loadable.Ready -> {
                     val clearIds = r.value.filter { s -> !s.isLive || s.activeTasks == 0 }.map { s -> s.id }.toSet()
-                    it.copy(sessions = r, activity = it.activity - clearIds, snapshotAtMs = null).markedOffline()
+                    it.copy(sessions = r, activity = (it.activity - clearIds).toImmutableMap(), snapshotAtMs = null).markedOffline()
                 }
                 else -> it.copy(sessions = r)
             }

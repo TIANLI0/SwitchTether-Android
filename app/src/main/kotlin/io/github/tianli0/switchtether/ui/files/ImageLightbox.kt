@@ -95,12 +95,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import coil3.request.ImageRequest
+import coil3.size.Size as CoilSize
 import me.saket.telephoto.flick.FlickToDismiss
 import me.saket.telephoto.flick.FlickToDismissState
 import me.saket.telephoto.flick.rememberFlickToDismissState
-import me.saket.telephoto.zoomable.ZoomableContentLocation
+import me.saket.telephoto.zoomable.coil3.ZoomableAsyncImage
+import me.saket.telephoto.zoomable.rememberZoomableImageState
 import me.saket.telephoto.zoomable.rememberZoomableState
-import me.saket.telephoto.zoomable.zoomable
 
 /**
  * Where a picture sat on screen before the lightbox opened (a thumbnail in a message, a picked
@@ -435,54 +437,79 @@ private fun LightboxPage(
     onZoomed: (Boolean) -> Unit,
 ) {
     val context = LocalContext.current
-    val bitmap by produceState<Result<ImageBitmap>?>(null, image) {
-        value = withContext(Dispatchers.IO) {
-            runCatching {
-                val source = when {
-                    image.bytes != null -> ImageDecoder.createSource(java.nio.ByteBuffer.wrap(image.bytes))
-                    image.local != null -> ImageDecoder.createSource(context.contentResolver, image.local.uri)
-                    image.path != null && loadBytes != null -> {
-                        val b = loadBytes(image.path) ?: error("not loaded")
-                        withContext(Dispatchers.Main) { onLoaded(b) }
-                        ImageDecoder.createSource(java.nio.ByteBuffer.wrap(b))
-                    }
-                    else -> error("no source")
+    val remoteBytes by produceState<Result<ByteArray>?>(null, image) {
+        value = if (image.bytes == null && image.local == null && image.path != null && loadBytes != null) {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val b = loadBytes(image.path) ?: error("not loaded")
+                    withContext(Dispatchers.Main) { onLoaded(b) }
+                    b
                 }
-                ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
-                    val longSide = maxOf(info.size.width, info.size.height)
-                    if (longSide > LIGHTBOX_MAX_DIM) decoder.setTargetSampleSize((longSide + LIGHTBOX_MAX_DIM - 1) / LIGHTBOX_MAX_DIM)
-                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                }.asImageBitmap()
             }
+        } else {
+            null
         }
     }
-    val zoom = rememberZoomableState(zoomSpec = PictureZoomSpec)
-    val decoded = bitmap?.getOrNull()
-    // Until the full picture is decoded its thumbnail stands in (same aspect, drawn the same way),
-    // so the opening transition has a picture from its first frame.
-    val bmp = decoded ?: image.origin?.thumbnail?.takeIf { bitmap == null }
-    LaunchedEffect(decoded) {
-        if (decoded != null) onDecoded(Size(decoded.width.toFloat(), decoded.height.toFloat()))
+    val model: Any? = when {
+        image.bytes != null -> image.bytes
+        image.local != null -> image.local.uri
+        else -> remoteBytes?.getOrNull()
     }
-    // The same rule as the Image's ContentScale.Fit. It was "scaled inside" (never up): a picture
-    // smaller than the screen (a 720px screenshot on a 1440px phone) was drawn 2x by the Image while
-    // the zoom state measured it at 1x, so it opened looking zoomed and cropped, and panned wrongly.
-    LaunchedEffect(bmp) {
-        if (bmp != null) zoom.setContentLocation(ZoomableContentLocation.scaledToFitAndCenterAligned(Size(bmp.width.toFloat(), bmp.height.toFloat())))
+    val loadFailed = image.bytes == null && image.local == null && (
+        (image.path == null || loadBytes == null) || (remoteBytes != null && remoteBytes?.isFailure == true)
+    )
+    var decodeFailed by remember(image) { mutableStateOf(false) }
+    val zoom = rememberZoomableState(zoomSpec = PictureZoomSpec)
+    val imageState = rememberZoomableImageState(zoom)
+    val request = remember(model) {
+        model?.let { data ->
+            ImageRequest.Builder(context)
+                .data(data)
+                .size(CoilSize(LIGHTBOX_MAX_DIM, LIGHTBOX_MAX_DIM))
+                .listener(
+                    onSuccess = { _, result ->
+                        val img = result.image
+                        if (img.width > 0 && img.height > 0) {
+                            onDecoded(Size(img.width.toFloat(), img.height.toFloat()))
+                        }
+                    },
+                    onError = { _, _ -> decodeFailed = true },
+                )
+                .build()
+        }
     }
     LaunchedEffect(zoom) {
         snapshotFlow { (zoom.zoomFraction ?: 0f) > 0.01f }.collect(onZoomed)
     }
+    val thumb = image.origin?.thumbnail
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        when {
-            bmp == null && bitmap == null -> LightboxMessage(stringResource(R.string.state_loading))
-            bmp == null -> LightboxMessage(stringResource(R.string.viewer_image_failed))
-            else -> Image(
-                bitmap = bmp,
+        if (request != null) {
+            ZoomableAsyncImage(
+                model = request,
                 contentDescription = image.name,
+                state = imageState,
                 contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxSize().zoomable(zoom, onClick = { onTap() }, onDoubleClick = PictureDoubleTap),
+                onClick = { onTap() },
+                onDoubleClick = PictureDoubleTap,
+                modifier = Modifier.fillMaxSize(),
             )
+        }
+        // Until Coil 3 + Telephoto displays the full picture, the thumbnail stands in so the opening
+        // morph has a picture from its first frame.
+        if (!imageState.isImageDisplayed && !loadFailed && !decodeFailed) {
+            if (thumb != null) {
+                Image(
+                    bitmap = thumb,
+                    contentDescription = image.name,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                LightboxMessage(stringResource(R.string.state_loading))
+            }
+        }
+        if (loadFailed || decodeFailed) {
+            LightboxMessage(stringResource(R.string.viewer_image_failed))
         }
     }
 }

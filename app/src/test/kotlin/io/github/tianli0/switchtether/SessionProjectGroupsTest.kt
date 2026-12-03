@@ -98,7 +98,7 @@ class SessionProjectGroupsTest {
     @Test
     fun aProjectFilterListsThatProjectFlat() {
         val sessions = listOf(past("a", "/home/me/app", 2), past("t", "/tmp/x", 1))
-        val st = SessionsState(items = Loadable.Ready(sessions), project = NO_PROJECT)
+        val st = SessionsState(items = Loadable.Ready(kotlinx.collections.immutable.persistentListOf(past("a", "/home/me/app", 2), past("t", "/tmp/x", 1))), project = NO_PROJECT)
         assertEquals(listOf("t"), st.visible.map { it.id })
         assertNull(st.serverProject)
         val rows = sessionListRows(st.visible, SessionScope.HISTORY, emptySet(), projectFilter = NO_PROJECT)

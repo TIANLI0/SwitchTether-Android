@@ -57,6 +57,8 @@ import io.github.tianli0.coui17.patterns.ChatBubble
 import io.github.tianli0.switchtether.ui.icons.AppIcons
 import io.github.tianli0.switchtether.ui.sessions.render.RenderContext
 import io.github.tianli0.switchtether.ui.theme.LocalDevColors
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.launch
 
 /** Rows that count as "messages" for the new-message pill. */
@@ -68,8 +70,8 @@ private fun TimelineRow.isMessage(): Boolean = when (this) {
 }
 
 /** Timeline rows + this phone's pending messages + the "正在回复…" placeholder. */
-fun chatRows(state: SessionDetailState): List<TimelineRow> =
-    state.timeline + state.outgoing.map { TimelineRow.Outgoing(it) } + (if (state.typing) listOf(TimelineRow.Typing) else emptyList())
+fun chatRows(state: SessionDetailState): ImmutableList<TimelineRow> =
+    (state.timeline + state.outgoing.map { TimelineRow.Outgoing(it) } + (if (state.typing) listOf(TimelineRow.Typing) else emptyList())).toImmutableList()
 
 /**
  * "Stick to bottom": while the user is at the end of the list, new rows and streaming growth keep it
