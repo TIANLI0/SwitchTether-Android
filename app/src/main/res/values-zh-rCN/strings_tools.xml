@@ -54,4 +54,12 @@
         <item quantity="other">再显示 %d 项</item>
     </plurals>
     <string name="tool_show_less">收起</string>
+    <string name="tool_label_action">操作</string>
+    <string name="tool_label_status">状态</string>
+    <string name="tool_label_log">任务日志</string>
+    <string name="tool_task_list">查看后台任务</string>
+    <string name="tool_task_status">查看任务状态</string>
+    <string name="tool_task_kill">停止后台任务</string>
+    <string name="tool_task_input">向任务发送输入</string>
+    <string name="tool_tasks_empty">暂无后台任务</string>
 </resources>

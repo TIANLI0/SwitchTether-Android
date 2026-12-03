@@ -2407,3 +2407,19 @@ session's agent, typed "@codex …", no offer without the feature or a folder), 
 fixture), `DelegationScreenshotTest` (`delegation-light`, `delegation-dark`, `delegation-composer`; actions reach
 the callbacks). Robolectric only; not yet seen on a device. The delegate sheet itself is not captured (a
 `PanelSheet` dialog).
+
+## Antigravity background task tools (2026-12-03)
+
+Conversation tool rows recognize `manage_task` separately from sub-agent tools.
+List/status/kill/send_input have localized action titles and labelled task ids and
+input; task list JSON and status headers/log output use native fields. The input
+keeps line breaks, including the final newline. Status-like text inside the log
+does not override the task header; unfamiliar replies keep the normal text output.
+The desktop updates the original background command and supplies its task log via
+the existing outputFile payload path. No new task-control API or wire model is added.
+Parser regression tests: `AgyTaskViewTest`. In an Android 16 emulator paired over
+mTLS to a Windows Remote Core test server with agy 1.5.23, a managed Antigravity
+session accepted a second message while replying and displayed the steering marker.
+The native question card submitted ALBATROSS and displayed the agent's subsequent
+response. A background PowerShell command showed its task ID, list and status cards,
+and completion output. Show output in the agent map loaded the same marker from the task log after the server restarted.

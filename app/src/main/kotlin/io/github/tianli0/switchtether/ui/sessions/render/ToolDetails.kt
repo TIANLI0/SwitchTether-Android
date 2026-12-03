@@ -96,6 +96,9 @@ private fun FieldLabel(text: String, modifier: Modifier = Modifier) {
 
 @Composable
 private fun labelText(f: ToolView.Field): String = when (f.label) {
+    ToolView.Label.ACTION -> stringResource(R.string.tool_label_action)
+    ToolView.Label.STATUS -> stringResource(R.string.tool_label_status)
+    ToolView.Label.LOG -> stringResource(R.string.tool_label_log)
     ToolView.Label.PATTERN -> stringResource(R.string.tool_label_pattern)
     ToolView.Label.PATH -> stringResource(R.string.tool_label_path)
     ToolView.Label.FILE_FILTER -> stringResource(R.string.tool_label_file_filter)
@@ -128,6 +131,20 @@ private fun labelText(f: ToolView.Field): String = when (f.label) {
 private fun FieldValue(v: ToolView.Value, ctx: RenderContext) {
     val onSurface = COUITheme.colorScheme.onSurface
     when (v) {
+        is ToolView.Value.TaskAction -> Text(taskActionText(v.action), style = COUITheme.textStyles.body2, color = onSurface)
+        is ToolView.Value.TaskStatus -> Text(
+            when (v.status.uppercase()) {
+                "RUNNING", "STARTING" -> stringResource(R.string.step_running)
+                "PENDING" -> stringResource(R.string.step_pending)
+                "DONE", "COMPLETED", "FINISHED", "SUCCESS" -> stringResource(R.string.step_completed)
+                "FAILED", "ERROR" -> stringResource(R.string.step_failed)
+                "CANCELLED", "CANCELED", "KILLED", "STOPPED", "INTERRUPTED" -> stringResource(R.string.step_interrupted)
+                "EMPTY" -> stringResource(R.string.tool_tasks_empty)
+                else -> v.status
+            },
+            style = COUITheme.textStyles.body2,
+            color = onSurface,
+        )
         is ToolView.Value.Text -> SelectionContainer {
             if (v.mono) {
                 Text(v.text, style = DevType.code, color = LocalDevColors.current.codeText)
@@ -172,6 +189,15 @@ private fun FieldValue(v: ToolView.Value, ctx: RenderContext) {
         )
         is ToolView.Value.Todos -> Todos(v.items)
     }
+}
+
+@Composable
+internal fun taskActionText(action: String): String = when (action.lowercase()) {
+    "list" -> stringResource(R.string.tool_task_list)
+    "status" -> stringResource(R.string.tool_task_status)
+    "kill" -> stringResource(R.string.tool_task_kill)
+    "send_input" -> stringResource(R.string.tool_task_input)
+    else -> action
 }
 
 @Composable

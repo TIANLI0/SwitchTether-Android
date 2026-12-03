@@ -227,7 +227,15 @@ fun ToolCall(item: RenderItem, ctx: RenderContext) {
         CollapsibleRow(
             icon = categoryIcon(category),
             iconTint = if (status == StepStatus.Failed) dev.danger else COUITheme.colorScheme.primary,
-            title = io.github.tianli0.switchtether.ui.sessions.stepTitle(item),
+            title = if (d.str("name") == "manage_task") {
+                val taskInput = d["input"].obj()
+                val action = io.github.tianli0.switchtether.remote.session.AgyTaskView.decode(taskInput?.str("Action", "action").orEmpty())
+                val taskId = taskInput?.str("TaskId", "taskId", "task_id")?.let {
+                    io.github.tianli0.switchtether.remote.session.AgyTaskView.decode(it).substringAfterLast('/')
+                }
+                listOfNotNull(taskActionText(action).takeIf { it.isNotBlank() }, taskId)
+                    .joinToString(": ").ifBlank { io.github.tianli0.switchtether.ui.sessions.stepTitle(item) }
+            } else io.github.tianli0.switchtether.ui.sessions.stepTitle(item),
             // A step at work: a pale band wipes through its title (Happy's busy title).
             titleModifier = Modifier.shimmer(status == StepStatus.Running || status == StepStatus.Pending),
             subtitle = listOfNotNull(

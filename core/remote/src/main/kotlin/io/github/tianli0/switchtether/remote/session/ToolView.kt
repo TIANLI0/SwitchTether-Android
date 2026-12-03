@@ -22,7 +22,7 @@ object ToolView {
     enum class Label {
         PATTERN, PATH, FILE_FILTER, FILE_TYPE, OUTPUT_MODE, OPTIONS, QUERY, URL, PROMPT, DESCRIPTION,
         AGENT_TYPE, MODEL, MESSAGE, RECIPIENT, SKILL, ARGUMENTS, TOOLS, ALLOWED_DOMAINS, BLOCKED_DOMAINS,
-        NAME, TASK, TODOS, CONTENT, SERVER, URI, OTHER,
+        NAME, TASK, TODOS, CONTENT, SERVER, URI, ACTION, STATUS, LOG, OTHER,
     }
 
     /** Search options shown as chips (Grep flags and their OpenCode / dsh equivalents). */
@@ -39,6 +39,8 @@ object ToolView {
         data class Options(val items: List<Pair<Opt, Long?>>) : Value
         data class Mode(val mode: OutputMode) : Value
         data class Todos(val items: List<Todo>) : Value
+        data class TaskAction(val action: String) : Value
+        data class TaskStatus(val status: String) : Value
     }
 
     data class Todo(val text: String, val status: String?)
@@ -108,6 +110,13 @@ object ToolView {
         }
 
         when {
+            lower == "manage_task" -> {
+                add(Label.ACTION, text("Action", "action")?.let { Value.TaskAction(AgyTaskView.decode(it).lowercase()) })
+                add(Label.TASK, text("TaskId", "taskId", "task_id")?.let { Value.Text(AgyTaskView.decode(it), mono = true) })
+                add(Label.CONTENT, (take("Input", "input")?.second as? JsonPrimitive)?.contentOrNull?.let {
+                    Value.Text(AgyTaskView.decode(it), mono = true)
+                })
+            }
             lower == "toolsearch" -> {
                 val q = text("query").orEmpty()
                 if (q.startsWith("select:")) {
@@ -229,7 +238,7 @@ object ToolView {
             "read" -> "read"
             "edit", "multiedit", "notebookedit" -> "edit"
             "write" -> "write"
-            "agent", "task", "spawn_agent" -> "task"
+            "agent", "task", "spawn_agent", "manage_task" -> "task"
             else -> null
         }
     }
@@ -289,6 +298,7 @@ object ToolView {
         val t = text?.trim().orEmpty()
         if (t.isEmpty()) return null
         val lower = toolName(name)
+        if (lower == "manage_task") return AgyTaskView.output(t)
         parseJson(t)?.let { json ->
             if (lower == "websearch") {
                 val results = json.obj()?.let { it["results"] ?: it["links"] }

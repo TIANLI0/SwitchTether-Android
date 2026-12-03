@@ -59,4 +59,12 @@
         <item quantity="other">Show %d more</item>
     </plurals>
     <string name="tool_show_less">Show less</string>
+    <string name="tool_label_action">Action</string>
+    <string name="tool_label_status">Status</string>
+    <string name="tool_label_log">Task log</string>
+    <string name="tool_task_list">List background tasks</string>
+    <string name="tool_task_status">Task status</string>
+    <string name="tool_task_kill">Stop background task</string>
+    <string name="tool_task_input">Send input to task</string>
+    <string name="tool_tasks_empty">No background tasks</string>
 </resources>
