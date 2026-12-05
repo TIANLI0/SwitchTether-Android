@@ -20,8 +20,8 @@ android {
         minSdk = 35
         // Android 17. Local network access needs ACCESS_LOCAL_NETWORK (requested at runtime).
         targetSdk = 37
-        versionCode = 66
-        versionName = "1.6.1"
+        versionCode = 67
+        versionName = "1.7.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // 64-bit ARM (ARMv8) devices only; smaller APK.
         ndk { abiFilters += "arm64-v8a" }
