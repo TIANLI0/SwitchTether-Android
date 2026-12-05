@@ -19,7 +19,7 @@ kotlinx-collections-immutable = "0.5.2"
 # coui17 runtime dependencies (from coui17 gradle/libs.versions.toml @ a51f957)
 androidx-navigationevent = "1.2.0"
 jetbrains-compose-window-size = "1.9.0"
-materialkolor-utilities = "5.0.1"  # 6.x removes DynamicScheme used by vendored coui17
+materialkolor-utilities = "6.0.0"
 
 # App
 androidx-activity = "1.13.0"

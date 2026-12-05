@@ -6,8 +6,7 @@ Living log so work survives context limits. Newest entries at the bottom of each
 - Gradle wrapper 9.9.2 from services.gradle.org, `distributionSha256Sum=971fcd71…c76b` (official
   `.sha256`); `gradle-wrapper.jar` sha256 `621008af…daf8` (regenerated with `./gradlew wrapper`).
 - AGP 9.5.2, Kotlin 2.4.21, Compose MP 1.12.2 (androidx.compose pinned 1.13.0, which needs compileSdk 37.2).
-  coui17 @ a51f957 upstream uses AGP 9.3.1 / Kotlin 2.4.10 / CMP 1.11.1; materialkolor stays on 5.0.1
-  because 6.x removes `DynamicScheme` used by coui-ui.
+  COUI17 uses Material Color Utilities 6.0.0 with the upstream theme implementation.
 - JDK 21 (`JAVA_HOME="C:\Program Files\Java\jdk-21"` per command). compileSdk 37.2, minSdk 35 (Android 15), targetSdk 36.
 - `local.properties` has `sdk.dir=D:/AndroidSDK` (gitignored).
 - Build: `JAVA_HOME=... ./gradlew :app:assembleDebug testDebugUnitTest :core:remote:test`
