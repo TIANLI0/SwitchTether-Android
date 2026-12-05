@@ -234,8 +234,6 @@ fun withoutRepeatedNotices(items: List<RenderItem>): List<RenderItem> {
     }
 }
 
-/** Approval requests / questions still waiting for an answer, oldest first (keys of their rows). */
-fun pendingRequestKeys(items: List<RenderItem>): List<String> = items.filter {
-    (it.event.kind == EventKinds.APPROVAL_REQUEST || it.event.kind == EventKinds.QUESTION) &&
-        it.event.data.bool("resolved") != true && it.resolution == null
-}.map { it.key }
+/** Unresolved request cards in conversation order, including requests from sub-agents. */
+internal fun pendingRequests(items: List<RenderItem>): ImmutableList<RenderItem> =
+    items.filter(RenderItem::isPendingRequest).toImmutableList()

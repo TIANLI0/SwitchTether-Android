@@ -998,6 +998,10 @@ class RemoteApi(
                 permissionModes = (root["permissionModes"] as? JsonArray).orEmpty().mapNotNull {
                     runCatching { ProtocolJson.decodeFromJsonElement(io.github.tianli0.switchtether.remote.protocol.PermissionModeOption.serializer(), it) }.getOrNull()
                 },
+                codexQueue = root["codexQueue"]?.let { runCatching { ProtocolJson.decodeFromJsonElement(AgentEvent.serializer(), it) }.getOrNull() },
+                codexGoal = root["codexGoal"] as? JsonObject,
+                codexGoalTs = root.str("codexGoalTs"),
+                codexGoalControls = root.bool("codexGoalControls") == true,
                 sessionTools = (root["sessionTools"] as? JsonArray).orEmpty().mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull },
             )
         }

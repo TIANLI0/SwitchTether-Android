@@ -38,6 +38,7 @@ enum class SlashAction {
 
     /** Put "/name " into the draft and let the user type the argument (or just send). */
     INSERT,
+    GOAL,
     OPEN_MODEL,
     OPEN_TOOLS,
     OPEN_PERMISSION,
@@ -255,6 +256,7 @@ val SessionDetailState.slashCommands: List<SlashEntry>
         // Codex: nothing to offer until its own list arrived (it holds every command it runs).
         if (agent == "codex" && desktopSlashCommands.isEmpty()) return emptyList()
         return forAgent(mergeSlashCommands(builtinSlashCommands(agent), desktopSlashCommands), agent)
+            .map { if (agent == "codex" && it.name == "goal" && detail.valueOrNull?.codexGoalControls == true) it.copy(action = SlashAction.GOAL) else it }
             .filter { entry ->
                 when (val a = slashActionFor(entry)) {
                     SlashAction.SEND, SlashAction.INSERT, SlashAction.HELP -> true
@@ -266,6 +268,7 @@ val SessionDetailState.slashCommands: List<SlashEntry>
                     SlashAction.EXPORT -> hasSessionTool(io.github.tianli0.switchtether.remote.session.ClaudeTools.EXPORT)
                     SlashAction.RENAME -> hasSessionTool(io.github.tianli0.switchtether.remote.session.ClaudeTools.RENAME)
                     SlashAction.SIDE_QUESTION -> hasSessionTool(io.github.tianli0.switchtether.remote.session.ClaudeTools.SIDE_QUESTION)
+                    SlashAction.GOAL -> canSend
                     SlashAction.OPEN_TOOLS -> hasAnyToolsPage
                 }
             }

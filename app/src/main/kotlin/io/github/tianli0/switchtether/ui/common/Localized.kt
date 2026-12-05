@@ -57,9 +57,11 @@ fun stepStatusLabel(status: StepStatus): String = stringResource(
 )
 
 @Composable
-fun waitingLabel(waitingFor: String): String = when {
+fun waitingLabel(waitingFor: String?): String = when {
+    waitingFor.isNullOrBlank() -> stringResource(R.string.pending_requests)
+    waitingFor == "question" -> stringResource(R.string.waiting_for_answer)
     io.github.tianli0.switchtether.remote.notify.isApprovalWait(waitingFor) -> stringResource(R.string.waiting_for_approval)
-    waitingFor == "input" || waitingFor == "question" -> stringResource(R.string.waiting_for_input)
+    waitingFor == "input" -> stringResource(R.string.waiting_for_input)
     else -> stringResource(R.string.waiting_for_other, waitingFor)
 }
 

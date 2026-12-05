@@ -59,11 +59,11 @@
     <string name="render_status_error">Error</string>
     <string name="render_status_idle">Idle</string>
 
-    <plurals name="pending_banner">
-        <item quantity="one">%1$d request is waiting for you</item>
-        <item quantity="other">%1$d requests are waiting for you</item>
-    </plurals>
-    <string name="pending_banner_action">View</string>
+    <string name="pending_requests">Pending requests</string>
+    <string name="waiting_for_answer">Needs an answer</string>
+    <string name="pending_view">View request</string>
+    <string name="pending_choose">Choose a request</string>
+    <string name="pending_request_count">%1$d pending</string>
 
     <string name="session_info">Session info</string>
     <string name="session_info_agent">Agent</string>
@@ -84,7 +84,7 @@
     <string name="cap_status_unknown">Unknown</string>
     <string name="origin_managed">Started from the phone</string>
     <string name="origin_external">On the computer</string>
-    <string name="waiting_for_approval">Waiting for approval</string>
+    <string name="waiting_for_approval">Needs approval</string>
     <string name="waiting_for_input">Waiting for input</string>
     <string name="waiting_for_other">Waiting: %1$s</string>
 

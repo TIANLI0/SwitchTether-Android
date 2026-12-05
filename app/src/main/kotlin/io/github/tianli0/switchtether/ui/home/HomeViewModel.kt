@@ -235,6 +235,7 @@ class HomeViewModel(
                             )
                         }
                     }
+                    is SessionChange.HistoryChanged -> refreshSessions()
                     SessionChange.ApprovalsChanged -> refreshSessions()
                     is SessionChange.Event -> {
                         val e = ch.event

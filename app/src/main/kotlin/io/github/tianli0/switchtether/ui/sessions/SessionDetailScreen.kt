@@ -40,7 +40,7 @@ import io.github.tianli0.switchtether.remote.protocol.obj
 import io.github.tianli0.switchtether.remote.protocol.long
 import io.github.tianli0.switchtether.remote.protocol.double
 import io.github.tianli0.coui17.patterns.StatFigure
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -95,6 +95,8 @@ import androidx.compose.ui.input.key.type
 import io.github.tianli0.switchtether.ui.keys.chord
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -108,11 +110,13 @@ import io.github.suqi8.coui.kmp.basic.RotatingProgressIndicator
 import io.github.suqi8.coui.kmp.basic.SmallTitle
 import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.basic.TextButton
-import io.github.suqi8.coui.kmp.basic.TopTips
 import io.github.suqi8.coui.kmp.basic.cardListPositionOf
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import io.github.tianli0.switchtether.R
+import io.github.tianli0.switchtether.domain.needsAttention
 import io.github.tianli0.switchtether.remote.protocol.Capability
+import io.github.tianli0.switchtether.remote.protocol.ControlLevel
+import io.github.tianli0.switchtether.remote.protocol.EventKinds
 import io.github.tianli0.switchtether.remote.protocol.SessionDetail
 import io.github.tianli0.switchtether.remote.protocol.bool
 import io.github.tianli0.switchtether.remote.protocol.str
@@ -217,7 +221,7 @@ fun SessionDetailScreen(
     // every card of the conversation while the desktop applies it.
     val switchLabelForBusy = stringResource(R.string.model_switch_label)
     val cardsBusy = busy != null && busy != switchLabelForBusy && busy != permissionLabel
-    val ctx = remember(state.detail.valueOrNull?.capabilities, state.online, agent, summary?.cwd, cardsBusy, claudeTools, backgrounding) {
+    val ctx = remember(state.detail.valueOrNull?.capabilities, state.canQueue, state.online, agent, summary?.cwd, cardsBusy, claudeTools, backgrounding) {
         val caps = state.detail.valueOrNull?.capabilities
         RenderContext(
             agent = agent,
@@ -245,6 +249,9 @@ fun SessionDetailScreen(
                 }
                 vm.answer(label, rid, answers, action)
             },
+            onDraftAnswer = if (agent == "codex" && (state.canSend || state.canQueue)) { answer ->
+                vm.setDraft(listOf(vm.draft.value.trimEnd(), answer).filter(String::isNotEmpty).joinToString("\n"))
+            } else null,
             onLoadPayload = vm::loadPayload,
             payloadOf = { vm.payloads[it] },
             onOpenSubagent = if (agent in SUBAGENT_AGENTS) {
@@ -380,6 +387,7 @@ fun SessionDetailScreen(
     RewindDialog(state.rewind, onConfirm = vm::confirmRewind, onDismiss = vm::dismissRewind)
     // Slash commands: what the phone does itself opens here; the rest is a message (view model).
     var showSlashHelp by rememberSaveable { mutableStateOf(false) }
+    var showGoal by rememberSaveable(sessionId) { mutableStateOf(false) }
     var showSlashRename by rememberSaveable { mutableStateOf(false) }
     // Hidden while the tools are gone (offline, process ended): it must not pop up again by itself later.
     val canRename = state.hasSessionTool(io.github.tianli0.switchtether.remote.session.ClaudeTools.RENAME)
@@ -396,6 +404,7 @@ fun SessionDetailScreen(
                 dismissIme()
                 showPermission = true
             }
+            SlashAction.GOAL -> { dismissIme(); showGoal = true }
             SlashAction.RENAME -> showSlashRename = true
             SlashAction.HELP -> {
                 dismissIme()
@@ -414,6 +423,13 @@ fun SessionDetailScreen(
             onSlashCommand(it)
         },
         onDismiss = { showSlashHelp = false },
+    )
+    CodexGoalSheet(
+        show = showGoal,
+        goal = state.currentCodexGoal,
+        canControl = state.canSend && state.detail.valueOrNull?.codexGoalControls == true && !cardsBusy,
+        onCommand = { vm.send(it, preserveDraft = true) },
+        onDismiss = { showGoal = false },
     )
     SlashRenameDialog(
         show = showSlashRename && canRename,
@@ -541,6 +557,9 @@ fun SessionDetailScreen(
             )
         },
         onSlashCommand = onSlashCommand,
+        onOpenGoal = { dismissIme(); showGoal = true },
+        onGoalCommand = if (state.canSend && state.detail.valueOrNull?.codexGoalControls == true && !cardsBusy)
+            { command -> vm.send(command, preserveDraft = true) } else null,
         delegation = remember(vm) {
             DelegationActions(
                 onPickAgent = vm::pickDelegateAgent,
@@ -615,11 +634,17 @@ fun SessionDetailScreen(
         },
         onDismiss = { pendingLink = null },
     )
+    val approvalEvent = pendingApproval?.first?.let { id -> state.pendingApprovalEvent(id) }
+    LaunchedEffect(pendingApproval, approvalEvent) {
+        if (approvalEvent == null) pendingApproval = null
+    }
     ApprovalSheet(
-        pending = pendingApproval,
-        request = pendingApproval?.first?.let { rid -> state.log.events.lastOrNull { it.data.str("requestId") == rid } },
+        pending = pendingApproval.takeIf { approvalEvent != null },
+        request = approvalEvent,
         onConfirm = {
-            pendingApproval?.let { (rid, decision, label) -> vm.resolveApproval("$approveLabel: $label", rid, decision) }
+            pendingApproval?.let { (rid, decision, label) ->
+                if (vm.state.value.pendingApprovalEvent(rid) != null) vm.resolveApproval("$approveLabel: $label", rid, decision)
+            }
             pendingApproval = null
         },
         onDismiss = { pendingApproval = null },
@@ -685,6 +710,8 @@ fun SessionDetailContent(
     permissionMenu: @Composable () -> Unit = {},
     /** A command picked from the "/" panel (null = no panel). */
     onSlashCommand: ((SlashEntry) -> Unit)? = null,
+    onOpenGoal: (() -> Unit)? = null,
+    onGoalCommand: ((String) -> Unit)? = null,
     /** "@agent" in the composer (null = not offered). */
     delegation: DelegationActions? = null,
     /** This session does a task delegated from another one: its capsule opens that session. */
@@ -733,14 +760,24 @@ fun SessionDetailContent(
     // newest page of events), surface a capsule so the Agent map is always reachable.
     val extraRunning = (reportedActive - subagentRunning - logBgTasks.second).coerceAtLeast(0)
     val backgroundTasks = (logBgTasks.first + extraRunning) to (logBgTasks.second + extraRunning)
-    // The read-only tip explains once; the read-only composer bar keeps saying it afterwards.
-    val appCtx = androidx.compose.ui.platform.LocalContext.current.applicationContext
-    val hints = remember(appCtx) { (appCtx as? io.github.tianli0.switchtether.SwitchTetherApp)?.container?.hintPrefs }
-    var tipDismissed by rememberSaveable { mutableStateOf(hints?.getBoolean("readonly_tip_dismissed", false) == true) }
+    val statusText = summary?.let { s ->
+        when {
+            state.pending.size > 1 -> stringResource(R.string.pending_request_count, state.pending.size)
+            state.pending.size == 1 -> requestTypeLabel(state.pending.first())
+            s.needsAttention -> waitingLabel(s.waitingFor)
+            s.isLive -> sessionStatusLabel(s, subagentRunning + backgroundTasks.second)
+            s.status == "error" -> statusLabel(s.status)
+            else -> stringResource(R.string.badge_ended)
+        }
+    }.orEmpty()
+    var showPending by rememberSaveable(state.sessionId) { mutableStateOf(false) }
+    var requestKey by remember(state.sessionId) { mutableStateOf<String?>(null) }
+    LaunchedEffect(state.pending.isEmpty()) {
+        if (state.pending.isEmpty()) showPending = false
+    }
     val listState = rememberLazyListState()
     // Shared by the list (follows the newest message) and the floating "back to latest" pill.
     val follow = rememberFollowState()
-    val scope = rememberCoroutineScope()
     val displayTitle = summary?.let { io.github.tianli0.switchtether.ui.common.sessionDisplayTitle(it) } ?: initialTitle ?: stringResource(R.string.session_unnamed)
     Page(
         title = displayTitle,
@@ -753,14 +790,14 @@ fun SessionDetailContent(
         } ?: "",
         onBack = onBack,
         actions = {
-            // Live Update tracking (Fluid Cloud) stays in the title bar; the other functions are
-            // capsules in the row over the conversation.
-            if (summary != null && (summary.isLive || pinned)) {
-                ToolbarIcon(
-                    if (pinned) AppIcons.Unpin else AppIcons.Pin,
-                    stringResource(if (pinned) R.string.pin_remove else R.string.pin_add),
-                    onTogglePin,
-                )
+            Row(Modifier.testTag("session-toolbar-actions")) {
+                if (summary != null && (summary.isLive || pinned)) {
+                    ToolbarIcon(
+                        if (pinned) AppIcons.Unpin else AppIcons.Pin,
+                        stringResource(if (pinned) R.string.pin_remove else R.string.pin_add),
+                        onTogglePin,
+                    )
+                }
             }
         },
         modifier = Modifier.imePadding(),
@@ -771,49 +808,6 @@ fun SessionDetailContent(
         ownBarMaterial = true,
     ) {
         val topInset = io.github.tianli0.coui17.patterns.LocalPageTopInset.current
-        // Notices that used to take rows above the list now float over its top, under the title bar.
-        val topNotices: @Composable () -> Unit = {
-        ConnectionBanner(state.connection, onRetryConnection)
-        io.github.tianli0.switchtether.ui.common.OfflineSnapshotNotice(state.snapshotAtMs)
-        val d = state.detail.valueOrNull
-        if (d != null && state.online && !state.detailFromCache && !state.canSend) {
-            val readOnly = !d.summary.managed && d.summary.origin != "managed" && d.summary.controlLevel != io.github.tianli0.switchtether.remote.protocol.ControlLevel.FULL
-            val tip = if (readOnly) stringResource(R.string.session_readonly_tip) else stringResource(R.string.session_blocked_tip, capStatusLabel(state.cap(Capability.SEND_MESSAGE)))
-            // On a short screen (landscape) the tip is left out: the composer already reads
-            // "read-only on the phone", and title + tip + capsules took half the height.
-            val shortScreen = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 480
-            TopTips(
-                text = tip,
-                visible = !tipDismissed && !shortScreen,
-                startIcon = { Icon(AppIcons.Info, contentDescription = null, tint = COUITheme.colorScheme.onSurfaceSecondary, modifier = Modifier.size(20.dp)) },
-                onClose = {
-                    tipDismissed = true
-                    hints?.edit()?.putBoolean("readonly_tip_dismissed", true)?.apply()
-                },
-                title = null,
-                ignoreText = null,
-                onIgnore = null,
-                marqueeEnabled = false,
-                content = { Text(tip, style = COUITheme.textStyles.footnote1, color = COUITheme.colorScheme.onSurfaceSecondary, maxLines = 4) },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("readonly-tip"),
-            )
-        }
-        // Folds away once the last request is answered, still showing the count it had.
-        val pendingShown = io.github.tianli0.switchtether.ui.common.rememberLast(state.pending.size.takeIf { it > 0 })
-        io.github.tianli0.switchtether.ui.common.NoticeVisibility(state.pending.isNotEmpty()) {
-            val n = pendingShown ?: 1
-            TopTips(
-                text = pluralStringResource(R.plurals.pending_banner, n, n),
-                startIcon = { Icon(AppIcons.Lock, contentDescription = null, tint = COUITheme.colorScheme.onSurfaceSecondary, modifier = Modifier.size(20.dp)) },
-                actionText = stringResource(R.string.pending_banner_action),
-                onAction = {
-                    val idx = state.timeline.indexOfFirst { it.key == state.pending.firstOrNull() }
-                    if (idx >= 0) scope.launch { listState.animateScrollToItem(idx + timelineRowOffset(state.hasMoreBefore, state.olderFailed)) }
-                },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("pending-banner"),
-            )
-        }
-        }
         // The conversation runs the full height of the page and scrolls under the capsules at its
         // top and the composer at its bottom. Both float over it as frosted glass: the list is
         // recorded as a backdrop layer that they blur (they are its siblings, never inside it).
@@ -857,7 +851,7 @@ fun SessionDetailContent(
                         LoadingState(stringResource(R.string.state_loading), Modifier.padding(top = topOverlay))
                     }
                     is Loadable.Failed -> ErrorState(ev.error.title(), Modifier.padding(top = topOverlay), ev.error.detail, stringResource(R.string.action_retry), onReload)
-                    is Loadable.Ready -> EventList(state, usageCtx, listState, follow, onLoadOlder, onToggleSteps, onRetryOutgoing, onDeleteOutgoing, onEditOutgoing, onWithdrawOutgoing, bottomInset = composerHeight, topInset = topOverlay)
+                    is Loadable.Ready -> EventList(state, usageCtx, listState, follow, onLoadOlder, onToggleSteps, onRetryOutgoing, onDeleteOutgoing, onEditOutgoing, onWithdrawOutgoing, bottomInset = composerHeight, topInset = topOverlay, requestKey = requestKey, onRequestLocated = { requestKey = null })
                 }
             }
             CompositionLocalProvider(LocalGlassBackdrop provides chatBackdrop) {
@@ -870,10 +864,16 @@ fun SessionDetailContent(
                     extraHeight = HEADER_TAPER,
                 ) {
                     Column(Modifier.fillMaxWidth().padding(top = topInset)) {
-                        topNotices()
+                        ConnectionBanner(state.connection, onRetryConnection)
+                        io.github.tianli0.switchtether.ui.common.OfflineSnapshotNotice(state.snapshotAtMs)
                         StatusChipRow(
                             state,
                             onInfo = { showInfo = true },
+                            statusText = statusText,
+                            onPending = {
+                                val single = state.pending.singleOrNull()
+                                if (single != null) requestKey = single.key else showPending = state.pending.isNotEmpty()
+                            },
                             onOpenSubagents = onOpenSubagentTree?.takeIf { hasAgents },
                             subagentCount = subagentCount,
                             subagentRunning = subagentRunning,
@@ -909,7 +909,7 @@ fun SessionDetailContent(
                     io.github.tianli0.coui17.patterns.GlassGroup(Modifier.fillMaxWidth()) {
                         Composer(
                             state, busy, onDraft, onSend, onInterrupt, onContinue, onPickImage, onRemoveImage, onRemoveAttachment, onModelClick, onPermissionClick,
-                            permissionMenu = permissionMenu,
+                            permissionMenu = permissionMenu, onOpenGoal = onOpenGoal, onGoalCommand = onGoalCommand,
                             onViewImage = { ctx.onViewImage?.invoke(it) }, onSlashCommand = onSlashCommand, onSlashPanelHeight = { slashPanelPx = it },
                             delegation = delegation, onMentionPanelHeight = { mentionPanelPx = it },
                             onPickFileMention = onPickFileMention, onFilePanelHeight = { filePanelPx = it },
@@ -927,11 +927,21 @@ fun SessionDetailContent(
             )
         }
     }
+    PendingRequestsSheet(
+        show = showPending && state.pending.isNotEmpty(),
+        requests = state.pending,
+        onSelect = { key -> showPending = false; requestKey = key },
+        onDismiss = { showPending = false },
+    )
     SessionInfoSheet(
+        replyNote = if (summary != null && state.online && !state.detailFromCache && !state.canSend) {
+            if (!summary.managed && summary.origin != "managed" && summary.controlLevel != ControlLevel.FULL) stringResource(R.string.session_readonly_tip)
+            else stringResource(R.string.session_blocked_tip, capStatusLabel(state.cap(Capability.SEND_MESSAGE)))
+        } else null,
         show = showInfo,
         detail = state.detail.valueOrNull,
         activity = state.rollingStatus?.data?.takeIf { it.str("state") !in setOf("idle", "completed", null) }?.let { listOfNotNull(statusStateLabel(it.str("state")).ifEmpty { null }, it.str("detail")).joinToString(" · ") },
-        activeFallback = subagentRunning + backgroundTasks.second,
+        statusText = statusText,
         costLabel = usageBreakdown?.let { costChipLabel(it) },
         // The cost sheet opens over the page, not over this sheet.
         onOpenCost = { showInfo = false; showCost = true },
@@ -954,7 +964,7 @@ fun SessionDetailContent(
  * Capsules floating over the top of the conversation: what it is doing (or what it waits for),
  * then what can be opened (terminal, sub-agents, background tasks, session tools, the Harness web
  * UI, branch, this turn's changes; the permission mode shows in the composer below). No background
- * and no row of their own; messages scroll underneath. Only the capsules take touches; tapping the row opens the info sheet, which
+ * and no row of their own; messages scroll underneath. The status capsule opens the info sheet, which
  * holds what the title bar already says or rarely matters (project, model, how it is attached, how
  * far the phone may act, cost).
  */
@@ -962,6 +972,8 @@ fun SessionDetailContent(
 private fun StatusChipRow(
     state: SessionDetailState,
     onInfo: () -> Unit,
+    statusText: String,
+    onPending: () -> Unit,
     modifier: Modifier = Modifier,
     onOpenSubagents: (() -> Unit)? = null,
     subagentCount: Int = 0,
@@ -980,42 +992,52 @@ private fun StatusChipRow(
     val s = state.detail.valueOrNull?.summary ?: return
     val terminalLabel = stringResource(R.string.open_terminal)
     val toolsLabel = stringResource(R.string.tools_open)
-    Column(
-        modifier.padding(horizontal = 8.dp, vertical = 2.dp).clip(SquircleShape(18.dp))
-            .clickable(role = Role.Button, onClickLabel = stringResource(R.string.session_info), onClick = onInfo).padding(vertical = 6.dp)
-            .testTag("session-info-row"),
+    Row(
+        modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        // The header already blurs the chat below. Draw each capsule without a second shadow.
+        // A finished turn with sub-agents / background tasks still running is not idle: it says
+        // so (the desktop's `activeTasks`, else what this page's log shows running).
+        val activeFallback = subagentRunning + backgroundTasks.second
+        val pending = state.pending
+        val waiting = s.needsAttention || pending.isNotEmpty()
+        val shownStatus = if (waiting) "waiting" else s.displayStatus(activeFallback)
+        val statusColor = if (s.isLive || shownStatus == "error") sessionStatusColor(shownStatus) else dev.neutral
+        val dotColor by androidx.compose.animation.animateColorAsState(statusColor, androidx.compose.animation.core.tween(220), label = "status-chip-dot")
+        val infoLabel = stringResource(R.string.session_info)
+        val actionLabel = stringResource(if (pending.size > 1) R.string.pending_choose else R.string.pending_view)
+        InfoChip(
+            statusText,
+            dot = dotColor,
+            leading = if (pending.isEmpty()) null else ({
+                val glyph = when {
+                    pending.size > 1 -> AppIcons.Plan
+                    pending.first().event.kind == EventKinds.QUESTION -> AppIcons.Question
+                    else -> AppIcons.Lock
+                }
+                Icon(glyph, contentDescription = null, tint = dotColor, modifier = Modifier.size(16.dp))
+            }),
+            working = s.isLive && shownStatus in WORKING_STATUSES,
+            modifier = Modifier.widthIn(max = 180.dp)
+                .animateContentSize(androidx.compose.animation.core.tween(200, easing = io.github.suqi8.coui.kmp.anim.COUIEase))
+                .testTag("chip-status")
+                .combinedClickable(
+                    role = Role.Button,
+                    onClickLabel = if (pending.isEmpty()) infoLabel else actionLabel,
+                    onClick = if (pending.isEmpty()) onInfo else onPending,
+                    onLongClickLabel = infoLabel.takeIf { pending.isNotEmpty() },
+                    onLongClick = onInfo.takeIf { pending.isNotEmpty() },
+                )
+                .semantics { if (pending.isNotEmpty()) liveRegion = LiveRegionMode.Polite },
+        )
+        // Keep the status and its request shortcut in reach while the user browses the other capsules.
         val chipScroll = rememberScrollState()
-        Row(Modifier.edgeFade(chipScroll).horizontalScroll(chipScroll).padding(horizontal = 8.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            // A finished turn with sub-agents / background tasks still running is not idle: it says
-            // so (the desktop's `activeTasks`, else what this page's log shows running).
-            val activeFallback = subagentRunning + backgroundTasks.second
-            val shownStatus = if (s.waitingFor != null) "waiting" else s.displayStatus(activeFallback)
-            val statusColor = if (s.isLive || shownStatus == "error") sessionStatusColor(shownStatus) else dev.neutral
-            // One capsule for the state: what it waits for says more than "waiting" next to it.
-            val waitingFor = s.waitingFor
-            val statusText = when {
-                waitingFor != null -> waitingLabel(waitingFor)
-                shownStatus == "error" || s.isLive && shownStatus == "waiting" -> statusLabel(shownStatus)
-                s.isLive -> sessionStatusLabel(s, activeFallback)
-                else -> stringResource(R.string.badge_ended)
-            }
-            // While the agent (or work it left running) is busy, the capsule's words shimmer.
-            val working = s.isLive && waitingFor == null && shownStatus in WORKING_STATUSES
-            val dotColor by androidx.compose.animation.animateColorAsState(
-                if (waitingFor != null) dev.warn else statusColor,
-                androidx.compose.animation.core.tween(220),
-                label = "status-chip-dot",
-            )
-            InfoChip(
-                statusText,
-                dot = dotColor,
-                working = working,
-                modifier = Modifier
-                    .animateContentSize(androidx.compose.animation.core.tween(200, easing = io.github.suqi8.coui.kmp.anim.COUIEase))
-                    .testTag("chip-status"),
-            )
+        Row(
+            Modifier.weight(1f).edgeFade(chipScroll).horizontalScroll(chipScroll).padding(end = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             ChipVisibility(onOpenTerminal != null) {
                 if (onOpenTerminal != null) InfoChip(terminalLabel, icon = AppIcons.Terminal, onClick = onOpenTerminal, accent = dev.ok)
             }
@@ -1150,12 +1172,16 @@ private fun EventList(
     bottomInset: androidx.compose.ui.unit.Dp = 0.dp,
     /** Height of the title bar, notices and capsules floating over the list's top. */
     topInset: androidx.compose.ui.unit.Dp = 0.dp,
+    requestKey: String?,
+    onRequestLocated: () -> Unit,
 ) {
     // Remembered: the state also changes on every keystroke in the composer (draft), and the rows only
     // depend on these three fields; rebuilding them copied the whole timeline each time.
     val rows = remember(state.timeline, state.outgoing, state.typing) { chatRows(state) }
     TimelineList(
         listKey = state.sessionId,
+        requestKey = requestKey,
+        onRequestLocated = onRequestLocated,
         rows = rows,
         ctx = ctx,
         listState = listState,

@@ -49,6 +49,27 @@ class SessionRacesTest {
     // ---- log: load / older page / catch-up ---------------------------------------------------------
 
     @Test
+    fun revertReplacesThePageAndPreservesEventsAfterInvalidation() = runTest(dispatcher) {
+        val retained = event("keep", 1, "user_message", """{"text":"keep"}""")
+        val discarded = event("remove", 2, "assistant_message", """{"text":"reverted"}""")
+        val repo = FakeSessionRepository().apply {
+            detail = SessionDetail(summary(agent = "codex"), caps(), emptyList())
+            events = listOf(retained, discarded)
+        }
+        val vm = detailVm(repo)
+        advanceUntilIdle()
+        assertTrue(vm.state.value.log["remove"] != null)
+        repo.events = listOf(retained)
+        val gate = CompletableDeferred<Unit>()
+        repo.eventsGate = gate
+        repo.changeFlow.emit(SessionChange.HistoryChanged("s1"))
+        repo.changeFlow.emit(SessionChange.Event(event("new", 3, "assistant_message", """{"text":"latest"}""")))
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf("keep", "new"), vm.state.value.log.events.map { it.id })
+    }
+
+    @Test
     fun liveEventsThatArriveWhileTheNewestPageIsInFlightSurvive() = runTest(dispatcher) {
         val gate = CompletableDeferred<Unit>()
         val repo = FakeSessionRepository().apply {

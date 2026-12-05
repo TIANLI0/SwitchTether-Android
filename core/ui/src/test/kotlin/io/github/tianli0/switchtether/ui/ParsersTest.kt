@@ -225,6 +225,27 @@ class UnifiedDiffTest {
         assertEquals(DiffLine.Type.META, lines[5].type)
     }
 
+    @Test fun aggregateDiffLabelsTextAndMetadataOnlyFiles() {
+        val diff = """
+            diff --git a/one b/one
+            --- a/one
+            +++ b/one
+            @@ -1 +1 @@
+            -before
+            +after
+            diff --git a/two b/renamed
+            similarity index 100%
+            rename from two
+            rename to renamed
+            diff --git a/img.png b/img.png
+            Binary files a/img.png and b/img.png differ
+        """.trimIndent()
+        val files = UnifiedDiff.parse(diff, includeFileHeaders = true)
+        assertEquals(listOf("one"), files[0].headers)
+        assertEquals(listOf("a/two b/renamed", "rename from two", "rename to renamed"), files[1].headers)
+        assertEquals("Binary files a/img.png and b/img.png differ", files[2].headers.last())
+    }
+
     @Test
     fun multipleFilesAndNewFile() {
         val diff = "--- /dev/null\n+++ b/new.txt\n@@ -0,0 +1 @@\n+hello\n--- a/old.txt\n+++ /dev/null\n@@ -1 +0,0 @@\n-bye\n"

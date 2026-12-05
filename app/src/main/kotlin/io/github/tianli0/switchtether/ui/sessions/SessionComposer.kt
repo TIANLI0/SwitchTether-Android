@@ -175,6 +175,8 @@ internal fun Composer(
     permissionMenu: @Composable () -> Unit = {},
     onViewImage: (io.github.tianli0.switchtether.ui.sessions.render.ImagePreview) -> Unit = {},
     onSlashCommand: ((SlashEntry) -> Unit)? = null,
+    onOpenGoal: (() -> Unit)? = null,
+    onGoalCommand: ((String) -> Unit)? = null,
     onSlashPanelHeight: (Int) -> Unit = {},
     delegation: DelegationActions? = null,
     onMentionPanelHeight: (Int) -> Unit = {},
@@ -186,6 +188,7 @@ internal fun Composer(
 ) {
     val draft = draftFlow?.collectAsStateWithLifecycle()?.value ?: state.draft
     val s = state.detail.valueOrNull?.summary
+    val goal = state.currentCodexGoal
     Column(
         Modifier
             .fillMaxWidth()
@@ -198,6 +201,8 @@ internal fun Composer(
         val blocked = state.online && !state.detailFromCache && !state.canSend && state.detail is Loadable.Ready &&
             s?.controlLevel != io.github.tianli0.switchtether.remote.protocol.ControlLevel.FULL
         if (blocked) {
+            CodexDesktopQueue(state)
+            if (goal != null) CodexGoalStrip(goal, onOpenGoal, null)
             // Read-only: say so plainly instead of showing a dead input field.
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 44.dp).glassSurface(RoundedCornerShape(22.dp)).padding(start = 16.dp, end = 8.dp),
@@ -346,7 +351,10 @@ internal fun Composer(
             onIntake?.let { intake -> composerContentListener(onHover = onDropHover, onFiles = { intake(it, true) }) }
         }
         val stopLabel = stringResource(R.string.session_interrupt)
+        CodexDesktopQueue(state)
+        if (goal != null) CodexGoalStrip(goal, onOpenGoal, onGoalCommand)
         ComposerCard(
+            modifier = Modifier.testTag("composer-card"),
             value = draft,
             onValueChange = onDraft,
             placeholder = when {

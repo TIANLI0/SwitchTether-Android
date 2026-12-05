@@ -50,6 +50,27 @@ class ProtocolFixturesTest {
     }
 
     @Test
+    fun desktopQueueIsReadFromDetailAndDoesNotDuplicateInTheMainTranscript() {
+        val fixture = ProtocolJson.parseToJsonElement(fixture("codex_thread_updates.json")).jsonObject
+        val detail = RemoteApi.parseSessionDetail(ProtocolJson.parseToJsonElement("""{"id":"codex:fixture","agent":"codex","codexQueue":${fixture["codexQueue"]}}"""))
+        val events = ProtocolJson.decodeFromString<List<io.github.tianli0.switchtether.remote.protocol.AgentEvent>>(fixture.getValue("events").toString())
+        assertEquals(events.first(), detail.codexQueue)
+        val rows = io.github.tianli0.switchtether.remote.session.AgentEventLog.of(events).renderItems()
+        assertEquals(listOf("prediction", "thread_state", "model_buffering"), rows.map { it.event.data.str("subtype") })
+    }
+
+    @Test
+    fun codexActivityCanRestoreAGoalOutsideTheLatestPage() {
+        val events = ProtocolJson.decodeFromString<List<io.github.tianli0.switchtether.remote.protocol.AgentEvent>>(fixture("codex_activity.json"))
+        assertEquals(listOf("goal", "turn_diff", "hook_run", "auto_review", "terminal_input", "voice_transcript"), events.mapNotNull { it.data.str("subtype") })
+        val goal = events.first().data["goal"]!!.jsonObject
+        val session = RemoteApi.parseSessionDetail(ProtocolJson.parseToJsonElement("""{"id":"codex:fixture","agent":"codex","codexGoal":$goal,"codexGoalControls":true}"""))
+        assertEquals(goal, session.codexGoal)
+        assertTrue(session.codexGoalControls)
+        assertEquals("cx-item-c1", events.single { it.id == "cx-stdin-c1" }.parentId)
+    }
+
+    @Test
     fun codexTimelineKeepsImagesRenamesAndAnswerPhase() {
         val events = ProtocolJson.decodeFromString<List<io.github.tianli0.switchtether.remote.protocol.AgentEvent>>(
             fixture("codex_timeline.json"),

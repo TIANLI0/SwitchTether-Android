@@ -3,6 +3,7 @@ package io.github.tianli0.switchtether
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -16,6 +17,10 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.tianli0.switchtether.domain.PairingResult
@@ -238,12 +243,26 @@ class ComposeScreensTest {
         // Read-only session: no dead input field, an explicit reason instead.
         assertTrue(rule.onAllNodesWithTag("send").fetchSemanticsNodes().isEmpty())
         rule.onNodeWithText("Read-only on the phone").assertExists()
-        rule.onNodeWithTag("readonly-tip").assertExists()
-        // Pending approval banner is shown above the timeline.
-        rule.onNodeWithTag("pending-banner").assertExists()
+        rule.onNodeWithTag("readonly-tip").assertDoesNotExist()
+        // The capsule locates even a read-only request so its details can be inspected.
+        rule.onNodeWithText("Needs approval").performClick()
+        rule.onNodeWithText("Run rm -rf build").assertIsDisplayed()
         // "Continue on phone" is offered because the desktop advertises continueSession.
         rule.onNodeWithTag("continue").performClick()
         assertEquals(1, continued)
+    }
+
+    @Test
+    fun cachedOrEndedApprovalsCannotBeConfirmedFromAnOpenPrompt() {
+        val state = detailState()
+        assertEquals("ap1", state.pendingApprovalEvent("q1")?.id)
+        val detail = requireNotNull(state.detail.valueOrNull)
+        val ended = state.copy(detail = Loadable.Ready(detail.copy(summary = detail.summary.copy(liveness = "ended"))))
+        val offline = state.copy(connection = io.github.tianli0.switchtether.connection.ConnectionState.Offline(TEST_DESKTOP, null, null))
+        for (unavailable in listOf(ended, offline, state.copy(detailFromCache = true), state.copy(snapshotAtMs = 1L))) {
+            assertTrue(unavailable.pending.isEmpty())
+            assertEquals(null, unavailable.pendingApprovalEvent("q1"))
+        }
     }
 
     @Test
@@ -293,8 +312,13 @@ class ComposeScreensTest {
         // The capsule's text is its label (no duplicate description: TalkBack read it twice).
         rule.onNodeWithText("Open terminal").performClick()
         assertEquals("t-7", opened)
-        // The row's free end (its middle is a capsule here), as a finger would.
-        rule.onNodeWithTag("session-info-row").performTouchInput { click(androidx.compose.ui.geometry.Offset(width - 4f, centerY)) }
+        // The existing Live Updates control is the only action on the right of the title bar.
+        val pin = rule.onNodeWithContentDescription("Follow in Live Updates").fetchSemanticsNode()
+        val actions = rule.onAllNodes(hasClickAction() and hasAnyAncestor(hasTestTag("session-toolbar-actions"))).fetchSemanticsNodes()
+        assertEquals(listOf(pin.id), actions.map { it.id })
+        // A pending request uses the tap. Holding the same capsule still opens session information.
+        assertTrue(state.pending.isNotEmpty())
+        rule.onNodeWithTag("chip-status").performTouchInput { longClick() }
         rule.waitForIdle()
         rule.onNodeWithText("Attached · VS Code").assertExists()
     }

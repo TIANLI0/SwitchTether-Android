@@ -374,6 +374,22 @@ fun AssistantMessage(item: RenderItem, ctx: RenderContext) {
                 streaming = item.event.streaming,
                 earlierPaths = if ("![" in text) imageCtx.earlierImagePaths(item.key) else emptySet(),
             )
+            if (ctx.agent == "codex") {
+                d["questions"].arr().orEmpty().forEach { question ->
+                    val q = question.obj() ?: return@forEach
+                    val title = q.str("title") ?: return@forEach
+                    Text(title, style = COUITheme.textStyles.body2, fontWeight = FontWeight.Medium)
+                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        q["options"].arr().orEmpty().forEach { option ->
+                            val label = (option as? JsonPrimitive)?.contentOrNull
+                            if (label != null) {
+                                if (ctx.onDraftAnswer != null) LinkButton(label, { ctx.onDraftAnswer.invoke("$title — $label") })
+                                else Text(label, style = COUITheme.textStyles.footnote1)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

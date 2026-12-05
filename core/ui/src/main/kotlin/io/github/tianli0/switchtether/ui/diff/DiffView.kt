@@ -53,23 +53,31 @@ fun DiffView(
     diff: String,
     modifier: Modifier = Modifier,
     initialLines: Int = 120,
+    showFileHeaders: Boolean = false,
     showMoreLabel: (Int) -> String = { "Show $it more lines" },
 ) {
-    val files = remember(diff) { UnifiedDiff.parse(diff) }
+    val files = remember(diff, showFileHeaders) { UnifiedDiff.parse(diff, includeFileHeaders = showFileHeaders) }
     var limit by remember(diff) { mutableStateOf(initialLines) }
     var wrapped by androidx.compose.runtime.saveable.rememberSaveable(diff.hashCode()) { mutableStateOf(false) }
     val wrapLabels = io.github.tianli0.switchtether.ui.code.LocalCodeWrapLabels.current
     val dev = LocalDevColors.current
-    val total = files.sumOf { f -> f.hunks.sumOf { it.lines.size + 1 } }
+    val total = files.sumOf { f -> f.headers.size + f.hunks.sumOf { it.lines.size + 1 } }
     // What is shown, in order: a hunk header (null line) or a line.
     val rows = remember(files, limit) {
         buildList<Pair<String, DiffLine?>> {
-            for (file in files) for (hunk in file.hunks) {
+            for (file in files) {
                 if (size >= limit) break
-                add(hunk.header to null)
-                for (line in hunk.lines) {
+                for (header in file.headers) {
                     if (size >= limit) break
-                    add(hunk.header to line)
+                    add(header to null)
+                }
+                for (hunk in file.hunks) {
+                    if (size >= limit) break
+                    add(hunk.header to null)
+                    for (line in hunk.lines) {
+                        if (size >= limit) break
+                        add(hunk.header to line)
+                    }
                 }
             }
         }

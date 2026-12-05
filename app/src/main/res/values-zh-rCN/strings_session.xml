@@ -55,10 +55,11 @@
     <string name="render_status_error">出错</string>
     <string name="render_status_idle">空闲</string>
 
-    <plurals name="pending_banner">
-        <item quantity="other">%1$d 个请求等待你处理</item>
-    </plurals>
-    <string name="pending_banner_action">查看</string>
+    <string name="pending_requests">待处理</string>
+    <string name="waiting_for_answer">待回答</string>
+    <string name="pending_view">查看请求</string>
+    <string name="pending_choose">选择待处理请求</string>
+    <string name="pending_request_count">待处理 · %1$d</string>
 
     <string name="session_info">会话信息</string>
     <string name="session_info_agent">智能体</string>
@@ -79,7 +80,7 @@
     <string name="cap_status_unknown">未知</string>
     <string name="origin_managed">从手机启动</string>
     <string name="origin_external">在电脑上启动</string>
-    <string name="waiting_for_approval">等待审批</string>
+    <string name="waiting_for_approval">待确认</string>
     <string name="waiting_for_input">等待输入</string>
     <string name="waiting_for_other">等待：%1$s</string>
 

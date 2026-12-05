@@ -79,6 +79,7 @@ data class RenderContext(
     val onReturnDelegation: ((delegationId: String) -> Unit)? = null,
     /** Stops a delegated task still running; null = not offered. */
     val onCancelDelegation: ((delegationId: String) -> Unit)? = null,
+    val onDraftAnswer: ((String) -> Unit)? = null,
     val cwd: String? = null,
     val onLoadMessageImage: (suspend (path: String, eventId: String) -> ByteArray?)? = null,
     val earlierImagePaths: (eventId: String) -> Set<String> = { emptySet() },
@@ -110,7 +111,7 @@ object AgentEventRegistry {
         EventKinds.SUBAGENT to { i, c -> Subagent(i, c) },
         EventKinds.STATUS to { i, _ -> StatusRow(i) },
         EventKinds.ERROR to { i, _ -> ErrorRow(i) },
-        EventKinds.SYSTEM to { i, _ -> SystemRow(i) },
+        EventKinds.SYSTEM to { i, c -> if (c.agent == "codex") CodexActivity(i, c.onDraftAnswer) else SystemRow(i) },
         EventKinds.USAGE to { i, c -> UsageRow(i, c) },
         EventKinds.UI to { i, c -> UiComponent(i, c) },
         EventKinds.DELEGATION to { i, c -> DelegationCard(i, c) },
