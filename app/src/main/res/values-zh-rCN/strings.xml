@@ -175,6 +175,9 @@
     <string name="notif_battery_restricted">当前受电池优化限制 — 建议设为“无限制”以保障开机和后台重连</string>
     <string name="render_answered">已回答</string>
     <string name="render_submit_answer">提交回答</string>
+    <string name="render_compacting">正在压缩会话上下文…</string>
+    <string name="render_context_pruned">dsh 已缩短模型上下文中的这段工具输出。</string>
+    <string name="render_compaction_failed">会话上下文压缩失败</string>
     <string name="render_subagent">子智能体</string>
     <string name="render_expand_sub">显示</string>
     <string name="render_collapse_sub">隐藏</string>

@@ -80,6 +80,7 @@ data class RenderContext(
     /** Stops a delegated task still running; null = not offered. */
     val onCancelDelegation: ((delegationId: String) -> Unit)? = null,
     val onDraftAnswer: ((String) -> Unit)? = null,
+    val onAsyncReply: ((String) -> Unit)? = null,
     val cwd: String? = null,
     val onLoadMessageImage: (suspend (path: String, eventId: String) -> ByteArray?)? = null,
     val earlierImagePaths: (eventId: String) -> Set<String> = { emptySet() },

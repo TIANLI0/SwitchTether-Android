@@ -725,7 +725,7 @@ class SessionDetailViewModel(
      * to the bottom. The desktop's `user_message` echo replaces the bubble ([reconcileOutgoing]).
      * Offline (session usable when last seen) it waits for the connection with the same commandId.
      */
-    fun send(directText: String? = null, preserveDraft: Boolean = false) {
+    fun send(directText: String? = null, preserveDraft: Boolean = false, singlePending: Boolean = false) {
         val st = _state.value
         val composer = _draft.value.takeUnless { preserveDraft }
         val text = (directText ?: composer.orEmpty()).trim()
@@ -752,12 +752,17 @@ class SessionDetailViewModel(
         lastEnqueueJob = viewModelScope.launch {
             try {
                 before?.join()
+                if (singlePending && _state.value.outgoing.any { it.text == text }) return@launch
                 if (imgs.isEmpty() && files.isEmpty() && !saveOutgoing(msg)) return@launch
                 enqueue(msg, composer, useAttachments, imgs, files)
             } finally {
                 if (useAttachments) savingComposer = false
             }
         }
+    }
+
+    fun sendCodexReply(frame: String) {
+        if (_state.value.outgoing.none { it.text == frame }) send(frame, preserveDraft = true, singlePending = true)
     }
 
     private fun enqueue(

@@ -221,7 +221,7 @@ fun SessionDetailScreen(
     // every card of the conversation while the desktop applies it.
     val switchLabelForBusy = stringResource(R.string.model_switch_label)
     val cardsBusy = busy != null && busy != switchLabelForBusy && busy != permissionLabel
-    val ctx = remember(state.detail.valueOrNull?.capabilities, state.canQueue, state.online, agent, summary?.cwd, cardsBusy, claudeTools, backgrounding) {
+    val ctx = remember(state.detail.valueOrNull?.capabilities, state.canSend, state.canQueue, state.online, agent, summary?.cwd, cardsBusy, claudeTools, backgrounding) {
         val caps = state.detail.valueOrNull?.capabilities
         RenderContext(
             agent = agent,
@@ -253,6 +253,7 @@ fun SessionDetailScreen(
                 vm.setDraft(listOf(vm.draft.value.trimEnd(), answer).filter(String::isNotEmpty).joinToString("\n"))
             } else null,
             onLoadPayload = vm::loadPayload,
+            onAsyncReply = if (agent == "codex" && (state.canSend || state.canQueue)) vm::sendCodexReply else null,
             payloadOf = { vm.payloads[it] },
             onOpenSubagent = if (agent in SUBAGENT_AGENTS) {
                 { aid, title -> onOpenRoute(io.github.tianli0.switchtether.ui.nav.Route.Subagent(sessionId, aid, title, agent)) }
@@ -1195,7 +1196,7 @@ private fun EventList(
         sendTick = state.sendTick,
         bottomInset = bottomInset,
         topInset = topInset,
-        outgoing = { m -> OutgoingBubble(m, onRetryOutgoing, onDeleteOutgoing, onEditOutgoing, onWithdraw = onWithdrawOutgoing?.takeIf { state.online }, onViewImage = ctx.onViewImage) },
+        outgoing = { m -> OutgoingBubble(m, onRetryOutgoing, onDeleteOutgoing, onEditOutgoing, onWithdraw = onWithdrawOutgoing?.takeIf { state.online }, onViewImage = ctx.onViewImage, agent = ctx.agent) },
     )
 }
 

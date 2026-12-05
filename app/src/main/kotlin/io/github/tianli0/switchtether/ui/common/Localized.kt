@@ -102,6 +102,9 @@ fun resolutionLabel(decision: String?, by: String?): String {
     val d = when (decision) {
         "allow" -> stringResource(R.string.decision_allow)
         "allow_session" -> stringResource(R.string.decision_allow_session)
+        "allow_rule" -> stringResource(R.string.decision_allow_rule)
+        "deny_rule" -> stringResource(R.string.decision_deny_rule)
+        "resolved" -> stringResource(R.string.decision_resolved)
         "deny" -> stringResource(R.string.decision_deny)
         "abort" -> stringResource(R.string.decision_abort)
         // Questions: the answer itself is shown on the card; this line only says where.

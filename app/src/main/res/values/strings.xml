@@ -186,6 +186,9 @@
     <string name="notif_battery_restricted">Optimized — allow unrestricted battery for reliable boot &amp; background reconnect</string>
     <string name="render_answered">Answered</string>
     <string name="render_submit_answer">Submit answer</string>
+    <string name="render_compacting">Compacting conversation…</string>
+    <string name="render_context_pruned">dsh shortened this tool result in the model’s context.</string>
+    <string name="render_compaction_failed">Conversation compaction failed</string>
     <string name="render_subagent">Sub-agent</string>
     <string name="render_expand_sub">Show</string>
     <string name="render_collapse_sub">Hide</string>

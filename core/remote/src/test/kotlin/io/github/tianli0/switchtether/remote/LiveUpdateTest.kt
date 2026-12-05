@@ -172,6 +172,13 @@ echo done"}"""))
     }
 
     @Test
+    fun explicitApprovalOptionsLimitNotificationActions() {
+        val e = ev("approval_request", """{"requestId":"r","options":[{"id":"deny_host:0"},{"id":"allow"}]}""")
+        val state = LiveReducer.onEvent(base, e, 100)
+        assertEquals(listOf(LiveAction.APPROVE, LiveAction.OPEN, LiveAction.UNPIN), render(state, 100).actions)
+    }
+
+    @Test
     fun approvalSubjectsAreShort() {
         assertEquals("tracker.txt", LiveUpdateRenderer.shortSubject("D:/develop/app/build/tracker.txt"))
         assertEquals("Run: ls -la", LiveUpdateRenderer.shortSubject("Run: ls -la"))

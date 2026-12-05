@@ -37,6 +37,9 @@ data class OutgoingMessage(
     val inlinePhotos: List<io.github.tianli0.switchtether.remote.protocol.ImageInput> = emptyList(),
 )
 
+internal fun OutgoingMessage.displayText(agent: String?): String =
+    if (agent == "codex") io.github.tianli0.switchtether.remote.session.CodexQuestionReply.display(text) else text
+
 const val MAX_ATTACHMENTS = 10
 /** One attachment, as the desktop allows: 1 GiB (streamed from the file in chunks, never held whole). */
 const val MAX_ATTACHMENT_BYTES = 1024L * 1024 * 1024
@@ -93,7 +96,7 @@ fun normalizeMessage(text: String): String = text.trim().replace(Regex("\\s+"), 
  * that failed, never to one that was not sent yet; the bubbles that stay only look at events after
  * it from then on (otherwise the next call would hand the same echo to the second bubble).
  */
-fun reconcileOutgoing(outgoing: List<OutgoingMessage>, log: AgentEventLog): List<OutgoingMessage> {
+fun reconcileOutgoing(outgoing: List<OutgoingMessage>, log: AgentEventLog, agent: String? = null): List<OutgoingMessage> {
     if (outgoing.isEmpty()) return outgoing
     val users = log.events.filter { it.kind == EventKinds.USER_MESSAGE }
     if (users.isEmpty()) return outgoing
@@ -105,7 +108,7 @@ fun reconcileOutgoing(outgoing: List<OutgoingMessage>, log: AgentEventLog): List
     for (m in outgoing) if (byClientId[m.commandId] != null) echoed += m.commandId
     val candidates = outgoing.filter { it.commandId !in echoed && !it.restored && it.status != OutgoingStatus.WAITING_CONNECTION }
     for (m in candidates.filter { it.status != OutgoingStatus.FAILED } + candidates.filter { it.status == OutgoingStatus.FAILED }) {
-        val norm = normalizeMessage(m.text)
+        val norm = normalizeMessage(m.displayText(agent))
         val fallback = users.firstOrNull { e ->
             e.id !in used && e.data.str("clientId") == null && e.seq > m.afterSeq &&
                 (e.data.str("source") ?: "unknown") in setOf("phone", "unknown") &&
@@ -117,7 +120,7 @@ fun reconcileOutgoing(outgoing: List<OutgoingMessage>, log: AgentEventLog): List
     }
     if (echoed.isEmpty()) return outgoing
     return outgoing.filter { it.commandId !in echoed }.map { m ->
-        val seq = consumed[normalizeMessage(m.text)]
+        val seq = consumed[normalizeMessage(m.displayText(agent))]
         if (seq != null && seq > m.afterSeq) m.copy(afterSeq = seq) else m
     }
 }

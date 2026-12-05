@@ -285,7 +285,7 @@ data class SessionDetailState(
                 log.events,
             ),
         ).filter { usageLines == null || it.event.kind != io.github.tianli0.switchtether.remote.protocol.EventKinds.USAGE || it.event.id in usageLines }
-        val pendingOut = reconcileOutgoing(outgoing, log)
+        val pendingOut = reconcileOutgoing(outgoing, log, detail.valueOrNull?.summary?.agent)
         val busy = detail.valueOrNull?.summary?.let { it.isLive && it.status == "busy" } == true
         // One of our bubbles was just echoed: keep "正在回复…" even if the summary still says idle.
         val echoed = pendingOut.size < outgoing.size

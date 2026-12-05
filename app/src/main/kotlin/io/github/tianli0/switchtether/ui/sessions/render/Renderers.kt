@@ -374,7 +374,9 @@ fun AssistantMessage(item: RenderItem, ctx: RenderContext) {
                 streaming = item.event.streaming,
                 earlierPaths = if ("![" in text) imageCtx.earlierImagePaths(item.key) else emptySet(),
             )
-            if (ctx.agent == "codex") {
+            if (ctx.agent == "codex" && d["questions"].arr().orEmpty().any { it.obj()?.str("questionItemId") != null }) {
+                CodexAsyncQuestions(item, ctx)
+            } else if (ctx.agent == "codex") {
                 d["questions"].arr().orEmpty().forEach { question ->
                     val q = question.obj() ?: return@forEach
                     val title = q.str("title") ?: return@forEach
@@ -769,6 +771,12 @@ fun SystemRow(item: RenderItem) {
                 // Known desktop notices are shown in the app language instead of the server's English.
                 "continued" -> stringResource(R.string.render_system_continued)
                 "turn_stopped" -> stringResource(R.string.render_system_turn_stopped)
+                "compaction" -> when (d.str("status")) {
+                    "failed" -> listOfNotNull(stringResource(R.string.render_compaction_failed), d.str("detail")?.takeIf { it.isNotBlank() }).joinToString(" · ")
+                    "running" -> stringResource(R.string.render_compacting)
+                    else -> d.str("text") ?: stringResource(R.string.cx_compacted)
+                }
+                "compacted" -> stringResource(R.string.cx_compacted)
                 "task_notification" -> stringResource(R.string.render_system_task, d.str("text").orEmpty())
                 "init" -> stringResource(R.string.render_system_init) + (d.str("text")?.substringAfter(" · ", "")?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "")
                 else -> stringResource(R.string.render_system, listOfNotNull(d.str("subtype"), d.str("text")).joinToString(": "))

@@ -500,8 +500,8 @@ class Notifier(
             val prompt = n.prompt
             when {
                 n.type == NotifyType.WAITING_APPROVAL && requestId != null -> {
-                    b.addAction(NotifyActionReceiver.decisionAction(context, allow = true, sid, requestId, id))
-                    b.addAction(NotifyActionReceiver.decisionAction(context, allow = false, sid, requestId, id))
+                    if ("allow" in n.approvalActions) b.addAction(NotifyActionReceiver.decisionAction(context, allow = true, sid, requestId, id))
+                    if ("deny" in n.approvalActions) b.addAction(NotifyActionReceiver.decisionAction(context, allow = false, sid, requestId, id))
                 }
                 prompt != null -> b.addAction(NotifyActionReceiver.answerAction(context, sid, prompt, id))
                 content.offerReply -> b.addAction(NotifyActionReceiver.replyAction(context, sid, id))

@@ -1,6 +1,7 @@
 package io.github.tianli0.switchtether.remote.live
 
 import io.github.tianli0.switchtether.remote.notify.isApprovalWait
+import io.github.tianli0.switchtether.remote.notify.quickApprovalActions
 import io.github.tianli0.switchtether.remote.protocol.AgentEvent
 import io.github.tianli0.switchtether.remote.protocol.EventKinds
 import io.github.tianli0.switchtether.remote.protocol.SessionSummary
@@ -15,7 +16,7 @@ import io.github.tianli0.switchtether.remote.protocol.str
  */
 enum class LivePhase { RUNNING, WAITING_APPROVAL, WAITING_INPUT, DONE, FAILED, INTERRUPTED, OFFLINE, ENDED }
 
-data class PendingRequest(val requestId: String, val title: String, val isQuestion: Boolean)
+data class PendingRequest(val requestId: String, val title: String, val isQuestion: Boolean, val approvalActions: Set<String> = setOf("allow", "deny"))
 
 /** What kind of work a step is, so the card says "运行命令 npm test", not the raw tool name. */
 enum class StepKind { COMMAND, EDIT, READ, SEARCH, WEB_FETCH, WEB_SEARCH, SUBAGENT, PLAN, MESSAGE, OTHER }
@@ -163,7 +164,7 @@ object LiveReducer {
                     val title = d.str("title")?.takeIf { it.isNotBlank() }
                         ?: d["questions"]?.let { runCatching { (it as kotlinx.serialization.json.JsonArray).firstOrNull()?.let { x -> (x as kotlinx.serialization.json.JsonObject).str("question") } }.getOrNull() }
                         ?: ""
-                    s.copy(pending = PendingRequest(rid, title, q), resolvedElsewhere = false)
+                    s.copy(pending = PendingRequest(rid, title, q, quickApprovalActions(d)), resolvedElsewhere = false)
                         .enter(if (q) LivePhase.WAITING_INPUT else LivePhase.WAITING_APPROVAL, now)
                 }
             }
@@ -519,7 +520,10 @@ object LiveUpdateRenderer {
         } else ""
         val dismissible = s.settled || s.phase == LivePhase.ENDED
         val actions = buildList {
-            if (s.phase == LivePhase.WAITING_APPROVAL && s.pending != null) { add(LiveAction.APPROVE); add(LiveAction.DENY) }
+            if (s.phase == LivePhase.WAITING_APPROVAL && s.pending != null) {
+                if ("allow" in s.pending.approvalActions) add(LiveAction.APPROVE)
+                if ("deny" in s.pending.approvalActions) add(LiveAction.DENY)
+            }
             if (s.phase == LivePhase.WAITING_INPUT) add(LiveAction.ANSWER) else add(LiveAction.OPEN)
             // A result notification is no longer pinned: nothing to unpin.
             if (!dismissible) add(LiveAction.UNPIN)

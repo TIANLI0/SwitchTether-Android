@@ -36,6 +36,9 @@
     <string name="render_cwd">In %1$s</string>
     <string name="decision_allow">Allowed</string>
     <string name="decision_allow_session">Allowed for this session</string>
+    <string name="decision_allow_rule">Allowed by a saved rule</string>
+    <string name="decision_deny_rule">Denied by a saved rule</string>
+    <string name="decision_resolved">Resolved</string>
     <string name="decision_deny">Denied</string>
     <string name="decision_abort">Aborted</string>
     <string name="resolved_by_desktop">on the computer</string>
@@ -119,6 +122,10 @@
     <string name="option_allow_session">Always allow in this session</string>
     <string name="option_deny">Deny</string>
     <string name="option_abort">Stop the agent</string>
+    <string name="option_allow_prefix">Always allow command prefix %1$s</string>
+    <string name="option_allow_host">Always allow connections to %1$s</string>
+    <string name="option_deny_host">Always deny connections to %1$s</string>
+    <string name="approval_additional_permissions">Additional permissions requested for this command</string>
     <string name="attached_badge">Attached · %1$s</string>
     <string name="attached_tag">Attached</string>
     <string name="client_terminal">Terminal</string>

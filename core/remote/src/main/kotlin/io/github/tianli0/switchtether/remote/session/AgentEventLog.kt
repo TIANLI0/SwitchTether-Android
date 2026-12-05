@@ -83,9 +83,13 @@ class AgentEventLog private constructor(
         val callsByCallId = HashMap<String, AgentEvent>()
         val callCount = HashMap<String, Int>()
         val resolutions = HashMap<String, AgentEvent>()
+        val questionAnswers = HashMap<Pair<String?, String>, String>()
         val approvalRequestIds = HashSet<String>()
         for (e in events) {
             when (e.kind) {
+                EventKinds.USER_MESSAGE -> (e.data["questionAnswers"] as? JsonObject)?.forEach { (id, answer) ->
+                    (answer as? JsonPrimitive)?.takeIf { it.isString }?.let { questionAnswers[e.parentId to id] = it.content }
+                }
                 EventKinds.TOOL_CALL -> e.data.str("callId")?.let {
                     callsByCallId[it] = e
                     callCount[it] = (callCount[it] ?: 0) + 1
@@ -148,6 +152,9 @@ class AgentEventLog private constructor(
                     null
                 },
                 hasChildren = false,
+                questionAnswers = (e.data["questions"] as? kotlinx.serialization.json.JsonArray).orEmpty()
+                    .mapNotNull { q -> (q as? JsonObject)?.str("questionItemId") }
+                    .mapNotNull { id -> questionAnswers[e.parentId to id]?.let { id to it } }.toMap(),
             )
         }
         val parents = out.mapNotNullTo(HashSet()) { it.event.parentId }
@@ -304,6 +311,7 @@ data class RenderItem(
     val resolution: AgentEvent?,
     /** True when other events reference this one as parentId (sub-agent group header). */
     val hasChildren: Boolean,
+    val questionAnswers: Map<String, String> = emptyMap(),
 ) {
     val key: String get() = event.id
     val isPendingRequest: Boolean get() = event.isOpenRequest && resolution == null
