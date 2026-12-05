@@ -19,6 +19,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -40,6 +41,7 @@ import io.github.suqi8.coui.kmp.basic.EmptyState
 import io.github.suqi8.coui.kmp.basic.PullToRefresh
 import io.github.suqi8.coui.kmp.basic.Scaffold
 import io.github.suqi8.coui.kmp.basic.SearchFilterTopAppBar
+import io.github.suqi8.coui.kmp.basic.AppBarBlurOverlayDefaults
 import io.github.suqi8.coui.kmp.basic.SmallTitle
 import io.github.suqi8.coui.kmp.basic.TabRowWithContour
 import io.github.suqi8.coui.kmp.basic.TopAppBarSearchBar
@@ -127,22 +129,14 @@ fun SessionsContent(
     val touch = io.github.suqi8.coui.kmp.basic.rememberPreciseClickState()
     PinMenu(menuFor, menuFor?.id in pins, touch) { menuFor = null }
     val searchOpen = searchExpanded || state.query.isNotEmpty()
-    val list = rememberLazyListState()
     val searchContent = searchOpen && contentSearch.enabled
-    var browseIndex by rememberSaveable { mutableStateOf(0) }
-    var browseOffset by rememberSaveable { mutableStateOf(0) }
-    var searchMovedList by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(searchOpen, state.query, state.agent, searchContent) {
-        if (searchOpen && (state.query.isNotBlank() || state.agent != null || searchContent)) {
-            if (!searchMovedList) {
-                browseIndex = list.firstVisibleItemIndex
-                browseOffset = list.firstVisibleItemScrollOffset
-                searchMovedList = true
-            }
-            list.scrollToItem(0)
-        } else if (!searchOpen && searchMovedList) {
-            list.requestScrollToItem(browseIndex, browseOffset)
-            searchMovedList = false
+    val filtering = searchOpen && (state.query.isNotBlank() || state.agent != null || searchContent)
+    val browsingList = rememberLazyListState()
+    val resultsList = rememberLazyListState()
+    val list = if (filtering) resultsList else browsingList
+    LaunchedEffect(filtering, state.query, state.agent, searchContent) {
+        if (filtering) {
+            resultsList.requestScrollToItem(0)
         }
     }
     val shortcuts = io.github.tianli0.switchtether.ui.keys.LocalShortcuts.current
@@ -161,7 +155,7 @@ fun SessionsContent(
             drawContent()
         }
     } else null
-    val fadeDistance = with(LocalDensity.current) { 24.dp.toPx() }
+    val density = LocalDensity.current
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         containerColor = containerColor,
@@ -172,7 +166,7 @@ fun SessionsContent(
                     backdrop = backdrop,
                     scrollFraction = {
                         if (list.firstVisibleItemIndex > 0) 1f
-                        else (list.firstVisibleItemScrollOffset / fadeDistance).coerceIn(0f, 1f)
+                        else AppBarBlurOverlayDefaults.scrollAlpha(list.firstVisibleItemScrollOffset.toFloat(), density, startOffset = 8.dp)
                     },
                     modifier = Modifier.fillMaxWidth(),
                     containerColor = containerColor,
@@ -230,7 +224,8 @@ fun SessionsContent(
         val loadingMore by androidx.compose.runtime.rememberUpdatedState(state.loadingMore)
         val moreFailed by androidx.compose.runtime.rememberUpdatedState(state.moreFailed)
         val loadMore by androidx.compose.runtime.rememberUpdatedState(onLoadMore)
-        androidx.compose.runtime.LaunchedEffect(list) {
+        androidx.compose.runtime.LaunchedEffect(list, searchContent) {
+            if (searchContent) return@LaunchedEffect
             androidx.compose.runtime.snapshotFlow {
                 val info = list.layoutInfo
                 val last = info.visibleItemsInfo.lastOrNull()?.index ?: -1
@@ -242,7 +237,7 @@ fun SessionsContent(
             LazyColumn(
                 state = list,
                 flingBehavior = pageFlingBehavior(),
-                modifier = Modifier.fillMaxSize().pageScroll().preciseClickAnchor(touch)
+                modifier = Modifier.fillMaxSize().imePadding().pageScroll().preciseClickAnchor(touch)
                     .testTag(if (searchContent) "session-content-results" else "session-list"),
                 contentPadding = pageListPadding(top = top + 8.dp),
             ) {
@@ -254,6 +249,7 @@ fun SessionsContent(
                             tabs = listOf(stringResource(R.string.sessions_tab_live), stringResource(R.string.sessions_history), stringResource(R.string.sessions_all)),
                             selectedTabIndex = state.scope.ordinal,
                             onTabSelected = { onScope(SessionScope.entries[it]) },
+                            commitOnRelease = true,
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                         )
                         if (state.knownProjects.size > 1) {

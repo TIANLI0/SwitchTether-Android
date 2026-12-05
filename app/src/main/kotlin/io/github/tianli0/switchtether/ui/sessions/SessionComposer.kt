@@ -450,13 +450,13 @@ internal fun AttachSheet(show: Boolean, onImages: () -> Unit, onFiles: () -> Uni
         GroupCard {
             BasicComponent(
                 title = stringResource(R.string.attach_photos),
-                startAction = { Icon(AppIcons.Image, contentDescription = null, tint = COUITheme.colorScheme.primary, modifier = Modifier.size(22.dp)) },
+                startAction = { Icon(AppIcons.Image, contentDescription = null, tint = COUITheme.colorScheme.onSurface, modifier = Modifier.size(22.dp)) },
                 onClick = onImages,
                 cardListPosition = io.github.suqi8.coui.kmp.basic.CardListPosition.Head,
             )
             BasicComponent(
                 title = stringResource(R.string.attach_files),
-                startAction = { Icon(AppIcons.File, contentDescription = null, tint = COUITheme.colorScheme.primary, modifier = Modifier.size(22.dp)) },
+                startAction = { Icon(AppIcons.File, contentDescription = null, tint = COUITheme.colorScheme.onSurface, modifier = Modifier.size(22.dp)) },
                 onClick = onFiles,
                 cardListPosition = io.github.suqi8.coui.kmp.basic.CardListPosition.Tail,
             )
@@ -469,7 +469,7 @@ internal fun AttachSheet(show: Boolean, onImages: () -> Unit, onFiles: () -> Uni
  * progress or failure on top, a remove button, and a tap that shows the whole picture.
  */
 @Composable
-private fun DraftImageTile(a: DraftAttachment, onRemove: () -> Unit, onPreview: (io.github.tianli0.switchtether.ui.sessions.render.ImagePreview) -> Unit) {
+internal fun DraftImageTile(a: DraftAttachment, onRemove: (() -> Unit)? = null, onPreview: (io.github.tianli0.switchtether.ui.sessions.render.ImagePreview) -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val dev = LocalDevColors.current
     val uri = a.localUri ?: return
@@ -512,7 +512,7 @@ private fun DraftImageTile(a: DraftAttachment, onRemove: () -> Unit, onPreview: 
             }
         }
         // A 20dp mark in a 36dp touch area (the thumbnail's top-end corner).
-        Box(
+        if (onRemove != null) Box(
             Modifier.align(Alignment.TopEnd).size(36.dp).clip(androidx.compose.foundation.shape.CircleShape)
                 .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onRemove),
             contentAlignment = Alignment.TopEnd,
@@ -588,7 +588,9 @@ internal fun pickedFileInfo(context: android.content.Context, uri: android.net.U
         }
     }
     val mime = resolver.getType(uri)
-    val fallback = "file" + (mime?.let { android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(it) }?.let { ".$it" } ?: "")
-    return Triple(name?.takeIf { it.isNotBlank() } ?: (uri.lastPathSegment ?: fallback), size, mime)
+    val extension = mime?.let { android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(it) }
+    val label = name?.takeIf { it.isNotBlank() } ?: uri.lastPathSegment ?: "file"
+    val attachmentName = if (extension != null && io.github.tianli0.switchtether.files.FileTypes.extension(label).isEmpty()) "$label.$extension" else label
+    return Triple(attachmentName, size, mime)
 }
 

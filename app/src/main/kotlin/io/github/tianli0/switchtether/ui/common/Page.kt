@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import io.github.suqi8.coui.kmp.basic.AppBarBlurOverlay
+import io.github.suqi8.coui.kmp.basic.AppBarBlurOverlayDefaults
 import io.github.suqi8.coui.kmp.basic.COUIScrollBehavior
 import io.github.suqi8.coui.kmp.basic.Scaffold
 import io.github.suqi8.coui.kmp.basic.ScrollBehavior
@@ -117,7 +118,7 @@ internal fun ProgressivePageLayout(
             drawContent()
         }
     } else null
-    val fadeDistance = with(LocalDensity.current) { 24.dp.toPx() }
+    val density = LocalDensity.current
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = color,
@@ -132,7 +133,7 @@ internal fun ProgressivePageLayout(
                         containerColor = color,
                         scrollFraction = {
                             val offset = source.offset?.invoke() ?: -behavior.state.contentOffset
-                            (offset / fadeDistance).coerceIn(0f, 1f)
+                            AppBarBlurOverlayDefaults.scrollAlpha(offset, density)
                         },
                     ) { chrome() }
                 } else {

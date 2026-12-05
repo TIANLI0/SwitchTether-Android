@@ -34,6 +34,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -161,6 +163,7 @@ interface SessionRepository {
         action: String? = null,
     ): CommandOutcome
     suspend fun downloadFile(path: String): ByteArray? = null
+    suspend fun downloadMessageImage(path: String, key: String): ByteArray? = downloadFile(path)
     suspend fun commandStatus(commandId: String): CommandStatus
 
     /** Starts a SwitchTether-managed session (§7.5); the success body is its SessionSummary. */
@@ -329,6 +332,7 @@ class RemoteSessionRepository(
     /** Server id of the paired desktop (cache key). */
     private val serverId: suspend () -> String? = { null },
 ) : SessionRepository {
+    private val imageDownloads = Array(8) { Mutex() }
     override val changes: Flow<SessionChange> = conn.events.mapNotNull { ev ->
         val data = ev.data as? JsonObject
         when (ev.topic) {
@@ -507,6 +511,33 @@ class RemoteSessionRepository(
 
     override suspend fun downloadFile(path: String): ByteArray? =
         conn.apiOrNull()?.let { api -> runCatching { api.fsDownloadBytes(path) }.getOrNull() }
+
+    override suspend fun downloadMessageImage(path: String, key: String): ByteArray? {
+        val paired = serverId()
+        val imageKey = "$key\u0000$path"
+        val generation = cache?.imageCacheGeneration()
+        val lock = imageDownloads[(imageKey.hashCode() and Int.MAX_VALUE) % imageDownloads.size]
+        return lock.withLock {
+            if (serverId() != paired || cache?.imageCacheGeneration() != generation) return@withLock null
+            if (paired != null && cache != null) {
+                val saved = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { cache.loadImage(paired, imageKey) }
+                if (saved != null) return@withLock saved
+            }
+            val api = conn.apiOrNull() ?: return@withLock null
+            val bytes = try {
+                api.fsDownloadBytes(path, io.github.tianli0.switchtether.data.SessionCache.MAX_IMAGE_BYTES, messageImage = true)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                return@withLock null
+            }
+            if (paired != serverId() || cache?.imageCacheGeneration() != generation) return@withLock null
+            if (paired != null && generation != null) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { cache.saveImage(paired, imageKey, generation, bytes) }
+            }
+            bytes
+        }
+    }
 
     override suspend fun commandStatus(commandId: String): CommandStatus {
         val api = conn.apiOrNull() ?: return CommandStatus.Unreachable(NotConnectedException())

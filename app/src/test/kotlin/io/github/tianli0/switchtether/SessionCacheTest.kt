@@ -39,6 +39,24 @@ class SessionCacheTest {
     fun tearDown() = Dispatchers.resetMain()
 
     @Test
+    fun imageCacheSurvivesReopenAndRejectsWritesFromBeforeClear() {
+        val dir = Files.createTempDirectory("st-cache-image").toFile()
+        val cipher = testCipher()
+        val cache = SessionCache(dir, cipher)
+        val bytes = "test picture bytes".encodeToByteArray()
+        val key = "session/turn/path"
+        val generation = cache.imageCacheGeneration()
+        cache.saveImage("srv", key, generation, bytes)
+        assertTrue(SessionCache(dir, cipher).loadImage("srv", key)?.contentEquals(bytes) == true)
+        assertNull(cache.loadImage("other", key))
+        assertNull(cache.loadImage("srv", "$key/another"))
+        assertTrue(dir.walk().filter { it.isFile }.none { it.readBytes().contentEquals(bytes) })
+        cache.clear()
+        cache.saveImage("srv", key, generation, bytes)
+        assertNull(cache.loadImage("srv", key))
+    }
+
+    @Test
     fun cacheRoundTripsListsAndConversationsPerDesktop() {
         val dir = Files.createTempDirectory("st-cache").toFile()
         val cache = SessionCache(dir, testCipher(), maxConversations = 2)

@@ -33,6 +33,8 @@ data class OutgoingMessage(
      */
     val retryAsNew: Boolean = false,
     val restored: Boolean = false,
+    val localPhotos: List<DraftAttachment> = emptyList(),
+    val inlinePhotos: List<io.github.tianli0.switchtether.remote.protocol.ImageInput> = emptyList(),
 )
 
 const val MAX_ATTACHMENTS = 10

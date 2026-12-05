@@ -1,5 +1,8 @@
 package io.github.tianli0.switchtether.ui.settings
 
+import io.github.tianli0.switchtether.ui.icons.CategoryRowIcon
+import io.github.tianli0.switchtether.ui.icons.RowCategory
+
 import io.github.tianli0.coui17.patterns.PageDefaults
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -132,6 +135,7 @@ fun SettingsScreen(onOpen: (Route) -> Unit, onBack: (() -> Unit)? = null, manage
                     ArrowPreference(
                         title = stringResource(R.string.stats_title),
                         summary = stringResource(R.string.stats_settings_summary),
+                        startAction = { CategoryRowIcon(RowCategory.Usage) },
                         onClick = { onOpen(Route.RemoteStats) },
                         cardListPosition = CardListPosition.Full,
                         modifier = Modifier.testTag("remote-stats"),
@@ -144,6 +148,7 @@ fun SettingsScreen(onOpen: (Route) -> Unit, onBack: (() -> Unit)? = null, manage
                     ArrowPreference(
                         title = stringResource(R.string.settings_appearance),
                         summary = themeChoices.first { it.value == theme }.text,
+                        startAction = { CategoryRowIcon(RowCategory.Appearance) },
                         cardListPosition = CardListPosition.Head,
                         onClick = { chooseTheme = true },
                     )
@@ -152,6 +157,7 @@ fun SettingsScreen(onOpen: (Route) -> Unit, onBack: (() -> Unit)? = null, manage
                         onCheckedChange = { v -> scope.launch { container.settingsStore.setPredictiveBack(v) } },
                         title = stringResource(R.string.settings_predictive_back),
                         summary = stringResource(R.string.settings_predictive_back_summary),
+                        startAction = { CategoryRowIcon(RowCategory.Manage) },
                         cardListPosition = CardListPosition.Tail,
                     )
                 }
@@ -164,6 +170,7 @@ fun SettingsScreen(onOpen: (Route) -> Unit, onBack: (() -> Unit)? = null, manage
                         ArrowPreference(
                             title = stringResource(R.string.settings_language),
                             summary = stringResource(R.string.settings_language_summary),
+                            startAction = { CategoryRowIcon(RowCategory.Language) },
                             cardListPosition = CardListPosition.Full,
                             onClick = {
                                 runCatching {
@@ -185,6 +192,7 @@ fun SettingsScreen(onOpen: (Route) -> Unit, onBack: (() -> Unit)? = null, manage
                         onCheckedChange = { v -> container.setBackgroundConnection(v) },
                         title = stringResource(R.string.settings_background),
                         summary = stringResource(R.string.settings_background_summary),
+                        startAction = { CategoryRowIcon(RowCategory.Web) },
                         cardListPosition = CardListPosition.Head,
                     )
                     CompanionPreference(cardListPosition = CardListPosition.Middle)
@@ -206,6 +214,7 @@ fun SettingsScreen(onOpen: (Route) -> Unit, onBack: (() -> Unit)? = null, manage
                     ArrowPreference(
                         title = stringResource(R.string.settings_notifications),
                         summary = stringResource(R.string.settings_notifications_summary),
+                        startAction = { CategoryRowIcon(RowCategory.Notifications) },
                         onClick = { onOpen(Route.NotificationPrefs) },
                         cardListPosition = CardListPosition.Tail,
                     )
@@ -217,12 +226,14 @@ fun SettingsScreen(onOpen: (Route) -> Unit, onBack: (() -> Unit)? = null, manage
                     ArrowPreference(
                         title = stringResource(R.string.downloads_title),
                         summary = stringResource(R.string.downloads_settings_summary),
+                        startAction = { CategoryRowIcon(RowCategory.Downloads) },
                         onClick = { onOpen(Route.Downloads) },
                         cardListPosition = CardListPosition.Head,
                     )
                     ArrowPreference(
                         title = stringResource(R.string.settings_clear_cache),
                         summary = stringResource(R.string.settings_clear_cache_summary),
+                        startAction = { CategoryRowIcon(RowCategory.Storage) },
                         onClick = { confirmClear = true },
                         cardListPosition = CardListPosition.Tail,
                     )
@@ -235,6 +246,7 @@ fun SettingsScreen(onOpen: (Route) -> Unit, onBack: (() -> Unit)? = null, manage
                     ArrowPreference(
                         title = stringResource(R.string.about_title),
                         summary = updateSummary(updState, BuildConfig.VERSION_NAME),
+                        startAction = { CategoryRowIcon(RowCategory.About) },
                         onClick = { onOpen(Route.About) },
                         cardListPosition = CardListPosition.Full,
                         modifier = Modifier.testTag("about"),
@@ -246,6 +258,7 @@ fun SettingsScreen(onOpen: (Route) -> Unit, onBack: (() -> Unit)? = null, manage
                 GroupCard {
                     ArrowPreference(
                         title = stringResource(R.string.settings_unpair),
+                        startAction = { CategoryRowIcon(RowCategory.Privacy) },
                         summary = stringResource(R.string.settings_unpair_summary),
                         onClick = { confirmUnpair = true },
                         cardListPosition = CardListPosition.Full,
@@ -757,12 +770,22 @@ private const val QUIET_END = 2
 @Composable
 private fun QuietTimeSheet(title: String?, minutes: Int?, onDismiss: () -> Unit, onPick: (Int) -> Unit) {
     val context = LocalContext.current
-    var value by androidx.compose.runtime.saveable.rememberSaveable(minutes) { mutableStateOf((minutes ?: 0)) }
+    var value by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(minutes ?: 0) }
+    androidx.compose.runtime.LaunchedEffect(minutes) {
+        minutes?.let { value = it }
+    }
+    val shownTitle = io.github.tianli0.switchtether.ui.common.rememberLast(title)
     io.github.tianli0.coui17.patterns.PanelSheet(
         show = minutes != null,
-        title = title,
+        title = shownTitle,
         onDismissRequest = onDismiss,
-        confirm = io.github.tianli0.coui17.patterns.SheetConfirm(stringResource(R.string.action_done)) { onPick(value) },
+        endAction = {
+            io.github.suqi8.coui.kmp.layout.SheetActionCapsule(
+                text = stringResource(R.string.action_done),
+                enabled = minutes != null,
+                onClick = { onPick(value) },
+            )
+        },
     ) {
         Box(Modifier.fillMaxWidth().padding(bottom = 24.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
             io.github.suqi8.coui.kmp.basic.TimePicker(

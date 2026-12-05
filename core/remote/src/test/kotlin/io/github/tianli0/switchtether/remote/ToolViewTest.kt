@@ -20,6 +20,15 @@ class ToolViewTest {
     private fun obj(json: String): JsonObject = ProtocolJson.parseToJsonElement(json).jsonObject
 
     @Test
+    fun statusAgreesWithTheResultWithoutLosingRefusalOrBackgroundState() {
+        assertEquals("failed", ToolView.status(obj("""{"status":"running"}"""), obj("""{"exitCode":2}""")))
+        assertEquals("completed", ToolView.status(obj("""{"status":"running"}"""), obj("""{"exitCode":0}""")))
+        assertEquals("running", ToolView.status(obj("""{"status":"running","background":true}"""), obj("""{"isError":false}""")))
+        assertEquals("denied", ToolView.status(obj("""{"status":"denied"}"""), obj("""{"isError":true}""")))
+        assertEquals("interrupted", ToolView.status(obj("""{"status":"interrupted","exitCode":130}""")))
+    }
+
+    @Test
     fun codexWebActionsKeepQueriesAndPageTargets() {
         val search = obj("""{"id":"ws_1","type":"webSearch","action":{"type":"search","queries":["rust"]}}""")
         assertEquals(listOf(Field(Label.QUERY, Value.Chips(listOf("rust")))), ToolView.inputFields("web_search", "web", search))

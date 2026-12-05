@@ -1,5 +1,8 @@
 package io.github.tianli0.switchtether.ui.sessions
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+
 import androidx.compose.animation.AnimatedVisibility
 import io.github.suqi8.coui.kmp.squircle.SquircleShape
 import androidx.compose.animation.fadeIn
@@ -333,7 +336,7 @@ fun BoxScope.NewMessagesPill(listState: LazyListState, follow: FollowState, rows
         ) {
             Text(label, style = COUITheme.textStyles.footnote1, color = COUITheme.colorScheme.primary)
             Spacer(Modifier.size(6.dp))
-            Icon(AppIcons.ArrowDown, contentDescription = null, tint = COUITheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+            Icon(AppIcons.ArrowDown, contentDescription = null, tint = COUITheme.colorScheme.onSurfaceSecondary, modifier = Modifier.size(16.dp))
         }
     }
 }
@@ -347,6 +350,7 @@ fun OutgoingBubble(
     onEdit: (String) -> Unit = {},
     /** Withdraw a message Claude Code queued behind a busy turn (null = not offered). */
     onWithdraw: ((String) -> Unit)? = null,
+    onViewImage: ((io.github.tianli0.switchtether.ui.sessions.render.ImagePreview) -> Unit)? = null,
 ) {
     val dev = LocalDevColors.current
     val pending = m.status == OutgoingStatus.SENDING || m.status == OutgoingStatus.VERIFYING || m.status == OutgoingStatus.WAITING_CONNECTION
@@ -397,8 +401,28 @@ fun OutgoingBubble(
     ) {
         ChatBubble(Modifier.alpha(bubbleAlpha)) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (m.localPhotos.isNotEmpty() || m.inlinePhotos.isNotEmpty()) {
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        for (photo in m.localPhotos) DraftImageTile(photo, onPreview = { onViewImage?.invoke(it) })
+                        for (photo in m.inlinePhotos) {
+                            val bytes by androidx.compose.runtime.produceState<ByteArray?>(null, photo) {
+                                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                                    io.github.tianli0.switchtether.ui.common.Thumbnails.decodeBase64(photo.dataBase64)
+                                }
+                            }
+                            io.github.tianli0.switchtether.ui.sessions.render.ImageThumb(bytes, photo.name, onClick = {
+                                if (bytes != null) onViewImage?.invoke(io.github.tianli0.switchtether.ui.sessions.render.ImagePreview(alt = photo.name, bytes = bytes))
+                            })
+                        }
+                    }
+                }
                 if (m.attachmentNames.isNotEmpty()) io.github.tianli0.switchtether.ui.sessions.render.AttachmentNames(m.attachmentNames.map { it to null })
-                if (m.text.isNotBlank()) Text(m.text, style = COUITheme.textStyles.body1, color = COUITheme.colorScheme.onSurface)
+                if (m.text.isNotBlank() && (m.text != "[image]" || m.inlinePhotos.isEmpty())) {
+                    Text(m.text, style = COUITheme.textStyles.body1, color = COUITheme.colorScheme.onSurface)
+                }
             }
         }
         Row(Modifier.padding(top = 3.dp, end = 4.dp).semantics { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically) {

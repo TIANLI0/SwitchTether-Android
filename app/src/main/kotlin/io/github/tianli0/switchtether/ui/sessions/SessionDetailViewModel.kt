@@ -18,6 +18,9 @@ import io.github.tianli0.switchtether.remote.protocol.AgentEvent
 import io.github.tianli0.switchtether.remote.protocol.CapStatus
 import io.github.tianli0.switchtether.remote.protocol.Capability
 import io.github.tianli0.switchtether.remote.protocol.SessionDetail
+import io.github.tianli0.switchtether.remote.protocol.EventKinds
+import io.github.tianli0.switchtether.remote.protocol.arr
+import io.github.tianli0.switchtether.remote.protocol.obj
 import io.github.tianli0.switchtether.remote.protocol.str
 import io.github.tianli0.switchtether.remote.session.AgentEventLog
 import io.github.tianli0.switchtether.remote.session.ClaudeTools
@@ -656,18 +659,40 @@ class SessionDetailViewModel(
         }
     }
 
-    suspend fun loadImageBytes(path: String): ByteArray? {
-        synchronized(imageCacheLock) { imageCache[path] }?.let { return it }
-        val bytes = repo.downloadFile(path) ?: return null
+    suspend fun loadImageBytes(path: String): ByteArray? = loadMessageImage(path, null)
+
+    fun earlierImagePaths(eventId: String): Set<String> {
+        val events = state.value.log.events
+        val at = events.indexOfLast { it.id == eventId }
+        val current = events.getOrNull(at) ?: return emptySet()
+        val turn = current.turnId
+        val paths = mutableSetOf<String>()
+        for (i in at - 1 downTo 0) {
+            val event = events[i]
+            if (event.kind == EventKinds.USER_MESSAGE || (turn != null && event.turnId != null && event.turnId != turn)) break
+            if (event.kind == EventKinds.ASSISTANT_MESSAGE && event.parentId == current.parentId) {
+                event.data["imageItems"].arr().orEmpty().mapNotNullTo(paths) { it.obj()?.str("path") }
+            }
+        }
+        return paths
+    }
+
+    suspend fun loadMessageImage(reference: String, eventId: String?): ByteArray? {
+        val cwd = state.value.detail.valueOrNull?.summary?.cwd
+        val path = io.github.tianli0.switchtether.files.FileTypes.resolveChatImagePath(reference, cwd) ?: return null
+        val key = "$eventId\u0000$path"
+        synchronized(imageCacheLock) { imageCache[key] }?.let { return it }
+        val bytes = if (eventId != null) repo.downloadMessageImage(path, "$sessionId\u0000$eventId") else repo.downloadFile(path)
+        if (bytes == null) return null
         if (bytes.size <= IMAGE_CACHE_MAX_BYTES) {
             synchronized(imageCacheLock) {
-                imageCache.remove(path)?.let { imageCacheBytes -= it.size }
-                imageCache[path] = bytes
+                imageCache.remove(key)?.let { imageCacheBytes -= it.size }
+                imageCache[key] = bytes
                 imageCacheBytes += bytes.size
                 val it = imageCache.entries.iterator()
                 while (imageCacheBytes > IMAGE_CACHE_MAX_BYTES && it.hasNext()) {
                     val oldest = it.next()
-                    if (oldest.key == path) continue
+                    if (oldest.key == key) continue
                     imageCacheBytes -= oldest.value.size
                     it.remove()
                 }
@@ -693,7 +718,9 @@ class SessionDetailViewModel(
         val msg = OutgoingMessage(
             commandId = newCommandId(),
             text = text.ifEmpty { if (files.isNotEmpty()) "" else "[image]" },
-            attachmentNames = files.map { it.name },
+            attachmentNames = files.filterNot { it.isImage && it.localUri != null }.map { it.name },
+            localPhotos = files.filter { it.isImage && it.localUri != null },
+            inlinePhotos = imgs,
             status = OutgoingStatus.WAITING_CONNECTION,
             afterSeq = st.log.maxSeq ?: 0,
         )

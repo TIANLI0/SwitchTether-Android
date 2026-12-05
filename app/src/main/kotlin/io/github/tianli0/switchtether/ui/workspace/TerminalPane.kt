@@ -13,6 +13,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import io.github.suqi8.coui.kmp.utils.overScrollHorizontal
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -64,6 +65,8 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -437,15 +440,18 @@ private fun ExtraKeys(state: TerminalUiState, vm: TerminalViewModel, imeVisible:
         "A+" to { vm.fontSize(+1) },
     )
     Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().overScrollHorizontal().horizontalScroll(rememberScrollState())
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         keys.forEach { (label, action) ->
-            val latched = (label == "CTRL") || (label == "ALT")
+            val modifierKey = label.equals("ctrl", ignoreCase = true) || label.equals("alt", ignoreCase = true)
+            val latched = label == "CTRL" || label == "ALT"
             Box(
-                Modifier.heightIn(min = 38.dp).widthIn(min = 42.dp).clip(SquircleShape(10.dp))
+                Modifier.heightIn(min = 44.dp).widthIn(min = 44.dp).clip(SquircleShape(12.dp))
                     .background(if (latched) COUITheme.colorScheme.primary else COUITheme.colorScheme.surfaceContainerHigh)
-                    .clickable(onClick = action)
+                    .clickable(role = Role.Button, onClick = action)
+                    .then(if (modifierKey) Modifier.semantics { selected = latched } else Modifier)
                     .padding(horizontal = 10.dp, vertical = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {

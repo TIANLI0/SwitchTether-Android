@@ -45,10 +45,10 @@ val LocalSelectedSessionId = compositionLocalOf<String?> { null }
 @Composable
 fun ListDetailPanes(list: @Composable () -> Unit, detail: @Composable () -> Unit, modifier: Modifier = Modifier, listWidth: Dp? = null) {
     BoxWithConstraints(modifier.fillMaxSize()) {
-        val w = listWidth ?: listPaneWidth(maxWidth)
+        val w = (listWidth ?: listPaneWidth(maxWidth)).coerceAtMost((maxWidth - 0.5.dp).coerceAtLeast(0.dp))
         Row(Modifier.fillMaxSize()) {
             Box(Modifier.width(w).fillMaxHeight().testTag("pane-list")) { list() }
-            Box(Modifier.width(0.5.dp).fillMaxHeight().background(COUITheme.colorScheme.onSurface.copy(alpha = 0.08f)))
+            Box(Modifier.width(0.5.dp).fillMaxHeight().background(COUITheme.colorScheme.dividerLine))
             Box(Modifier.weight(1f).fillMaxHeight().testTag("pane-detail")) { detail() }
         }
     }

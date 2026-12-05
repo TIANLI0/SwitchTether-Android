@@ -1,5 +1,8 @@
 package io.github.tianli0.switchtether.ui.manage
 
+import io.github.tianli0.switchtether.ui.icons.CategoryRowIcon
+import io.github.tianli0.switchtether.ui.icons.RowCategory
+
 import io.github.tianli0.coui17.patterns.FormDialog
 import io.github.tianli0.coui17.patterns.ExpandBody
 import io.github.tianli0.coui17.patterns.PageDefaults
@@ -59,7 +62,6 @@ import io.github.suqi8.coui.kmp.basic.CardListPosition
 import io.github.suqi8.coui.kmp.basic.cardListPositionOf
 import io.github.suqi8.coui.kmp.preference.RadioButtonPreference
 import io.github.suqi8.coui.kmp.preference.SwitchPreference
-import io.github.tianli0.switchtether.ui.home.RowIcon
 import io.github.tianli0.coui17.patterns.GroupCard
 import io.github.tianli0.coui17.patterns.pageListPadding
 import io.github.tianli0.coui17.patterns.pageScroll
@@ -98,11 +100,11 @@ fun ManageScreen(onOpen: (Route) -> Unit, onBack: (() -> Unit)? = null) {
         item { SectionHeader(stringResource(R.string.manage_agents_section)) }
         item {
             GroupCard {
-                ArrowPreference(title = stringResource(R.string.manage_providers), summary = stringResource(R.string.manage_providers_summary), startAction = { RowIcon(AppIcons.Providers) }, onClick = { onOpen(Route.Providers) }, cardListPosition = CardListPosition.Head)
-                ArrowPreference(title = stringResource(R.string.manage_usage), summary = stringResource(R.string.manage_usage_summary), startAction = { RowIcon(AppIcons.Usage) }, onClick = { onOpen(Route.Usage) }, cardListPosition = CardListPosition.Middle)
-                ArrowPreference(title = stringResource(R.string.manage_mcp), summary = stringResource(R.string.manage_mcp_summary), startAction = { RowIcon(AppIcons.Mcp) }, onClick = { onOpen(Route.Mcp) }, cardListPosition = CardListPosition.Middle)
-                ArrowPreference(title = stringResource(R.string.manage_skills), summary = stringResource(R.string.manage_skills_summary), startAction = { RowIcon(AppIcons.Terminal) }, onClick = { onOpen(Route.Skills) }, cardListPosition = CardListPosition.Middle)
-                ArrowPreference(title = stringResource(R.string.manage_prompts), summary = stringResource(R.string.manage_prompts_summary), startAction = { RowIcon(AppIcons.Prompts) }, onClick = { onOpen(Route.Prompts) }, cardListPosition = CardListPosition.Tail)
+                ArrowPreference(title = stringResource(R.string.manage_providers), summary = stringResource(R.string.manage_providers_summary), startAction = { CategoryRowIcon(RowCategory.Providers) }, onClick = { onOpen(Route.Providers) }, cardListPosition = CardListPosition.Head)
+                ArrowPreference(title = stringResource(R.string.manage_usage), summary = stringResource(R.string.manage_usage_summary), startAction = { CategoryRowIcon(RowCategory.Usage) }, onClick = { onOpen(Route.Usage) }, cardListPosition = CardListPosition.Middle)
+                ArrowPreference(title = stringResource(R.string.manage_mcp), summary = stringResource(R.string.manage_mcp_summary), startAction = { CategoryRowIcon(RowCategory.Mcp) }, onClick = { onOpen(Route.Mcp) }, cardListPosition = CardListPosition.Middle)
+                ArrowPreference(title = stringResource(R.string.manage_skills), summary = stringResource(R.string.manage_skills_summary), startAction = { CategoryRowIcon(RowCategory.Skills) }, onClick = { onOpen(Route.Skills) }, cardListPosition = CardListPosition.Middle)
+                ArrowPreference(title = stringResource(R.string.manage_prompts), summary = stringResource(R.string.manage_prompts_summary), startAction = { CategoryRowIcon(RowCategory.Prompts) }, onClick = { onOpen(Route.Prompts) }, cardListPosition = CardListPosition.Tail)
             }
         }
     })
@@ -114,6 +116,7 @@ private fun AppTabs(apps: List<String>, selected: String, onSelect: (String) -> 
         tabs = apps.map { Formatters.agentLabel(it) },
         selectedTabIndex = apps.indexOf(selected).coerceAtLeast(0),
         onTabSelected = { onSelect(apps[it]) },
+        commitOnRelease = true,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
     )
 }
@@ -538,21 +541,20 @@ private fun TrendChart(days: List<DailyUsage>, state: UsageState, onMetric: (Usa
     }
     val metrics = UsageMetric.entries
     Column(Modifier.padding(vertical = 12.dp)) {
-        io.github.suqi8.coui.kmp.basic.ChipTabGroup(
+        TabRowWithContour(
             tabs = metrics.map {
-                io.github.suqi8.coui.kmp.basic.ChipTabData(
-                    stringResource(
-                        when (it) {
-                            UsageMetric.TOKENS -> R.string.usage_metric_tokens
-                            UsageMetric.COST -> R.string.usage_metric_cost
-                            UsageMetric.REQUESTS -> R.string.usage_metric_requests
-                        },
-                    ),
+                stringResource(
+                    when (it) {
+                        UsageMetric.TOKENS -> R.string.usage_metric_tokens
+                        UsageMetric.COST -> R.string.usage_metric_cost
+                        UsageMetric.REQUESTS -> R.string.usage_metric_requests
+                    },
                 )
             },
-            selectedIndex = metrics.indexOf(metric),
-            onSelectedChange = { onMetric(metrics[it]) },
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
+            selectedTabIndex = metrics.indexOf(metric),
+            onTabSelected = { onMetric(metrics[it]) },
+            commitOnRelease = true,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         )
         val value: (DailyUsage) -> Double = when (metric) {
             UsageMetric.TOKENS -> { d -> d.tokens.toDouble() }

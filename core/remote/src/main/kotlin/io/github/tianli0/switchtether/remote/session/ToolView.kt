@@ -3,6 +3,8 @@ package io.github.tianli0.switchtether.remote.session
 import io.github.tianli0.switchtether.remote.protocol.ProtocolJson
 import io.github.tianli0.switchtether.remote.protocol.arr
 import io.github.tianli0.switchtether.remote.protocol.obj
+import io.github.tianli0.switchtether.remote.protocol.bool
+import io.github.tianli0.switchtether.remote.protocol.long
 import io.github.tianli0.switchtether.remote.protocol.str
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -19,6 +21,23 @@ import kotlinx.serialization.json.contentOrNull
  * Pure: the UI maps [Label] / [Opt] / [OutputMode] to strings.
  */
 object ToolView {
+    fun exitCode(call: JsonObject, result: JsonObject? = null): Long? =
+        result?.long("exitCode", "exit_code") ?: call.long("exitCode", "exit_code")
+
+    fun failedResult(result: JsonObject): Boolean =
+        result.bool("isError") == true || exitCode(result)?.let { it != 0L } == true
+
+    fun status(call: JsonObject, result: JsonObject? = null): String? {
+        val reported = call.str("status")
+        return when {
+            reported == "denied" || reported == "interrupted" -> reported
+            result?.let(::failedResult) == true || exitCode(call, result)?.let { it != 0L } == true -> "failed"
+            result == null || call.bool("background") == true -> reported
+            reported == "completed" || reported == "failed" -> reported
+            else -> "completed"
+        }
+    }
+
     enum class Label {
         PATTERN, PATH, FILE_FILTER, FILE_TYPE, OUTPUT_MODE, OPTIONS, QUERY, URL, PROMPT, DESCRIPTION,
         AGENT_TYPE, MODEL, MESSAGE, RECIPIENT, SKILL, ARGUMENTS, TOOLS, ALLOWED_DOMAINS, BLOCKED_DOMAINS,
@@ -235,7 +254,7 @@ object ToolView {
         return when (toolName(n)) {
             "grep", "glob", "ls", "list", "toolsearch", "codesearch" -> "search"
             "webfetch", "websearch" -> "web"
-            "read" -> "read"
+            "read", "read_file", "view_file", "view_image" -> "read"
             "edit", "multiedit", "notebookedit" -> "edit"
             "write" -> "write"
             "agent", "task", "spawn_agent", "manage_task" -> "task"
@@ -318,7 +337,7 @@ object ToolView {
             if (names.isNotEmpty() && names.all { TOOL_NAME.matches(it) }) return Output.ToolsLoaded(names)
         }
         if (lower == "grep") groupedMatches(t)?.let { return it }
-        if (lower == "grep" || (category == "search" && input?.str("pattern") != null)) {
+        if (lower == "grep" || (category == "search" && (input?.str("pattern") != null || looksLikeMatches(t)))) {
             return when (input?.str("output_mode")) {
                 "content" -> matches(t, input.str("path"))
                 "count" -> counts(t)

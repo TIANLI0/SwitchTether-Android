@@ -32,6 +32,7 @@ import io.github.suqi8.coui.kmp.layout.DialogButtonBarAction
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import io.github.tianli0.coui17.patterns.PageDefaults
 import io.github.tianli0.coui17.patterns.PanelSheet
+import io.github.tianli0.switchtether.ui.common.rememberLast
 import io.github.tianli0.coui17.patterns.SheetButtons
 import io.github.tianli0.switchtether.R
 import io.github.tianli0.switchtether.remote.update.ReleaseInfo
@@ -95,20 +96,22 @@ fun UpdateSheet(
     onGrant: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val release = state.release()
+    val visible = show && state.release() != null
+    val displayedState = rememberLast(state.takeIf { visible }) ?: state
+    val release = displayedState.release()
     PanelSheet(
-        show = show && release != null,
+        show = visible,
         title = release?.let { stringResource(R.string.update_sheet_title, it.version.toString()) },
         onDismissRequest = onDismiss,
     ) {
         val r = release ?: return@PanelSheet
         val dev = LocalDevColors.current
-        val (label, action) = when (state) {
+        val (label, action) = when (displayedState) {
             is UpdateState.Available -> stringResource(R.string.update_download) to { onDownload(r) }
             is UpdateState.Downloading -> stringResource(R.string.action_cancel) to onCancelDownload
             is UpdateState.ReadyToInstall -> stringResource(R.string.update_install) to onInstall
             is UpdateState.NeedsInstallPermission -> stringResource(R.string.update_grant) to onGrant
-            is UpdateState.Failed -> if (state.reason == UpdateState.Reason.NETWORK || state.reason == UpdateState.Reason.INSTALL_FAILED) {
+            is UpdateState.Failed -> if (displayedState.reason == UpdateState.Reason.NETWORK || displayedState.reason == UpdateState.Reason.INSTALL_FAILED) {
                 stringResource(R.string.update_retry) to { onRetry(r) }
             } else {
                 null to null
@@ -128,18 +131,18 @@ fun UpdateSheet(
                 Modifier.fillMaxWidth().padding(horizontal = PageDefaults.TextGutter),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                when (state) {
+                when (displayedState) {
                     is UpdateState.Downloading -> {
-                        if (state.done > 0L && state.total > 0L) {
+                        if (displayedState.done > 0L && displayedState.total > 0L) {
                             LinearProgressIndicator(
                                 progress = androidx.compose.animation.core.animateFloatAsState(
-                                    (state.done.toFloat() / state.total).coerceIn(0f, 1f),
+                                    (displayedState.done.toFloat() / displayedState.total).coerceIn(0f, 1f),
                                     label = "download",
                                 ).value,
                                 modifier = Modifier.fillMaxWidth(),
                             )
                             Text(
-                                stringResource(R.string.update_progress, Formatters.bytes(state.done), Formatters.bytes(state.total)),
+                                stringResource(R.string.update_progress, Formatters.bytes(displayedState.done), Formatters.bytes(displayedState.total)),
                                 style = COUITheme.textStyles.body2,
                                 color = COUITheme.colorScheme.onSurface,
                             )
@@ -162,8 +165,8 @@ fun UpdateSheet(
                         Text(stringResource(R.string.update_installing), style = COUITheme.textStyles.body2, color = COUITheme.colorScheme.onSurface)
                     }
                     is UpdateState.Failed -> {
-                        Text(failureText(state), style = COUITheme.textStyles.body2, fontWeight = FontWeight.Medium, color = dev.danger)
-                        state.detail?.takeIf { it.isNotBlank() }?.let { detail ->
+                        Text(failureText(displayedState), style = COUITheme.textStyles.body2, fontWeight = FontWeight.Medium, color = dev.danger)
+                        displayedState.detail?.takeIf { it.isNotBlank() }?.let { detail ->
                             Text(detail, style = COUITheme.textStyles.footnote2, color = COUITheme.colorScheme.onSurfaceVariantSummary)
                         }
                     }

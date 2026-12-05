@@ -301,6 +301,18 @@ internal fun ToolOutputView(out: ToolView.Output, ctx: RenderContext) {
 }
 
 @Composable
+internal fun toolOutputSummary(out: ToolView.Output?): String? {
+    val (label, count) = when (out) {
+        is ToolView.Output.Links -> R.plurals.tool_out_links to out.links.size
+        is ToolView.Output.Files -> R.plurals.tool_out_files to out.paths.size
+        is ToolView.Output.Matches -> R.plurals.tool_out_matches to out.groups.sumOf { group -> group.lines.count { !it.context } }
+        is ToolView.Output.Counts -> R.plurals.tool_out_matches to out.rows.sumOf { it.second }.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+        else -> return null
+    }
+    return if (count == 0) stringResource(R.string.tool_out_no_results) else pluralStringResource(label, count, count)
+}
+
+@Composable
 private fun OutputHeader(text: String, note: String?) {
     Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         FieldLabel(text)
@@ -334,7 +346,7 @@ private fun LinksOutput(out: ToolView.Output.Links, ctx: RenderContext) {
                     Modifier.fillMaxWidth().clickable(role = Role.Button) { ctx.onLink(l.url) }.heightIn(min = 44.dp).padding(horizontal = 12.dp, vertical = 6.dp).testTag("tool-link"),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(AppIcons.Web, contentDescription = null, tint = COUITheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                    Icon(AppIcons.Web, contentDescription = null, tint = COUITheme.colorScheme.onSurfaceSecondary, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.size(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text(l.title ?: hostOf(l.url), style = COUITheme.textStyles.body2, color = COUITheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -367,7 +379,7 @@ private fun FileRow(path: String, ctx: RenderContext, trailing: String? = null) 
             .heightIn(min = 40.dp).padding(horizontal = 12.dp, vertical = 5.dp).testTag("tool-file-row"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(AppIcons.File, contentDescription = null, tint = COUITheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+        Icon(AppIcons.File, contentDescription = null, tint = COUITheme.colorScheme.onSurfaceSecondary, modifier = Modifier.size(16.dp))
         Spacer(Modifier.size(10.dp))
         Column(Modifier.weight(1f)) {
             Text(name, style = COUITheme.textStyles.body2, color = COUITheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)

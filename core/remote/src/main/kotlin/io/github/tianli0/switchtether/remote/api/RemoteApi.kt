@@ -373,8 +373,12 @@ class RemoteApi(
         command(commandId, url("v1/sessions", sessionId, "answers", requestId), AnswersBody(commandId, answers, action))
 
     /** Reads a small file (e.g. an image referenced by an agent event) over the pinned mTLS channel. */
-    suspend fun fsDownloadBytes(path: String, maxBytes: Int = 8 * 1024 * 1024): ByteArray =
-        executeBytes(Request.Builder().url(url("v1/fs/download").newBuilder().addQueryParameter("path", path).build()).get().tagged().build(), maxBytes)
+    suspend fun fsDownloadBytes(path: String, maxBytes: Int = 8 * 1024 * 1024, messageImage: Boolean = false): ByteArray {
+        val target = url("v1/fs/download").newBuilder().addQueryParameter("path", path).apply {
+            if (messageImage) addQueryParameter("messageImage", "true")
+        }.build()
+        return executeBytes(Request.Builder().url(target).get().tagged().build(), maxBytes)
+    }
 
     // ---- §7.2 providers ------------------------------------------------------------------------------
 

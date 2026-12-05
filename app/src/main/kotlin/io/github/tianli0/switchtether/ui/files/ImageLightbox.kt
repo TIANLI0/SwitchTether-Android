@@ -14,7 +14,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -83,6 +82,8 @@ import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import io.github.suqi8.coui.kmp.basic.Icon
+import io.github.suqi8.coui.kmp.basic.BottomFloatingScrollToolbar
+import io.github.suqi8.coui.kmp.basic.BottomFloatingScrollToolbarItem
 import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import io.github.tianli0.switchtether.R
@@ -396,30 +397,47 @@ internal fun LightboxContent(
                         else -> null
                     }
                 }
-                Row(
+                Box(
                     Modifier.fillMaxWidth()
                         .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f))))
                         .navigationBarsPadding().padding(top = 32.dp, bottom = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(32.dp, Alignment.CenterHorizontally),
                 ) {
-                    OverMediaAction(AppIcons.Share, stringResource(R.string.viewer_share)) {
-                        act { localCopy()?.let { startSafely(context, store.shareIntent(it), noApp) } ?: Toast.makeText(context, notReady, Toast.LENGTH_SHORT).show() }
-                    }
-                    if (current.local?.fromDownload != true) {
-                        OverMediaAction(AppIcons.Download, stringResource(R.string.lightbox_save)) {
-                            act {
-                                val bytes = current.bytes ?: loaded[pager.currentPage]
-                                when {
-                                    current.path != null -> store.download(current.path)
-                                    bytes != null -> store.saveBytes(current.name, bytes)
-                                    else -> null
-                                }?.let { Toast.makeText(context, savedTo, Toast.LENGTH_SHORT).show() }
-                                    ?: Toast.makeText(context, notReady, Toast.LENGTH_SHORT).show()
-                            }
+                    val actionsEnabled = chrome && !pulling && fullyShown
+                    BottomFloatingScrollToolbar {
+                        BottomFloatingScrollToolbarItem(
+                            icon = AppIcons.Share,
+                            label = stringResource(R.string.viewer_share),
+                            enabled = actionsEnabled,
+                            onClick = {
+                                act { localCopy()?.let { startSafely(context, store.shareIntent(it), noApp) } ?: Toast.makeText(context, notReady, Toast.LENGTH_SHORT).show() }
+                            },
+                        )
+                        if (current.local?.fromDownload != true) {
+                            BottomFloatingScrollToolbarItem(
+                                icon = AppIcons.Download,
+                                label = stringResource(R.string.lightbox_save),
+                                enabled = actionsEnabled,
+                                onClick = {
+                                    act {
+                                        val bytes = current.bytes ?: loaded[pager.currentPage]
+                                        when {
+                                            current.path != null -> store.download(current.path)
+                                            bytes != null -> store.saveBytes(current.name, bytes)
+                                            else -> null
+                                        }?.let { Toast.makeText(context, savedTo, Toast.LENGTH_SHORT).show() }
+                                            ?: Toast.makeText(context, notReady, Toast.LENGTH_SHORT).show()
+                                    }
+                                },
+                            )
                         }
-                    }
-                    OverMediaAction(AppIcons.OpenWith, stringResource(R.string.lightbox_open_with)) {
-                        act { localCopy()?.let { startSafely(context, store.viewIntent(it), noApp) } ?: Toast.makeText(context, notReady, Toast.LENGTH_SHORT).show() }
+                        BottomFloatingScrollToolbarItem(
+                            icon = AppIcons.OpenWith,
+                            label = stringResource(R.string.lightbox_open_with),
+                            enabled = actionsEnabled,
+                            onClick = {
+                                act { localCopy()?.let { startSafely(context, store.viewIntent(it), noApp) } ?: Toast.makeText(context, notReady, Toast.LENGTH_SHORT).show() }
+                            },
+                        )
                     }
                 }
             }
@@ -577,15 +595,6 @@ private fun OverMediaKey(icon: ImageVector, label: String, onClick: () -> Unit) 
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) { Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp)) }
-}
-
-/** A key with its name under it, for the lightbox's bottom row. */
-@Composable
-private fun OverMediaAction(icon: ImageVector, label: String, onClick: () -> Unit) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        OverMediaKey(icon, label, onClick)
-        Text(label, style = COUITheme.textStyles.footnote2, color = Color.White.copy(alpha = 0.85f), modifier = Modifier.padding(top = 6.dp))
-    }
 }
 
 /**

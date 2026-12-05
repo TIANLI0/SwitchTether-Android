@@ -6,6 +6,7 @@ import io.github.tianli0.switchtether.remote.protocol.bool
 import io.github.tianli0.switchtether.remote.protocol.long
 import io.github.tianli0.switchtether.remote.protocol.str
 import io.github.tianli0.switchtether.remote.session.RenderItem
+import io.github.tianli0.switchtether.remote.session.ToolView
 import io.github.tianli0.coui17.patterns.SegmentPosition
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
@@ -45,9 +46,6 @@ sealed interface TimelineRow {
     }
 }
 
-/** Statuses that are not counted as tool failures. */
-private val NON_FAILED_STATUSES = setOf("denied", "interrupted")
-
 /** Statuses that keep a sub-agent spawn call visible in the timeline. */
 private val VISIBLE_SPAWN_STATUSES = setOf("failed", "denied", "interrupted")
 
@@ -62,7 +60,7 @@ private val PROMINENT_KINDS = setOf(EventKinds.APPROVAL_REQUEST, EventKinds.QUES
 
 internal fun isStep(item: RenderItem): Boolean {
     val kind = item.event.kind
-    if (kind in PROMINENT_KINDS) return false
+    if (kind in PROMINENT_KINDS || (kind == EventKinds.TOOL_CALL && item.event.data.str("name") == "view_image")) return false
     return kind in STEP_KINDS || item.depth > 0
 }
 
@@ -93,7 +91,7 @@ fun buildTimeline(items: List<RenderItem>, expandedGroups: Set<String>): Immutab
                 groupId = id,
                 steps = counted,
                 running = run.any { isRunning(it) },
-                failed = run.count { it.event.kind == EventKinds.TOOL_CALL && it.event.data.str("status") !in NON_FAILED_STATUSES && (it.event.data.str("status") == "failed" || it.attachedResult?.data?.bool("isError") == true) },
+                failed = run.count { it.event.kind == EventKinds.TOOL_CALL && ToolView.status(it.event.data, it.attachedResult?.data) == "failed" },
                 expanded = expanded,
                 latestTitle = run.lastOrNull(::isCountedStep)?.let(::stepTitle),
             )
@@ -109,8 +107,10 @@ fun buildTimeline(items: List<RenderItem>, expandedGroups: Set<String>): Immutab
 private fun isRunning(item: RenderItem): Boolean {
     val st = item.event.data.str("status")
     return when (item.event.kind) {
-        // A background shell has its "started" result already and keeps running until its notification.
-        EventKinds.TOOL_CALL -> (st == "running" || st == "pending") && (item.attachedResult == null || item.event.data.bool("background") == true)
+        EventKinds.TOOL_CALL -> when (ToolView.status(item.event.data, item.attachedResult?.data)) {
+            "pending", "running" -> true
+            else -> false
+        }
         EventKinds.SUBAGENT -> st == "running"
         else -> false
     }

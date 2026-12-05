@@ -189,4 +189,47 @@ object FileTypes {
         val rest = runCatching { java.net.URLDecoder.decode(s.removePrefix("file://").replace("+", "%2B"), "UTF-8") }.getOrDefault(s.removePrefix("file://"))
         return if (Regex("^/[A-Za-z]:[\\\\/]").containsMatchIn(rest)) rest.substring(1) else rest
     }
+
+    /** Image references are desktop paths. Resolve relative segments before calling the file API. */
+    fun resolveChatImagePath(reference: String, cwd: String?, markdown: Boolean = false): String? {
+        val target = reference.trim()
+        if (target.isEmpty() || target.startsWith('#') || target.startsWith("//")) return null
+        val decoded = when {
+            target.startsWith("file://") -> {
+                val uri = runCatching { java.net.URI(target) }.getOrNull() ?: return null
+                if (uri.authority != null && uri.authority != "localhost") return null
+                if (uri.query != null || uri.fragment != null) return null
+                uri.path.orEmpty().let { if (windowsDrive.containsMatchIn(it.drop(1))) it.drop(1) else it }
+            }
+            markdown -> runCatching {
+                java.net.URLDecoder.decode(target.replace("+", "%2B"), "UTF-8")
+            }.getOrDefault(target)
+            else -> target
+        }
+        if (decoded.isBlank() || decoded.any { it.isISOControl() } || decoded.contains("://")) return null
+        val path = when {
+            isLocalPath(decoded) -> decoded
+            ':' in decoded || cwd == null || !isLocalPath(cwd) -> return null
+            else -> cwd.trimEnd('/', '\\') + "/" + decoded
+        }.replace('\\', '/')
+        val root = when {
+            path.startsWith("//") -> {
+                val share = path.drop(2).split('/').take(2)
+                if (share.size != 2 || share.any { it.isBlank() || it == "." || it == ".." }) return null
+                "//" + share.joinToString("/") + "/"
+            }
+            windowsDrive.containsMatchIn(path) -> path.take(3)
+            else -> "/"
+        }
+        val segments = ArrayDeque<String>()
+        for (segment in path.drop(root.length).split('/')) {
+            when (segment) {
+                "", "." -> Unit
+                ".." -> if (segments.removeLastOrNull() == null) return null
+                else -> segments.addLast(segment)
+            }
+        }
+        if (segments.isEmpty()) return null
+        return (root + segments.joinToString("/")).let { if (root.startsWith("//")) it.replace('/', '\\') else it }
+    }
 }

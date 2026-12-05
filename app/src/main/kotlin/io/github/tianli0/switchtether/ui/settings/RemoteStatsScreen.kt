@@ -35,6 +35,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.suqi8.coui.kmp.basic.BasicComponent
 import io.github.suqi8.coui.kmp.basic.ChipTabData
 import io.github.suqi8.coui.kmp.basic.ChipTabGroup
+import io.github.suqi8.coui.kmp.basic.TabRowWithContour
 import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.basic.cardListPositionOf
 import io.github.suqi8.coui.kmp.theme.COUITheme
@@ -194,6 +195,7 @@ private fun ActiveHours(v: RemoteStatsView, habits: StatsHabits) {
     val phone = v.hours.takeIf { it.size == 24 }?.sortedBy { it.hour }?.map { it.actions }
     // Agents first: they have history from the request log, the phone's hours start with this version.
     val modes = listOfNotNull(agents?.let { R.string.stats_hours_agents to it }, phone?.let { R.string.stats_hours_phone to it })
+    if (modes.isEmpty()) return
     var selected by rememberSaveable { mutableIntStateOf(0) }
     val index = selected.coerceIn(0, modes.lastIndex)
     val (_, values) = modes[index]
@@ -201,12 +203,12 @@ private fun ActiveHours(v: RemoteStatsView, habits: StatsHabits) {
     val peak = peakWindow(values)
     Column(Modifier.padding(vertical = 12.dp).testTag("stats-hours")) {
         if (modes.size > 1) {
-            ChipTabGroup(
-                tabs = modes.map { ChipTabData(stringResource(it.first)) },
-                selectedIndex = index,
-                onSelectedChange = { selected = it },
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                modifier = Modifier.padding(bottom = 8.dp).testTag("stats-hours-mode"),
+            TabRowWithContour(
+                tabs = modes.map { stringResource(it.first) },
+                selectedTabIndex = index,
+                onTabSelected = { selected = it },
+                commitOnRelease = true,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp).testTag("stats-hours-mode"),
             )
         }
         Column(Modifier.padding(horizontal = 16.dp)) {

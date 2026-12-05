@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -26,26 +25,26 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.suqi8.coui.kmp.basic.BasicComponent
-import io.github.suqi8.coui.kmp.basic.BasicComponentDefaults
 import io.github.suqi8.coui.kmp.basic.Icon
 import io.github.suqi8.coui.kmp.basic.SmallTitle
 import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.basic.cardListPositionOf
 import io.github.suqi8.coui.kmp.theme.COUITheme
+import io.github.suqi8.coui.kmp.preference.CheckboxLocation
+import io.github.suqi8.coui.kmp.preference.CheckboxPreference
 import io.github.tianli0.switchtether.R
 import io.github.tianli0.switchtether.files.DownloadRecord
 import io.github.tianli0.switchtether.files.FileCache
 import io.github.tianli0.switchtether.files.FileStore
 import io.github.tianli0.switchtether.files.FileTypes
 import io.github.tianli0.switchtether.ui.appContainer
-import io.github.tianli0.coui17.patterns.PanelSheet
+import io.github.tianli0.coui17.patterns.GlassMenu
+import io.github.tianli0.coui17.patterns.MenuEntry
 import io.github.tianli0.switchtether.ui.common.ConfirmDialog
 import io.github.tianli0.switchtether.ui.common.Formatters
 import io.github.tianli0.coui17.patterns.GroupCard
@@ -81,9 +80,8 @@ fun DownloadsScreen(onBack: () -> Unit) {
     var selecting by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf(setOf<String>()) }
     var viewing by remember { mutableStateOf<DownloadRecord?>(null) }
-    // A recently previewed copy opened from the cache list, and the one whose actions are shown.
+    // A recently previewed copy opened from the cache list.
     var viewingCached by remember { mutableStateOf<FileCache.Cached?>(null) }
-    var cachedActions by remember { mutableStateOf<FileCache.Cached?>(null) }
     var cached by remember { mutableStateOf<List<FileCache.Cached>>(emptyList()) }
     LaunchedEffect(cacheBytes) { cached = store.cachedFiles() }
     val savedTo = stringResource(R.string.viewer_saved_to, FileStore.DOWNLOAD_FOLDER)
@@ -93,20 +91,23 @@ fun DownloadsScreen(onBack: () -> Unit) {
             android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
         }
     }
-    var actionsFor by remember { mutableStateOf<DownloadRecord?>(null) }
     var pending by remember { mutableStateOf<PendingDelete?>(null) }
     var confirmClearCache by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
 
+    val stopSelecting = { selecting = false; selected = emptySet() }
     val back = io.github.tianli0.switchtether.ui.common.rememberPredictiveBack(enabled = viewing != null || viewingCached != null || selecting) {
         when {
             viewing != null -> viewing = null
             viewingCached != null -> viewingCached = null
-            else -> { selecting = false; selected = emptySet() }
+            else -> stopSelecting()
         }
     }
     // A record that vanished (deleted here or elsewhere) closes its viewer.
-    LaunchedEffect(items) { if (viewing != null && items.none { it.id == viewing?.id }) viewing = null }
+    LaunchedEffect(items) {
+        if (viewing != null && items.none { it.id == viewing?.id }) viewing = null
+        selected = selected.intersect(items.map { it.id }.toSet())
+    }
 
     viewing?.let { r ->
         val local = remember(r) { store.asLocal(r) }
@@ -134,7 +135,7 @@ fun DownloadsScreen(onBack: () -> Unit) {
 
     Page(
         title = stringResource(R.string.downloads_title),
-        onBack = onBack,
+        onBack = if (selecting) stopSelecting else onBack,
         large = false,
         immersive = true,
         actions = {
@@ -164,21 +165,42 @@ fun DownloadsScreen(onBack: () -> Unit) {
                 item(key = "files") {
                     GroupCard(Modifier.animateItem()) {
                         items.forEachIndexed { i, r ->
-                            BasicComponent(
-                                title = r.name,
-                                summary = listOf(Formatters.bytes(r.size), Formatters.dateTime(r.savedAtMs)).joinToString(" · "),
-                                startAction = {
-                                    if (selecting) SelectDot(r.id in selected) else Icon(AppIcons.File, contentDescription = null, tint = COUITheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.size(18.dp))
-                                },
-                                endActions = {
-                                    if (!selecting) ToolbarIcon(AppIcons.More, stringResource(R.string.files_actions, r.name), { actionsFor = r })
-                                },
-                                onClick = {
-                                    if (selecting) selected = if (r.id in selected) selected - r.id else selected + r.id
-                                    else viewing = r
-                                },
-                                cardListPosition = cardListPositionOf(i, items.size),
-                            )
+                            val summary = listOf(Formatters.bytes(r.size), Formatters.dateTime(r.savedAtMs)).joinToString(" · ")
+                            val position = cardListPositionOf(i, items.size)
+                            androidx.compose.runtime.key(r.id) {
+                                if (selecting) {
+                                    CheckboxPreference(
+                                        title = r.name,
+                                        summary = summary,
+                                        checked = r.id in selected,
+                                        onCheckedChange = { checked -> selected = if (checked) selected + r.id else selected - r.id },
+                                        checkboxLocation = CheckboxLocation.Start,
+                                        cardListPosition = position,
+                                    )
+                                } else {
+                                    BasicComponent(
+                                        title = r.name,
+                                        summary = summary,
+                                        startAction = { DownloadFileIcon(r.name) },
+                                        endActions = {
+                                            DownloadActions(r.name, listOf(
+                                                MenuEntry(stringResource(R.string.downloads_open), icon = AppIcons.File) { viewing = r },
+                                                MenuEntry(stringResource(R.string.viewer_open_with), icon = AppIcons.OpenWith) {
+                                                    startSafely(context, store.viewIntent(store.asLocal(r)), noApp)
+                                                },
+                                                MenuEntry(stringResource(R.string.viewer_share), icon = AppIcons.Share) {
+                                                    startSafely(context, store.shareIntent(store.asLocal(r)), noApp)
+                                                },
+                                                MenuEntry(stringResource(R.string.downloads_delete), danger = true, icon = AppIcons.Delete, dividerBefore = true) {
+                                                    pending = PendingDelete.Some(setOf(r.id))
+                                                },
+                                            ))
+                                        },
+                                        onClick = { viewing = r },
+                                        cardListPosition = position,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -219,65 +241,33 @@ fun DownloadsScreen(onBack: () -> Unit) {
                     val shown = cached.take(RECENT_LIMIT)
                     GroupCard(Modifier.animateItem()) {
                         shown.forEachIndexed { i, c ->
-                            BasicComponent(
+                            androidx.compose.runtime.key(c.key) { BasicComponent(
                                 title = c.name,
                                 summary = listOfNotNull(c.source?.let(::previewFolder), Formatters.bytes(c.size), io.github.tianli0.switchtether.ui.common.relativeTime(c.lastUsedMs)).joinToString(" · "),
-                                startAction = { Icon(fileIconVector(FileTypes.iconOf(c.name, isDir = false)), contentDescription = null, tint = COUITheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.size(20.dp)) },
-                                endActions = { ToolbarIcon(AppIcons.More, stringResource(R.string.files_actions, c.name), { cachedActions = c }) },
+                                startAction = { DownloadFileIcon(c.name) },
+                                endActions = {
+                                    DownloadActions(c.name, listOf(
+                                        MenuEntry(stringResource(R.string.downloads_open), icon = AppIcons.File) { viewingCached = c },
+                                        MenuEntry(stringResource(R.string.viewer_open_with), icon = AppIcons.OpenWith) {
+                                            startSafely(context, store.viewIntent(store.asLocal(c)), noApp)
+                                        },
+                                        MenuEntry(stringResource(R.string.viewer_share), icon = AppIcons.Share) {
+                                            startSafely(context, store.shareIntent(store.asLocal(c)), noApp)
+                                        },
+                                        MenuEntry(stringResource(R.string.downloads_keep), icon = AppIcons.Download) { keepCached(c) },
+                                        MenuEntry(stringResource(R.string.downloads_remove_cached), danger = true, icon = AppIcons.Delete, dividerBefore = true) {
+                                            scope.launch { store.removeCached(c.key) }
+                                        },
+                                    ))
+                                },
                                 onClick = { viewingCached = c },
                                 cardListPosition = cardListPositionOf(i, shown.size),
-                            )
+                            ) }
                         }
                     }
                 }
             }
             notice?.let { n -> item(key = "notice") { Text(n, style = COUITheme.textStyles.footnote1, color = LocalDevColors.current.warn, modifier = Modifier.animateItem().padding(horizontal = PageDefaults.TextGutter, vertical = 12.dp)) } }
-        }
-    }
-
-    actionsFor?.let { r ->
-        PanelSheet(show = true, title = r.name, onDismissRequest = { actionsFor = null }) {
-            val opts = listOf(
-                stringResource(R.string.downloads_open) to {
-                    actionsFor = null
-                    viewing = r
-                },
-                stringResource(R.string.viewer_open_with) to { actionsFor = null; startSafely(context, store.viewIntent(store.asLocal(r)), noApp) },
-                stringResource(R.string.viewer_share) to { actionsFor = null; startSafely(context, store.shareIntent(store.asLocal(r)), noApp) },
-                stringResource(R.string.downloads_delete) to { actionsFor = null; pending = PendingDelete.Some(setOf(r.id)) },
-            )
-            GroupCard {
-                opts.forEachIndexed { i, (label, act) ->
-                    BasicComponent(
-                        title = label,
-                        titleColor = BasicComponentDefaults.titleColor(color = if (i == opts.lastIndex) LocalDevColors.current.danger else COUITheme.colorScheme.onSurface),
-                        onClick = act,
-                        cardListPosition = cardListPositionOf(i, opts.size),
-                    )
-                }
-            }
-        }
-    }
-
-    cachedActions?.let { c ->
-        PanelSheet(show = true, title = c.name, onDismissRequest = { cachedActions = null }) {
-            val opts = listOf(
-                stringResource(R.string.downloads_open) to { cachedActions = null; viewingCached = c },
-                stringResource(R.string.viewer_open_with) to { cachedActions = null; startSafely(context, store.viewIntent(store.asLocal(c)), noApp) },
-                stringResource(R.string.viewer_share) to { cachedActions = null; startSafely(context, store.shareIntent(store.asLocal(c)), noApp) },
-                stringResource(R.string.downloads_keep) to { cachedActions = null; keepCached(c) },
-                stringResource(R.string.downloads_remove_cached) to { cachedActions = null; scope.launch { store.removeCached(c.key) }; Unit },
-            )
-            GroupCard {
-                opts.forEachIndexed { i, (label, act) ->
-                    BasicComponent(
-                        title = label,
-                        titleColor = BasicComponentDefaults.titleColor(color = if (i == opts.lastIndex) LocalDevColors.current.danger else COUITheme.colorScheme.onSurface),
-                        onClick = act,
-                        cardListPosition = cardListPositionOf(i, opts.size),
-                    )
-                }
-            }
         }
     }
 
@@ -320,13 +310,22 @@ fun DownloadsScreen(onBack: () -> Unit) {
 }
 
 @Composable
-private fun SelectDot(on: Boolean) {
-    Box(
-        Modifier.size(20.dp).clip(CircleShape).background(if (on) COUITheme.colorScheme.primary else COUITheme.colorScheme.surfaceContainer),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (on) Text("✓", style = COUITheme.textStyles.footnote1, color = COUITheme.colorScheme.onPrimary, maxLines = 1, overflow = TextOverflow.Clip)
+private fun DownloadActions(name: String, entries: List<MenuEntry>) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        ToolbarIcon(AppIcons.More, stringResource(R.string.files_actions, name), { open = true })
+        GlassMenu(show = open, entries = entries, onDismiss = { open = false }, headerText = name)
     }
+}
+
+@Composable
+private fun DownloadFileIcon(name: String) {
+    Icon(
+        fileIconVector(FileTypes.iconOf(name, isDir = false)),
+        contentDescription = null,
+        tint = COUITheme.colorScheme.onSurfaceSecondary,
+        modifier = Modifier.size(20.dp),
+    )
 }
 
 /** How many recently previewed copies the storage page lists (the cache keeps more, up to its size cap). */

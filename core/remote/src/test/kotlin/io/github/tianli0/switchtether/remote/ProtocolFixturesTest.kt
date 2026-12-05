@@ -39,6 +39,17 @@ class ProtocolFixturesTest {
     }
 
     @Test
+    fun codexViewedImageUsesTheFileToolCard() {
+        val event = ProtocolJson.decodeFromString<io.github.tianli0.switchtether.remote.protocol.AgentEvent>(
+            fixture("codex_image_view.json"),
+        )
+        assertEquals("tool_call", event.kind)
+        assertEquals("view_image", event.data.str("name"))
+        assertEquals("completed", event.data.str("status"))
+        assertEquals("C:/workspace/图 + 1.png", io.github.tianli0.switchtether.remote.session.ToolFiles.path(event.data))
+    }
+
+    @Test
     fun codexTimelineKeepsImagesRenamesAndAnswerPhase() {
         val events = ProtocolJson.decodeFromString<List<io.github.tianli0.switchtether.remote.protocol.AgentEvent>>(
             fixture("codex_timeline.json"),

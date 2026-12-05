@@ -305,7 +305,7 @@ fun ApprovalResolved(item: RenderItem) {
 @Composable
 private fun QuestionOption(title: String, summary: String?, selected: Boolean, multi: Boolean, enabled: Boolean, onClick: () -> Unit) {
     val fill by androidx.compose.animation.animateColorAsState(
-        if (selected) COUITheme.colorScheme.primary.copy(alpha = if (LocalDevColors.current.isDark) 0.20f else 0.08f)
+        if (selected) COUITheme.colorScheme.surfaceContainerHigh
         else COUITheme.colorScheme.surfaceVariant,
         label = "question-selection",
     )

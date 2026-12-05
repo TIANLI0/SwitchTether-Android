@@ -1,5 +1,8 @@
 package io.github.tianli0.switchtether.ui.sessions
 
+import io.github.tianli0.switchtether.ui.icons.CategoryRowIcon
+import io.github.tianli0.switchtether.ui.icons.RowCategory
+
 import io.github.suqi8.coui.kmp.basic.AppBarBlurOverlay
 import io.github.tianli0.coui17.patterns.glassSurface
 import io.github.tianli0.coui17.patterns.LocalGlassBackdrop
@@ -208,7 +211,7 @@ internal fun SessionInfoSheet(
                     io.github.suqi8.coui.kmp.preference.ArrowPreference(
                         title = stringResource(R.string.session_info_cost),
                         summary = label,
-                        startAction = { io.github.tianli0.switchtether.ui.home.RowIcon(AppIcons.Usage) },
+                        startAction = { CategoryRowIcon(RowCategory.Usage) },
                         onClick = onOpenCost,
                         cardListPosition = io.github.suqi8.coui.kmp.basic.CardListPosition.Full,
                         modifier = Modifier.testTag("info-cost"),
@@ -313,14 +316,14 @@ internal fun ImageViewerDialog(
     onDismiss: () -> Unit,
 ) {
     // The lightbox (ui/files/ImageLightbox.kt): zoom, swipe through the message's pictures, pull down to close.
-    val all = preview.gallery.ifEmpty { listOf(preview) }
     val images = remember(preview) {
+        val all = preview.gallery.ifEmpty { listOf(preview) }
         all.map { p ->
             io.github.tianli0.switchtether.ui.files.LightboxImage(
                 name = p.path?.let(io.github.tianli0.switchtether.files.FileTypes::fileName)?.takeIf { it.isNotBlank() }
                     ?: p.alt?.takeIf { it.isNotBlank() && !it.contains('/') && !it.contains('\\') && it.contains('.') }
                     ?: io.github.tianli0.switchtether.ui.files.imageNameFor(p.bytes),
-                bytes = p.bytes,
+                bytes = if (p.path != null && p.path == preview.path) preview.bytes ?: p.bytes else p.bytes,
                 path = p.path,
                 origin = p.origin,
             )

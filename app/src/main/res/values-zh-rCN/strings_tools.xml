@@ -62,4 +62,7 @@
     <string name="tool_task_kill">停止后台任务</string>
     <string name="tool_task_input">向任务发送输入</string>
     <string name="tool_tasks_empty">暂无后台任务</string>
+    <string name="tool_output_partial">显示 %1$s</string>
+    <string name="tool_view_image">查看图片</string>
+    <string name="tool_image_unavailable">暂时无法预览</string>
 </resources>

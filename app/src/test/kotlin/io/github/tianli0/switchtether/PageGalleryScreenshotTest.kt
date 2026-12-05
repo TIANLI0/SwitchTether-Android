@@ -12,11 +12,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.tianli0.switchtether.remote.protocol.CapStatus
@@ -116,6 +118,32 @@ class PageGalleryScreenshotTest {
             )
         }
         shot("page-sessions")
+    }
+
+    @Test
+    fun clearingSearchReturnsToTheBrowsePosition() {
+        val query = mutableStateOf("")
+        val browse = List(40) { summary(id = "browse-$it", status = "idle").copy(title = "Browse $it") }.toImmutableList()
+        val result = persistentListOf(summary(id = "search-match", status = "idle").copy(title = "Search match"))
+        page {
+            SessionsContent(
+                state = SessionsState(
+                    query = query.value,
+                    items = Loadable.Ready(if (query.value.isEmpty()) browse else result),
+                    connection = ONLINE,
+                ),
+                searchRequested = true,
+                onScope = {}, onAgent = {}, onProject = {}, onQuery = { query.value = it },
+                onReload = {}, onLoadMore = {}, onRetryConnection = {}, onOpen = {},
+            )
+        }
+
+        rule.onNodeWithTag("session-list").performScrollToNode(hasText("Browse 32"))
+        rule.onNodeWithText("Browse 32").assertIsDisplayed()
+        rule.runOnIdle { query.value = "match" }
+        rule.onNodeWithText("Search match").assertIsDisplayed()
+        rule.runOnIdle { query.value = "" }
+        rule.onNodeWithText("Browse 32").assertIsDisplayed()
     }
 
     private fun detail(mode: ThemeMode, vararg events: io.github.tianli0.switchtether.remote.protocol.AgentEvent, control: String = "full", send: String = "VERIFIED") {

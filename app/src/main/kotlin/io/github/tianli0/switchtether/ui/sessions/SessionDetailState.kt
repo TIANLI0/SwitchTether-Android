@@ -59,7 +59,8 @@ fun isLowValueSystem(e: AgentEvent): Boolean {
     if (e.kind != "system") return false
     val subtype = e.data.str("subtype").orEmpty()
     val text = e.data.str("text").orEmpty().trim()
-    return subtype in HIDDEN_SYSTEM_SUBTYPES || text.isEmpty() || text == subtype
+    return subtype in HIDDEN_SYSTEM_SUBTYPES || text.isEmpty() || text == subtype ||
+        (subtype == "info" && text == "Conversation title updated")
 }
 
 /** Id of the rolling status event the desktop updates in place (shown in the header). */

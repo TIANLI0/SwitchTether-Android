@@ -42,6 +42,9 @@
 
     <string name="tool_out_tools_loaded">Loaded</string>
     <string name="tool_out_no_results">No results</string>
+    <string name="tool_output_partial">%1$s shown</string>
+    <string name="tool_view_image">View image</string>
+    <string name="tool_image_unavailable">Preview unavailable</string>
     <plurals name="tool_out_links">
         <item quantity="one">%d result</item>
         <item quantity="other">%d results</item>

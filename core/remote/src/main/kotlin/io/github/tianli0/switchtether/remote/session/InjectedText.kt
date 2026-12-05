@@ -17,6 +17,20 @@ object InjectedText {
     private val OPENED = Regex("""opened the file (.+?) in the IDE""")
     private val SELECTED = Regex("""the lines (\d+) to (\d+) from ([^\n]+?):?\s*(\n|$)""")
 
+    /** Codex appends its internal memory citations after the assistant's answer. */
+    fun withoutCodexMemoryCitation(text: String, streaming: Boolean): String {
+        val open = "<oai-mem-citation>"
+        val close = "</oai-mem-citation>"
+        val entries = "<citation_entries>"
+        val start = text.lastIndexOf(open)
+        if (start < 0 || (start > 0 && text[start - 1] != '\n')) return text
+        val footer = text.substring(start + open.length).trim()
+        val complete = footer.startsWith(entries) && "</citation_entries>" in footer && footer.endsWith(close)
+        val pending = streaming && !footer.contains(close) &&
+            (entries.startsWith(footer) || footer.startsWith(entries))
+        return if (complete || pending) text.substring(0, start).trimEnd() else text
+    }
+
     fun clean(raw: String): Cleaned {
         if ('<' !in raw) return Cleaned(raw.trim(), emptyList())
         var text = raw

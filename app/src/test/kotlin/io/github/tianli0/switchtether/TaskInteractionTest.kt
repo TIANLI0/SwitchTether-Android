@@ -18,6 +18,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.suqi8.coui.kmp.theme.COUITheme
@@ -27,9 +28,14 @@ import io.github.tianli0.switchtether.remote.session.AgentEventLog
 import io.github.tianli0.switchtether.ui.sessions.render.Question
 import io.github.tianli0.switchtether.ui.sessions.render.RenderContext
 import io.github.tianli0.switchtether.ui.sessions.render.ToolCall
+import io.github.tianli0.switchtether.ui.sessions.render.UserMessage
+import io.github.tianli0.switchtether.ui.sessions.render.AssistantMessage
+import io.github.tianli0.switchtether.ui.sessions.render.ImagePreview
+import io.github.tianli0.switchtether.files.FileTypes
 import io.github.tianli0.switchtether.ui.theme.SwitchTetherTheme
 import io.github.tianli0.switchtether.ui.theme.ThemeMode
 import java.io.File
+import java.io.ByteArrayOutputStream
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -80,6 +86,85 @@ class TaskInteractionTest {
     }
     @Test fun questionLight() = question(ThemeMode.LIGHT)
     @Test fun questionDark() = question(ThemeMode.DARK)
+
+    private fun sampleImage(): ByteArray = ByteArrayOutputStream().use { stream ->
+        Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(android.graphics.Color.BLUE)
+            compress(Bitmap.CompressFormat.PNG, 100, stream)
+        }.recycle()
+        stream.toByteArray()
+    }
+
+    @Test fun codexReadImageShowsAThumbnailBeforeOpening() {
+        val png = sampleImage()
+        var path: String? = null
+        var preview: ImagePreview? = null
+        val data = """{"callId":"view","name":"view_image","title":"./images/look.png","category":"read","status":"completed","files":[{"path":"./images/look.png"}]}"""
+        val item = AgentEventLog.of(listOf(event("view", 1, "tool_call", data))).renderItems().single()
+        rule.setContent { SwitchTetherTheme(ThemeMode.LIGHT) {
+            ToolCall(item, context().copy(cwd = "C:/repo", onLoadImageBytes = { path = it; png }, onViewImage = { preview = it }))
+        } }
+        rule.waitUntil(5_000) { rule.onAllNodesWithContentDescription("look.png").fetchSemanticsNodes().size == 1 }
+        rule.onNodeWithContentDescription("look.png").performClick()
+        assertEquals("C:/repo/images/look.png", path)
+        assertEquals("C:/repo/images/look.png", preview?.path)
+        assertEquals("view", preview?.eventId)
+        assertEquals(png, preview?.bytes)
+    }
+
+    @Test fun uploadedPictureAndMarkdownReferenceShareOnePreview() {
+        val png = sampleImage()
+        var preview: ImagePreview? = null
+        val data = """{"text":"Screenshot ![Duplicate](./img/a%20b.png) here.","images":1,"imageItems":[{"kind":"local","path":"img/a b.png"}],"attachments":[{"name":"a b.png","path":"C:/repo/img/a b.png"}]}"""
+        val item = AgentEventLog.of(listOf(event("photo", 1, "user_message", data))).renderItems().single()
+        rule.setContent { SwitchTetherTheme(ThemeMode.LIGHT) {
+            UserMessage(item, context().copy(cwd = "C:/repo", onLoadImageBytes = { png }, onViewImage = { preview = it }))
+        } }
+        rule.waitUntil(5_000) { rule.onAllNodesWithContentDescription("a b.png").fetchSemanticsNodes().size == 1 }
+        rule.onNodeWithText("Duplicate", substring = true).assertDoesNotExist()
+        rule.onNodeWithContentDescription("a b.png").performClick()
+        assertEquals(1, preview?.gallery?.size)
+        assertEquals(png, preview?.bytes)
+    }
+
+    @Test fun assistantMarkdownLoadsAnInlineRelativePicture() {
+        val png = sampleImage()
+        val paths = mutableListOf<String>()
+        val data = """{"text":"Preview ![Chart](../output/chart.png) and ![Already shown](../output/generated.png)"}"""
+        val item = AgentEventLog.of(listOf(event("reply", 1, "assistant_message", data))).renderItems().single()
+        rule.setContent { SwitchTetherTheme(ThemeMode.LIGHT) {
+            AssistantMessage(item, context().copy(
+                cwd = "/repo/work",
+                onLoadImageBytes = { paths += it; png },
+                earlierImagePaths = { setOf("/repo/output/generated.png") },
+            ))
+        } }
+        rule.waitUntil(5_000) { rule.onAllNodesWithContentDescription("Chart").fetchSemanticsNodes().size == 1 }
+        rule.onNodeWithText("Already shown", substring = true).assertDoesNotExist()
+        assertEquals(listOf("/repo/output/chart.png"), paths)
+    }
+
+    @Test fun desktopImagePathsResolveAcrossWindowsAndPosix() {
+        assertEquals("C:/project/My image+1.png", FileTypes.resolveChatImagePath("file:///C:/project/My%20image%2B1.png", null))
+        assertEquals("C:/repo/assets/图.png", FileTypes.resolveChatImagePath("../assets/图.png", "C:\\repo\\src"))
+        assertEquals("/repo/a+b.png", FileTypes.resolveChatImagePath("./a+b.png", "/repo", markdown = true))
+        assertEquals(null, FileTypes.resolveChatImagePath("file://foreign/repo/image.png", "/repo"))
+        assertEquals(null, FileTypes.resolveChatImagePath("https://example.com/image.png", "/repo"))
+    }
+
+    @Test fun collapsedSearchAndCommandsSummarizeCountAndExitCode() {
+        val call = event("search", 1, "tool_call", """{"callId":"search","name":"grep","title":"Search for marker","category":"search","status":"running"}""")
+        val hits = event("hits", 2, "tool_result", """{"callId":"search","text":"Found 2 matches\n/a.kt:\n  Line 4: marker\n  Line 6: marker"}""")
+        val command = event("command", 3, "tool_call", """{"callId":"command","name":"run_command","title":"Build","category":"shell","status":"running","input":{"CommandLine":"build"}}""")
+        val failure = event("exited", 4, "tool_result", """{"callId":"command","exitCode":2,"text":"Compiler error"}""")
+        rule.setContent { SwitchTetherTheme(ThemeMode.LIGHT) {
+            Column { AgentEventLog.of(listOf(call, hits, command, failure)).renderItems().forEach { ToolCall(it, context()) } }
+        } }
+        rule.onNodeWithText("2 matches").assertExists()
+        rule.onNodeWithText("Exit code 2").assertExists()
+        rule.onNodeWithText("Compiler error").assertExists()
+        screenshot("tool-cards-summary")
+    }
 
     @Test fun codexMultiSelectPreservesCommasAndOptionValues() {
         var answer: JsonObject? = null

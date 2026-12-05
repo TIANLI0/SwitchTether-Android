@@ -237,11 +237,13 @@ private fun IntroContent(
         io.github.tianli0.switchtether.ui.common.WrapNotice(stringResource(R.string.onboarding_no_lock_screen), LocalDevColors.current.warn, Modifier.clip(SquircleShape(10.dp)))
     }
     Spacer(Modifier.height(20.dp))
+    val linkReady = linkText.isNotBlank()
+    val scanColors = if (linkReady) ButtonDefaults.buttonColors() else ButtonDefaults.buttonColorsPrimary()
     Button(
         onClick = onScan,
         modifier = Modifier.fillMaxWidth().testTag("scan"),
-        colors = ButtonDefaults.buttonColorsPrimary(),
-    ) { Text(stringResource(R.string.onboarding_scan), color = COUITheme.colorScheme.onPrimary) }
+        colors = scanColors,
+    ) { Text(stringResource(R.string.onboarding_scan), color = scanColors.contentColor) }
     NearbyDesktops(onPickNearby, nearbyOverride)
     Spacer(Modifier.height(4.dp))
     // One filled button per step; the other ways in are quiet links.
@@ -263,7 +265,7 @@ private fun IntroContent(
     )
     Spacer(Modifier.height(8.dp))
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-        if (linkText.isBlank()) {
+        if (!linkReady) {
             // The link usually arrives through the clipboard (copied on the computer, synced or sent to the phone).
             val context = androidx.compose.ui.platform.LocalContext.current
             SmallButton(

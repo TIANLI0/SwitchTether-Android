@@ -61,13 +61,28 @@ fun MarkdownView(
     onImageClick: ((alt: String, url: String) -> Unit)? = null,
     imageContent: (@Composable (alt: String, url: String) -> Unit)? = null,
     streaming: Boolean = false,
+    showImage: ((url: String) -> Boolean)? = null,
 ) {
     val cache = remember { IncrementalMarkdownCache() }
     val blocks = remember(markdown) { cache.parse(markdown) }
+    val visible = remember(blocks, imageContent != null, showImage) {
+        if (imageContent == null) blocks else previewBlocks(blocks, showImage)
+    }
     SelectionContainer(modifier) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            blocks.forEach { MdBlockView(it, onLinkClick, onImageClick, imageContent, streaming) }
+            visible.forEach { MdBlockView(it, onLinkClick, onImageClick, imageContent, streaming) }
         }
+    }
+}
+
+internal fun previewBlocks(blocks: List<MdBlock>, showImage: ((String) -> Boolean)?): List<MdBlock> = blocks.flatMap { block ->
+    when (block) {
+        is MdBlock.Paragraph -> InlineMarkdown.imageBlocks(block.text).filter { it !is MdBlock.Image || showImage?.invoke(it.url) != false }
+        is MdBlock.Image -> if (showImage?.invoke(block.url) == false) emptyList() else listOf(block)
+        is MdBlock.Quote -> previewBlocks(block.blocks, showImage).takeIf { it.isNotEmpty() }?.let { listOf(block.copy(blocks = it)) }.orEmpty()
+        is MdBlock.Alert -> listOf(block.copy(blocks = previewBlocks(block.blocks, showImage)))
+        is MdBlock.ListBlock -> listOf(block.copy(items = block.items.map { it.copy(blocks = previewBlocks(it.blocks, showImage)) }))
+        else -> listOf(block)
     }
 }
 

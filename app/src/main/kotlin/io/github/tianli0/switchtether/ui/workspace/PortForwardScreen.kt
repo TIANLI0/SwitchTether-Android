@@ -1,5 +1,8 @@
 package io.github.tianli0.switchtether.ui.workspace
 
+import io.github.tianli0.switchtether.ui.icons.CategoryRowIcon
+import io.github.tianli0.switchtether.ui.icons.RowCategory
+
 import io.github.tianli0.coui17.patterns.FormDialog
 import io.github.tianli0.coui17.patterns.PageDefaults
 import io.github.tianli0.coui17.patterns.ActionTone
@@ -292,7 +295,7 @@ fun PortForwardScreen(onBack: () -> Unit) {
                             BasicComponent(
                                 title = "localhost:${r.port}",
                                 summary = stringResource(R.string.forward_resume_summary) + " · " + stringResource(R.string.forward_until, timeOf(r.expiresAtMs)),
-                                startAction = { RowIcon(AppIcons.PortForward) },
+                                startAction = { CategoryRowIcon(RowCategory.Ports) },
                                 endActions = if (st.busyLease == r.id) ({ StatusPill(stringResource(R.string.forward_status_connecting), LocalDevColors.current.info) }) else null,
                                 onClick = { vm.resume(r) },
                                 enabled = st.online && st.busyLease == null,
@@ -346,7 +349,7 @@ fun PortForwardScreen(onBack: () -> Unit) {
                             title = ":${port.port}",
                             // Every row two lines high, named or not.
                             summary = port.process?.takeIf { it.isNotBlank() } ?: stringResource(R.string.forward_unknown_process),
-                            startAction = { RowIcon(AppIcons.Web) },
+                            startAction = { CategoryRowIcon(RowCategory.Web) },
                             endActions = when {
                                 forwarded -> ({ StatusPill(stringResource(R.string.forward_already), LocalDevColors.current.ok) })
                                 st.busyPort == port.port -> ({ StatusPill(stringResource(R.string.forward_status_connecting), LocalDevColors.current.info) })
@@ -409,7 +412,7 @@ private fun ActiveForwardRow(
     BasicComponent(
         title = "localhost:${f.localPort}",
         summary = summary,
-        startAction = { RowIcon(AppIcons.PortForward) },
+        startAction = { CategoryRowIcon(RowCategory.Ports) },
         endActions = { StatusPill(statusText, statusColor) },
         bottomAction = {
             // The row's own actions: compact capsules that wrap, not four slabs across the card.

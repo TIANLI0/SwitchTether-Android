@@ -1,5 +1,8 @@
 package io.github.tianli0.switchtether.ui.workspace
 
+import io.github.tianli0.switchtether.ui.icons.CategoryRowIcon
+import io.github.tianli0.switchtether.ui.icons.RowCategory
+
 import io.github.tianli0.coui17.patterns.FormDialog
 import io.github.tianli0.coui17.patterns.MenuEntry
 import io.github.tianli0.coui17.patterns.GlassMenu
@@ -156,7 +159,7 @@ fun WorkspaceScreen(onOpen: (Route) -> Unit) {
                         ArrowPreference(
                             title = shortShellName(t.title.ifBlank { t.shell.ifBlank { t.id.take(8) } }),
                             summary = listOfNotNull(t.shell.takeIf { it.isNotBlank() && it != t.title }, t.cwd.takeIf { it.isNotBlank() }?.substringAfterLast('/')?.substringAfterLast('\\')).joinToString(" · ").ifEmpty { null },
-                            startAction = { RowIcon(AppIcons.Terminal) },
+                            startAction = { CategoryRowIcon(RowCategory.Terminal) },
                             endActions = { if (t.exited) StatusPill(stringResource(R.string.ws_exited), LocalDevColors.current.neutral) },
                             onClick = { onOpen(Route.Terminal(t.id)) },
                             cardListPosition = cardListPositionOf(i, term.terminals.size + 1),
@@ -204,7 +207,7 @@ fun WorkspaceScreen(onOpen: (Route) -> Unit) {
                         else forwards.joinToString(" · ") { "localhost:${it.localPort}" },
                         summary = if (forwards.isEmpty()) stringResource(R.string.forward_ws_summary)
                         else androidx.compose.ui.res.pluralStringResource(R.plurals.forward_ws_active, forwards.size, forwards.size),
-                        startAction = { RowIcon(AppIcons.PortForward) },
+                        startAction = { CategoryRowIcon(RowCategory.Ports) },
                         onClick = { onOpen(Route.PortForward) },
                         cardListPosition = if (dshWeb) CardListPosition.Head else CardListPosition.Full,
                     )
@@ -217,7 +220,7 @@ fun WorkspaceScreen(onOpen: (Route) -> Unit) {
                     ArrowPreference(
                         title = files.repo?.substringAfterLast('\\')?.substringAfterLast('/')?.ifBlank { null } ?: stringResource(R.string.ws_git_open),
                         summary = files.repo ?: stringResource(R.string.ws_git_hint),
-                        startAction = { RowIcon(AppIcons.Git) },
+                        startAction = { CategoryRowIcon(RowCategory.Git) },
                         onClick = { onOpen(Route.Git) },
                         cardListPosition = CardListPosition.Full,
                     )
@@ -231,7 +234,7 @@ fun WorkspaceScreen(onOpen: (Route) -> Unit) {
                     if (roots.isEmpty()) {
                         ArrowPreference(
                             title = stringResource(R.string.ws_files_open),
-                            startAction = { RowIcon(AppIcons.Files) },
+                            startAction = { CategoryRowIcon(RowCategory.Folder) },
                             onClick = { onOpen(Route.Files) },
                             cardListPosition = CardListPosition.Full,
                         )
@@ -241,7 +244,7 @@ fun WorkspaceScreen(onOpen: (Route) -> Unit) {
                             // Folder name for a project root, the phone's words for Home / Desktop / ….
                             title = rootLabel(r),
                             summary = r.path,
-                            startAction = { RowIcon(AppIcons.Files) },
+                            startAction = { CategoryRowIcon(RowCategory.Folder) },
                             onClick = {
                                 filesVm.browse(r.path)
                                 onOpen(Route.Files)

@@ -126,7 +126,7 @@ fun FileHandOffCard(
             Modifier.size(72.dp).clip(SquircleShape(20.dp)).background(COUITheme.colorScheme.primary.copy(alpha = 0.10f)),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(fileIconVector(io.github.tianli0.switchtether.files.FileTypes.iconOf(name, isDir = false)), contentDescription = null, tint = COUITheme.colorScheme.primary, modifier = Modifier.size(36.dp))
+            Icon(fileIconVector(io.github.tianli0.switchtether.files.FileTypes.iconOf(name, isDir = false)), contentDescription = null, tint = COUITheme.colorScheme.onSurfaceSecondary, modifier = Modifier.size(36.dp))
         }
         Spacer(Modifier.height(10.dp))
         Text(name, style = COUITheme.textStyles.main.copy(fontWeight = FontWeight.SemiBold), color = COUITheme.colorScheme.onSurface, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.MiddleEllipsis)

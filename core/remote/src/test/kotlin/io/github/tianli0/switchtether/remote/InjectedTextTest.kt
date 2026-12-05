@@ -21,4 +21,14 @@ class InjectedTextTest {
     fun plainTextIsUntouched() {
         assertEquals("a < b", InjectedText.clean(" a < b ").text)
     }
+
+    @Test
+    fun codexMemoryCitationStaysHiddenDuringStreamingAndWhenComplete() {
+        val partial = "Answer\n\n<oai-mem-citation>\n<citation_entries>\nMEMORY.md:1-2"
+        val complete = "$partial\n</citation_entries>\n<rollout_ids>\n</rollout_ids>\n</oai-mem-citation>"
+        assertEquals("Answer", InjectedText.withoutCodexMemoryCitation(partial, streaming = true))
+        assertEquals("Answer", InjectedText.withoutCodexMemoryCitation(complete, streaming = false))
+        val example = "```xml\n$complete\n```"
+        assertEquals(example, InjectedText.withoutCodexMemoryCitation(example, streaming = false))
+    }
 }

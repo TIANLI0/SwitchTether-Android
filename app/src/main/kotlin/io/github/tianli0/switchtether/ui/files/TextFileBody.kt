@@ -90,7 +90,7 @@ private fun BinaryNotice(file: FileContent, onDownload: (() -> Unit)?, onOpenBin
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Icon(fileIconVector(FileTypes.iconOf(name, isDir = false)), contentDescription = null, tint = COUITheme.colorScheme.primary, modifier = Modifier.size(44.dp))
+            Icon(fileIconVector(FileTypes.iconOf(name, isDir = false)), contentDescription = null, tint = COUITheme.colorScheme.onSurfaceSecondary, modifier = Modifier.size(44.dp))
             Text(name, style = COUITheme.textStyles.body1, color = COUITheme.colorScheme.onSurface, textAlign = TextAlign.Center)
             Text(
                 listOf(Formatters.bytes(file.size), stringResource(R.string.files_binary)).joinToString(" · "),

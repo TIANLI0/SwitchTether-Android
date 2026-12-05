@@ -70,6 +70,7 @@ import io.github.tianli0.coui17.patterns.shimmer
 import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import io.github.tianli0.switchtether.R
+import io.github.tianli0.switchtether.files.FileTypes
 import io.github.tianli0.switchtether.remote.protocol.CapStatus
 import io.github.tianli0.switchtether.remote.protocol.ProtocolJson
 import io.github.tianli0.switchtether.remote.protocol.arr
@@ -204,9 +205,12 @@ fun UserMessage(item: RenderItem, ctx: RenderContext) {
             .map { a -> kotlinx.serialization.json.buildJsonObject { put("kind", kotlinx.serialization.json.JsonPrimitive("local")); put("path", a["path"]!!) } }
     }
     val files = remember(attached) { attached.filter { a -> photoItems.none { it["path"] == a["path"] } }.mapNotNull { a -> a.str("name")?.let { it to a.str("path") } } }
+    val pictures = remember(imageItems, photoItems, ctx.cwd) { uniqueImages(imageItems + photoItems, ctx.cwd) }
+    val imageCtx = remember(ctx, item.key) { ctx.forEventImages(item.key) }
+    val shownPictures = deduplicateUploadedImages(imageItems, photoItems, pictures, imageCtx)
     val images = d.long("images")?.toInt() ?: imageItems.size
-    val imagesOnlyPlaceholder = text.isBlank() && imageItems.isEmpty() && photoItems.isEmpty() && files.isEmpty() && images > 0
-    if (text.isBlank() && imageItems.isEmpty() && photoItems.isEmpty() && files.isEmpty() && images <= 0) return
+    val imagesOnlyPlaceholder = text.isBlank() && pictures.isEmpty() && files.isEmpty() && images > 0
+    if (text.isBlank() && pictures.isEmpty() && files.isEmpty() && images <= 0) return
     Column(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalAlignment = Alignment.End) {
         if (origin != null) DelegationOriginLine(origin, ctx)
         if (context.isNotEmpty()) {
@@ -219,17 +223,17 @@ fun UserMessage(item: RenderItem, ctx: RenderContext) {
         }
         ChatBubble {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (imageItems.isNotEmpty() || photoItems.isNotEmpty()) ImageStrip(imageItems + photoItems, ctx)
+                if (shownPictures.isNotEmpty()) ImageStrip(shownPictures, imageCtx)
                 if (imagesOnlyPlaceholder) SubtleMeta(stringResource(R.string.render_images, images))
                 if (files.isNotEmpty()) AttachmentNames(files, onOpen = { path -> ctx.onLink(path) })
-                if (text.isNotBlank()) MarkdownView(text, onLinkClick = ctx.onLink)
+                if (text.isNotBlank()) MessageMarkdown(text, pictures, imageCtx)
             }
         }
         // Under the bubble, one line: the time, then the message's actions. Re-using an earlier
         // prompt is common, so one tap copies it (replies have the same button).
         val rewind = ctx.onRewindFiles?.takeIf { io.github.tianli0.switchtether.remote.session.ClaudeTools.canRewindTo(item.event) }
         val meta = listOfNotNull(
-            if (images > 0 && imageItems.isEmpty() && !imagesOnlyPlaceholder) stringResource(R.string.render_images, images) else null,
+            if (images > 0 && pictures.isEmpty() && !imagesOnlyPlaceholder) stringResource(R.string.render_images, images) else null,
             shortClock(item.event.ts).ifEmpty { null },
         ).joinToString(" · ")
         val actions = text.isNotBlank() || rewind != null
@@ -287,7 +291,7 @@ fun AttachmentNames(files: List<Pair<String, String?>>, onOpen: ((String) -> Uni
                 Modifier.clip(SquircleShape(8.dp)).then(if (open != null) Modifier.clickable(role = Role.Button, onClick = open) else Modifier).padding(vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(if (image) AppIcons.Image else AppIcons.File, contentDescription = null, tint = COUITheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                Icon(if (image) AppIcons.Image else AppIcons.File, contentDescription = null, tint = COUITheme.colorScheme.onSurfaceSecondary, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.size(6.dp))
                 Text(n, style = COUITheme.textStyles.footnote1, color = COUITheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -298,7 +302,28 @@ fun AttachmentNames(files: List<Pair<String, String?>>, onOpen: ((String) -> Uni
 @Composable
 fun AssistantMessage(item: RenderItem, ctx: RenderContext) {
     val d = item.event.data
-    val imageItems = remember(item.event) { d["imageItems"].arr().orEmpty().mapNotNull { it.obj() } }
+    val text = remember(d, ctx.agent, item.event.streaming) {
+        val raw = d.str("text").orEmpty()
+        if (ctx.agent == "codex") InjectedText.withoutCodexMemoryCitation(raw, item.event.streaming) else raw
+    }
+    val sourceImages = remember(d) { d["imageItems"].arr().orEmpty().mapNotNull { it.obj() } }
+    val imageItems = remember(sourceImages, ctx.cwd) { uniqueImages(sourceImages, ctx.cwd) }
+    val imageCtx = remember(ctx, item.key) { ctx.forEventImages(item.key) }
+    val legacyView = sourceImages.singleOrNull()?.takeIf { it.str("kind") == "local" }?.str("path")
+    if (ctx.agent == "codex" && legacyView != null && d.str("text") == "Viewed image: `$legacyView`") {
+        val path = imageItems.singleOrNull()?.str("path")
+        val tool = buildJsonObject {
+            put("name", "view_image")
+            put("category", "read")
+            put("status", "completed")
+            if (path != null) {
+                put("title", path)
+                put("files", JsonArray(listOf(buildJsonObject { put("path", path) })))
+            }
+        }
+        ToolCall(item.copy(event = item.event.copy(data = tool)), ctx)
+        return
+    }
     Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             io.github.tianli0.switchtether.ui.common.AgentBadge(ctx.agent, size = 24.dp)
@@ -314,14 +339,14 @@ fun AssistantMessage(item: RenderItem, ctx: RenderContext) {
             )
             Spacer(Modifier.size(6.dp))
             // Time first: on a narrow row the model id is what gets cut, not the time.
-            val copyable = !item.event.streaming && !d.str("text").isNullOrBlank()
+            val copyable = !item.event.streaming && text.isNotBlank()
             SubtleMeta(listOfNotNull(shortClock(item.event.ts).ifEmpty { null }, d.str("model")).joinToString(" · "), Modifier.weight(1f, fill = copyable))
             if (item.event.streaming) {
                 // The agent's name shimmers while the reply is written (see the label above).
             } else if (copyable) {
                 // Selecting text inside a scrolling list is fiddly on a phone: one tap copies the whole reply.
                 // The glyph (not the 36dp touch area) ends at the page's content edge.
-                io.github.tianli0.switchtether.ui.code.CopyButton(d.str("text").orEmpty(), stringResource(R.string.message_copy), Modifier.offset(x = 10.dp))
+                io.github.tianli0.switchtether.ui.code.CopyButton(text, stringResource(R.string.message_copy), Modifier.offset(x = 10.dp))
             }
         }
         Column(Modifier.padding(start = 32.dp, top = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -336,21 +361,100 @@ fun AssistantMessage(item: RenderItem, ctx: RenderContext) {
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Icon(AppIcons.Image, contentDescription = null, tint = COUITheme.colorScheme.primary)
+                        Icon(AppIcons.Image, contentDescription = null, tint = COUITheme.colorScheme.onSurfaceSecondary)
                         SubtleMeta(stringResource(R.string.render_generating_image))
                     }
                 }
             }
-            if (imageItems.isNotEmpty()) ImageStrip(imageItems, ctx)
-            MarkdownView(
-                d.str("text").orEmpty(),
-                onLinkClick = ctx.onLink,
-                onImageClick = { alt, url -> ctx.onViewImage?.invoke(ImagePreview(alt = alt, url = url)) },
-                imageContent = { alt, url -> MarkdownImageBlock(alt, url, ctx) },
+            if (imageItems.isNotEmpty()) ImageStrip(imageItems, imageCtx)
+            MessageMarkdown(
+                text,
+                imageItems,
+                imageCtx,
                 streaming = item.event.streaming,
+                earlierPaths = if ("![" in text) imageCtx.earlierImagePaths(item.key) else emptySet(),
             )
         }
     }
+}
+
+private fun inlineImageKey(url: String): String? =
+    url.takeIf { it.startsWith("data:image/") && ";base64," in it }?.substringAfter("base64,")
+
+private fun imageKey(image: JsonObject): Pair<String, String>? = when (image.str("kind")) {
+    "base64" -> image.str("data")?.let { "inline" to it }
+    "local" -> image.str("path")?.let { "file" to it }
+    "url" -> image.str("url")?.let { url -> inlineImageKey(url)?.let { "inline" to it } ?: ("url" to url) }
+    else -> null
+}
+
+private fun uniqueImages(items: List<JsonObject>, cwd: String?): List<JsonObject> = items.mapNotNull { img ->
+    if (img.str("kind") != "local") img
+    else img.str("path")?.let { FileTypes.resolveChatImagePath(it, cwd) }?.let { path ->
+        JsonObject(img + ("path" to JsonPrimitive(path)))
+    }
+}.distinctBy { imageKey(it) ?: it }
+
+/** Phone uploads can be echoed both as inline model input and as a file attachment. */
+@Composable
+private fun deduplicateUploadedImages(
+    original: List<JsonObject>,
+    attachments: List<JsonObject>,
+    pictures: List<JsonObject>,
+    ctx: RenderContext,
+): List<JsonObject> {
+    val inline = remember(original) { original.mapNotNull(::imageKey).filter { it.first == "inline" }.map { it.second } }
+    if (inline.isEmpty() || attachments.isEmpty() || ctx.onLoadImageBytes == null) return pictures
+    val candidates = remember(original, attachments, ctx.cwd) {
+        val alreadyListed = uniqueImages(original, ctx.cwd).mapNotNull(::imageKey).toSet()
+        uniqueImages(attachments, ctx.cwd).mapNotNull(::imageKey).filterNot { it in alreadyListed }.toSet()
+    }
+    if (candidates.isEmpty()) return pictures
+    val load by androidx.compose.runtime.rememberUpdatedState(ctx.onLoadImageBytes)
+    val resolved by androidx.compose.runtime.produceState<Set<Pair<String, String>>>(emptySet(), candidates, inline, ctx.online) {
+        val raw = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            inline.mapNotNull(io.github.tianli0.switchtether.ui.common.Thumbnails::decodeBase64)
+        }
+        value = candidates.filterTo(mutableSetOf()) { (_, path) ->
+            val file = load(path)
+            file == null || raw.none { it.contentEquals(file) }
+        }
+    }
+    return pictures.filter { val key = imageKey(it); key !in candidates || key in resolved }
+}
+
+@Composable
+private fun MessageMarkdown(
+    text: String,
+    images: List<JsonObject>,
+    ctx: RenderContext,
+    streaming: Boolean = false,
+    earlierPaths: Set<String> = emptySet(),
+) {
+    val showImage = remember(images, ctx.cwd, earlierPaths) {
+        val localPaths = earlierPaths + images.mapNotNull { it.str("path") }
+        val known = images.mapNotNull(::imageKey).toSet() +
+            localPaths.mapNotNull { FileTypes.resolveChatImagePath(it, ctx.cwd)?.let { path -> "file" to path } }
+        val keep: (String) -> Boolean = { url ->
+            val key = inlineImageKey(url)?.let { "inline" to it }
+                ?: FileTypes.resolveChatImagePath(url, ctx.cwd, markdown = true)?.let { "file" to it }
+                ?: ("url" to url)
+            key !in known
+        }
+        keep
+    }
+    MarkdownView(
+        text,
+        onLinkClick = ctx.onLink,
+        onImageClick = { alt, url ->
+            val path = FileTypes.resolveChatImagePath(url, ctx.cwd, markdown = true)
+            if (path != null) ctx.onViewImage?.invoke(ImagePreview(alt = alt, path = path))
+            else if (url.startsWith("https://") || url.startsWith("http://")) ctx.onLink(url)
+        },
+        imageContent = { alt, url -> MarkdownImageBlock(alt, url, ctx) },
+        streaming = streaming,
+        showImage = showImage,
+    )
 }
 
 @Composable
@@ -401,13 +505,7 @@ private fun ImageStrip(items: List<JsonObject>, ctx: RenderContext) {
                 "local" -> {
                     if (!img.str("path").isNullOrBlank()) galleryIndex++
                     val path = img.str("path").orEmpty()
-                    var bytes by remember(path) { mutableStateOf<ByteArray?>(null) }
-                    androidx.compose.runtime.LaunchedEffect(path, ctx.online) {
-                        if (path.isNotBlank() && bytes == null) bytes = ctx.onLoadImageBytes?.invoke(path)
-                    }
-                    ImageThumb(bytes = bytes, label = path.substringAfterLast('/').substringAfterLast('\\'), origin = origins[idx], onClick = {
-                        open(ImagePreview(alt = path, bytes = bytes, path = path, origin = origins[idx]), at)
-                    })
+                    DesktopImageThumb(path, FileTypes.fileName(path), ctx, origins[idx]) { open(it, at) }
                 }
                 "url" -> {
                     val url = img.str("url").orEmpty()
@@ -416,7 +514,7 @@ private fun ImageStrip(items: List<JsonObject>, ctx: RenderContext) {
                         if (bytes != null) galleryIndex++
                         ImageThumb(bytes = bytes, label = null, origin = origins[idx], onClick = { if (bytes != null) open(ImagePreview(bytes = bytes, origin = origins[idx]), at) })
                     } else {
-                        SubtleMeta("[image: $url]")
+                        MarkdownImageBlock("", url, ctx)
                     }
                 }
                 else -> SubtleMeta(stringResource(R.string.render_images, 1))
@@ -427,35 +525,52 @@ private fun ImageStrip(items: List<JsonObject>, ctx: RenderContext) {
 
 @Composable
 private fun MarkdownImageBlock(alt: String, url: String, ctx: RenderContext) {
+    val path = FileTypes.resolveChatImagePath(url, ctx.cwd, markdown = true)
+    val b64 = inlineImageKey(url)
+    val web = url.startsWith("http://") || url.startsWith("https://")
     when {
-        url.startsWith("data:image/") -> {
-            val b64 = url.substringAfter("base64,", "")
+        b64 != null -> {
             val bytes by androidx.compose.runtime.produceState<ByteArray?>(null, b64) {
                 value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                     io.github.tianli0.switchtether.ui.common.Thumbnails.decodeBase64(b64)
                 }
             }
             val origin = remember { io.github.tianli0.switchtether.ui.files.ImageOrigin() }
-            ImageThumb(bytes = bytes, label = alt.ifBlank { null }, origin = origin, onClick = { if (bytes != null) ctx.onViewImage?.invoke(ImagePreview(alt = alt, bytes = bytes, origin = origin)) })
+            ImageThumb(bytes = bytes, label = alt.ifBlank { stringResource(R.string.render_image_preview) }, origin = origin, onClick = { if (bytes != null) ctx.onViewImage?.invoke(ImagePreview(alt = alt, bytes = bytes, origin = origin)) })
         }
-        !url.startsWith("http://") && !url.startsWith("https://") && url.isNotBlank() -> {
-            var bytes by remember(url) { mutableStateOf<ByteArray?>(null) }
-            androidx.compose.runtime.LaunchedEffect(url, ctx.online) {
-                if (bytes == null) bytes = ctx.onLoadImageBytes?.invoke(url)
-            }
-            if (bytes != null) {
-                val origin = remember { io.github.tianli0.switchtether.ui.files.ImageOrigin() }
-                ImageThumb(bytes = bytes, label = alt.ifBlank { null }, origin = origin, onClick = { ctx.onViewImage?.invoke(ImagePreview(alt = alt, bytes = bytes, path = url, origin = origin)) })
-            } else {
-                SubtleMeta("[image: ${alt.ifBlank { url }}]")
-            }
-        }
-        else -> SubtleMeta("[image: ${alt.ifBlank { url }}]")
+        path != null -> DesktopImageThumb(path, alt.ifBlank { FileTypes.fileName(path) }, ctx)
+        web -> LinkButton(text = alt.ifBlank { stringResource(R.string.render_image_preview) }, onClick = { ctx.onLink(url) })
+        else -> SubtleMeta(alt.ifBlank { stringResource(R.string.tool_image_unavailable) })
     }
 }
 
 @Composable
-internal fun ImageThumb(bytes: ByteArray?, label: String?, onClick: () -> Unit, origin: io.github.tianli0.switchtether.ui.files.ImageOrigin? = null) {
+internal fun DesktopImageThumb(
+    path: String,
+    label: String,
+    ctx: RenderContext,
+    origin: io.github.tianli0.switchtether.ui.files.ImageOrigin = remember(path) { io.github.tianli0.switchtether.ui.files.ImageOrigin() },
+    onOpen: (ImagePreview) -> Unit = { ctx.onViewImage?.invoke(it) },
+) {
+    var bytes by remember(path) { mutableStateOf<ByteArray?>(null) }
+    var loading by remember(path) { mutableStateOf(true) }
+    val load by androidx.compose.runtime.rememberUpdatedState(ctx.onLoadImageBytes)
+    androidx.compose.runtime.LaunchedEffect(path, ctx.online) {
+        if (bytes == null) {
+            loading = true
+            bytes = load?.invoke(path)
+            loading = false
+        }
+    }
+    ImageThumb(
+        bytes, label, origin = origin,
+        placeholder = stringResource(if (loading) R.string.state_loading else R.string.tool_image_unavailable),
+        onClick = { onOpen(ImagePreview(alt = label, bytes = bytes, path = path, origin = origin)) },
+    )
+}
+
+@Composable
+internal fun ImageThumb(bytes: ByteArray?, label: String?, onClick: () -> Unit, origin: io.github.tianli0.switchtether.ui.files.ImageOrigin? = null, placeholder: String? = null) {
     val thumb = io.github.tianli0.switchtether.ui.common.rememberThumbnail(bytes, 120.dp).value
     origin?.thumbnail = (thumb as? io.github.tianli0.switchtether.ui.common.Thumb.Ready)?.bitmap
     if (thumb is io.github.tianli0.switchtether.ui.common.Thumb.Decoding) {
@@ -481,7 +596,7 @@ internal fun ImageThumb(bytes: ByteArray?, label: String?, onClick: () -> Unit, 
                 .clickable(onClick = onClick)
                 .padding(horizontal = 10.dp, vertical = 8.dp),
         ) {
-            SubtleMeta("[image: $label]")
+            SubtleMeta(placeholder ?: "[image: $label]")
         }
     }
 }

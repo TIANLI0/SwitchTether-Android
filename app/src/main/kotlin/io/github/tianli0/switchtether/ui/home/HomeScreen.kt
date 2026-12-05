@@ -1,5 +1,8 @@
 package io.github.tianli0.switchtether.ui.home
 
+import io.github.tianli0.switchtether.ui.icons.CategoryRowIcon
+import io.github.tianli0.switchtether.ui.icons.RowCategory
+
 import androidx.lifecycle.repeatOnLifecycle
 import io.github.suqi8.coui.kmp.basic.preciseClickAnchor
 import io.github.tianli0.coui17.patterns.PageDefaults
@@ -237,20 +240,20 @@ fun HomeContent(
                                 pluralStringResource(R.plurals.stats_home_today, t.tasks.toInt(), t.tasks, statsShortDurationText(t.taskMs))
                             }
                         },
-                        startAction = { RowIcon(AppIcons.Clock) },
+                        startAction = { CategoryRowIcon(RowCategory.Time) },
                         onClick = { onOpen(Route.RemoteStats) },
                         cardListPosition = cardListPositionOf(1, 5),
                         modifier = Modifier.testTag("home-stats"),
                     )
                     ArrowPreference(
                         title = stringResource(R.string.manage_providers),
-                        startAction = { RowIcon(AppIcons.Providers) },
+                        startAction = { CategoryRowIcon(RowCategory.Providers) },
                         onClick = { onOpen(Route.Providers) },
                         cardListPosition = cardListPositionOf(2, 5),
                     )
                     ArrowPreference(
                         title = stringResource(R.string.settings_desktop),
-                        startAction = { RowIcon(AppIcons.Info) },
+                        startAction = { CategoryRowIcon(RowCategory.About) },
                         onClick = { onOpen(Route.DesktopInfo) },
                         cardListPosition = cardListPositionOf(3, 5),
                     )
@@ -259,7 +262,7 @@ fun HomeContent(
                     ArrowPreference(
                         title = stringResource(R.string.tab_manage),
                         summary = stringResource(R.string.home_manage_summary),
-                        startAction = { RowIcon(AppIcons.Manage) },
+                        startAction = { CategoryRowIcon(RowCategory.Manage) },
                         onClick = { onOpen(Route.Manage) },
                         cardListPosition = cardListPositionOf(4, 5),
                         modifier = Modifier.testTag("home-manage"),
@@ -340,15 +343,18 @@ private fun UsageRow(today: Loadable<UsageSummary>, onRetry: () -> Unit, positio
     ArrowPreference(
         title = stringResource(R.string.home_usage),
         summary = summary,
-        startAction = { RowIcon(AppIcons.Usage) },
+        startAction = { CategoryRowIcon(RowCategory.Usage) },
         onClick = if (today is Loadable.Failed) onRetry else onOpen,
         cardListPosition = position,
     )
 }
 
 @Composable
-fun RowIcon(icon: androidx.compose.ui.graphics.vector.ImageVector) {
-    Icon(icon, contentDescription = null, tint = COUITheme.colorScheme.primary, modifier = Modifier.size(24.dp))
+fun RowIcon(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    tint: androidx.compose.ui.graphics.Color = COUITheme.colorScheme.onSurface,
+) {
+    Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
 }
 
 /**

@@ -112,7 +112,7 @@ fun SubagentBranchPreview(agentId: String, running: Boolean, title: String?, ctx
                 style = COUITheme.textStyles.footnote1,
                 color = COUITheme.colorScheme.primary,
             )
-            Icon(AppIcons.ChevronRight, contentDescription = null, tint = COUITheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+            Icon(AppIcons.ChevronRight, contentDescription = null, tint = COUITheme.colorScheme.onSurfaceSecondary, modifier = Modifier.size(16.dp))
         }
         if (p?.error == true) {
             Text(stringResource(R.string.subagent_process_unavailable), style = COUITheme.textStyles.footnote2, color = dev.neutral)

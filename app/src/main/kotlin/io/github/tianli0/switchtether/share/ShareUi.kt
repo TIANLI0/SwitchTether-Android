@@ -33,6 +33,7 @@ import io.github.tianli0.coui17.patterns.GroupCard
 import io.github.tianli0.coui17.patterns.NoticeBanner
 import io.github.tianli0.coui17.patterns.PageDefaults
 import io.github.tianli0.coui17.patterns.PanelSheet
+import io.github.tianli0.switchtether.ui.common.rememberLast
 import io.github.tianli0.coui17.patterns.SheetButtons
 import io.github.tianli0.switchtether.R
 import io.github.tianli0.switchtether.connection.ConnectionState
@@ -110,6 +111,7 @@ fun ShareHost(nav: Navigator) {
     val p = pending
     val online = conn is ConnectionState.Online
     val show = p?.stage == ShareInbox.Stage.Picking
+    val displayedContent = rememberLast(p?.content)
     var targets by remember { mutableStateOf<Loadable<List<SessionSummary>>>(Loadable.Loading) }
     val hasFiles = p?.content?.items?.isNotEmpty() == true
     LaunchedEffect(show, online, hasFiles) {
@@ -132,7 +134,7 @@ fun ShareHost(nav: Navigator) {
         title = stringResource(R.string.share_title),
         onDismissRequest = { cancelShare(context.applicationContext, inbox) },
     ) {
-        val content = p?.content ?: return@PanelSheet
+        val content = displayedContent ?: return@PanelSheet
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 8.dp)) {
             SharedSummary(content)
             if (!online) {

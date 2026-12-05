@@ -72,6 +72,7 @@ data class WorkspaceSnapshot(
  * - **Quota & usage summaries**: `filesDir/session-cache/<server>/management.bin`
  * - **Workspace hub** (terminals, shells, shared folders, last repository):
  *   `filesDir/session-cache/<server>/workspace.bin`
+ * - **Timeline images**: bounded encrypted file copies keyed by session, event and path.
  *
  * Everything is keyed by the computer's server id, so two computers never mix. [clear] (unpair,
  * revoke, "clear caches") drops memory, deletes the files and destroys the key. Earlier versions
@@ -124,6 +125,8 @@ class SessionCache(
     private val eventsIoLock = Any()
     private val managementIoLock = Any()
     private val workspaceIoLock = Any()
+    private val imagesIoLock = Any()
+    private val imageGeneration = java.util.concurrent.atomic.AtomicLong()
     private val legacyChecked = AtomicBoolean(false)
     private val lists = ConcurrentHashMap<String, ListSnapshot>()
     private val presentations = ConcurrentHashMap<String, List<ConversationPresentation>>()
@@ -143,6 +146,49 @@ class SessionCache(
     private fun managementFile(serverId: String) = File(serverDir(serverId), "management.bin")
     private fun workspaceFile(serverId: String) = File(serverDir(serverId), "workspace.bin")
     private fun workspaceAad(serverId: String) = "switchtether-workspace:v1:$serverId".toByteArray(Charsets.UTF_8)
+
+    private fun imagesDir(serverId: String) = File(serverDir(serverId), "images")
+
+    private fun imageFile(serverId: String, key: String): File {
+        val hash = java.security.MessageDigest.getInstance("SHA-256").digest(key.toByteArray(Charsets.UTF_8))
+        return File(imagesDir(serverId), hash.joinToString("") { "%02x".format(it) } + ".bin")
+    }
+
+    private fun imageAad(serverId: String, key: String) = "switchtether-message-image:v1:$serverId:$key".toByteArray(Charsets.UTF_8)
+
+    fun imageCacheGeneration(): Long = imageGeneration.get()
+
+    fun loadImage(serverId: String, key: String): ByteArray? = synchronized(imagesIoLock) {
+        val c = cipher ?: return@synchronized null
+        runCatching {
+            val f = imageFile(serverId, key)
+            if (!f.isFile || f.length() !in 1..(MAX_IMAGE_BYTES.toLong() + 1024)) return@synchronized null
+            val bytes = c.open(f.readBytes(), imageAad(serverId, key)) ?: return@synchronized null
+            f.setLastModified(now())
+            bytes
+        }.getOrNull()
+    }
+
+    fun saveImage(serverId: String, key: String, generation: Long, bytes: ByteArray) = synchronized(imagesIoLock) {
+        val c = cipher ?: return@synchronized
+        if (generation != imageGeneration.get() || bytes.size !in 1..MAX_IMAGE_BYTES) return@synchronized
+        runCatching {
+            val sealed = c.seal(bytes, imageAad(serverId, key)) ?: return@synchronized
+            write(imageFile(serverId, key), sealed)
+            val files = imagesDir(serverId).listFiles { f -> f.isFile && f.name.endsWith(".bin") }.orEmpty()
+            var size = files.sumOf { it.length() }
+            var count = files.size
+            for (file in files.sortedBy { it.lastModified() }) {
+                if (size <= MAX_IMAGE_CACHE_BYTES && count <= MAX_CACHED_IMAGES) break
+                val length = file.length()
+                if (file.delete()) {
+                    size -= length
+                    count--
+                }
+            }
+        }
+        Unit
+    }
 
     private fun listAad(serverId: String) = "switchtether-session-list:v1:$serverId".toByteArray(Charsets.UTF_8)
     private fun eventsAad(serverId: String, sessionId: String) =
@@ -387,7 +433,7 @@ class SessionCache(
                 synchronized(eventsIoLock) {
                     synchronized(managementIoLock) {
                         synchronized(workspaceIoLock) {
-                            block()
+                            synchronized(imagesIoLock) { block() }
                         }
                     }
                 }
@@ -397,6 +443,7 @@ class SessionCache(
 
     /** Drops everything kept for one computer (it was replaced by another pairing). */
     fun forget(serverId: String) = withAllIoLocks {
+        imageGeneration.incrementAndGet()
         lists.remove(serverId)
         presentations.remove(serverId)
         managementMap.remove(serverId)
@@ -412,11 +459,11 @@ class SessionCache(
             }
         }
         serverDir(serverId).deleteRecursively()
-        Unit
     }
 
     /** Unpair / revoke / "clear caches": memory, files and the key. */
     fun clear() = withAllIoLocks {
+        imageGeneration.incrementAndGet()
         lists.clear()
         presentations.clear()
         managementMap.clear()
@@ -427,7 +474,6 @@ class SessionCache(
         }
         dir.deleteRecursively()
         cipher?.destroy()
-        Unit
     }
 
     /** Conversations kept in memory right now (tests). */
@@ -493,6 +539,9 @@ class SessionCache(
 
         /** The persisted list (JSON characters, before sealing). */
         const val MAX_LIST_BYTES = 512 * 1024
+        const val MAX_IMAGE_BYTES = 24 * 1024 * 1024
+        private const val MAX_IMAGE_CACHE_BYTES = 64L * 1024 * 1024
+        private const val MAX_CACHED_IMAGES = 80
 
         /** File-name safe form of an id (ids contain `:`). */
         internal fun safe(id: String): String =

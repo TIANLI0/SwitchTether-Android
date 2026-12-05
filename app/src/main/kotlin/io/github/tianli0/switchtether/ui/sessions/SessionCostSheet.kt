@@ -54,8 +54,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.suqi8.coui.kmp.basic.BasicComponent
-import io.github.suqi8.coui.kmp.basic.ChipTabData
-import io.github.suqi8.coui.kmp.basic.ChipTabGroup
+import io.github.suqi8.coui.kmp.basic.TabRowWithContour
 import io.github.suqi8.coui.kmp.basic.SmallTitle
 import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.preference.ArrowPreference
@@ -64,6 +63,7 @@ import io.github.suqi8.coui.kmp.squircle.SquircleShape
 import io.github.tianli0.coui17.patterns.GroupCard
 import io.github.tianli0.coui17.patterns.PageDefaults
 import io.github.tianli0.coui17.patterns.PanelSheet
+import io.github.tianli0.switchtether.ui.common.rememberLast
 import io.github.suqi8.coui.kmp.basic.cardListPositionOf
 import io.github.tianli0.switchtether.R
 import io.github.tianli0.switchtether.domain.LocalMoney
@@ -95,8 +95,9 @@ fun SessionCostSheet(
     onOpenProjectUsage: ((String) -> Unit)?,
     onDismiss: () -> Unit,
 ) {
+    val displayedBreakdown = rememberLast(breakdown)
     PanelSheet(show = show, title = stringResource(R.string.cost_sheet_title), onDismissRequest = onDismiss, modifier = Modifier.testTag("cost-sheet"), imePadding = false) {
-        val b = breakdown ?: return@PanelSheet
+        val b = displayedBreakdown ?: return@PanelSheet
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
             SessionCostBody(b, partial, project, onOpenProjectUsage)
         }
@@ -115,18 +116,19 @@ fun SessionCostBody(
     GroupCard { CostHero(b) }
 
     SmallTitle(stringResource(R.string.cost_per_turn))
-    var metric by rememberSaveable { mutableStateOf(if (hasCost) CostMetric.COST else CostMetric.TOKENS) }
+    var selectedMetric by rememberSaveable { mutableStateOf(if (hasCost) CostMetric.COST else CostMetric.TOKENS) }
+    val metric = if (hasCost) selectedMetric else CostMetric.TOKENS
     var selected by rememberSaveable(b.turns.size) { mutableIntStateOf(b.turns.lastIndex) }
     GroupCard {
         Column(Modifier.padding(vertical = 12.dp)) {
             if (hasCost) {
                 val metrics = CostMetric.entries
-                ChipTabGroup(
-                    tabs = metrics.map { ChipTabData(stringResource(if (it == CostMetric.COST) R.string.cost_metric_cost else R.string.cost_metric_tokens)) },
-                    selectedIndex = metrics.indexOf(metric),
-                    onSelectedChange = { metric = metrics[it] },
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
-                    modifier = Modifier.padding(bottom = 8.dp).testTag("cost-metric"),
+                TabRowWithContour(
+                    tabs = metrics.map { stringResource(if (it == CostMetric.COST) R.string.cost_metric_cost else R.string.cost_metric_tokens) },
+                    selectedTabIndex = metrics.indexOf(metric),
+                    onTabSelected = { selectedMetric = metrics[it] },
+                    commitOnRelease = true,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp).testTag("cost-metric"),
                 )
             }
             Column(Modifier.padding(horizontal = 16.dp)) {

@@ -15,6 +15,8 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.ui.semantics.Role
@@ -47,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -61,6 +64,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.vector.ImageVector
 import io.github.suqi8.coui.kmp.basic.NavigationRail
 import io.github.suqi8.coui.kmp.basic.NavigationRailItem
+import io.github.suqi8.coui.kmp.kit.motion.couiScaleVisibility
+import io.github.suqi8.coui.kmp.kit.motion.rememberCouiScaleVisibility
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import io.github.tianli0.switchtether.AppContainer
 import io.github.tianli0.switchtether.R
@@ -383,13 +388,17 @@ fun MainShell() {
                         TabHost(nav, tabs) { Destination(pages, it, null, shell = nav) }
                     }
                 }
-                // Pages open over the whole window, so the bar is always there under the tabs.
-                Box(Modifier.align(Alignment.BottomCenter)) {
+                @OptIn(ExperimentalLayoutApi::class)
+                val navigationVisible = WindowInsets.imeAnimationTarget.getBottom(LocalDensity.current) == 0
+                val navigationMotion = rememberCouiScaleVisibility(navigationVisible)
+                // Keep the dock at the window edge while search or the terminal opens the keyboard.
+                if (navigationMotion.isPresent) Box(Modifier.align(Alignment.BottomCenter)) {
                     Box(
                         Modifier
                             .fillMaxWidth()
                             .windowInsetsPadding(WindowInsets.navigationBars)
-                            .padding(bottom = 12.dp),
+                            .padding(bottom = 12.dp)
+                            .couiScaleVisibility(navigationMotion),
                     ) {
                         CompositionLocalProvider(
                             LocalBackdrop provides backdrop,
@@ -401,14 +410,15 @@ fun MainShell() {
                             io.github.suqi8.coui.kmp.basic.BottomFloatingAccessoryNavigationBar(
                                 startAccessoryVisible = listTab,
                                 endAccessoryVisible = listTab,
-                                startAccessory = { BarAccessory(AppIcons.Search, searchLabel, enabled = listTab) { nav.openSessionsSearch() } },
+                                startAccessory = { BarAccessory(AppIcons.Search, searchLabel, enabled = listTab && navigationVisible) { nav.openSessionsSearch() } },
                                 // The same glass ball as Search: the capsule's own material and glyph colour.
-                                endAccessory = { BarAccessory(AppIcons.Add, newSessionLabel, enabled = listTab) { showNewSession = true } },
+                                endAccessory = { BarAccessory(AppIcons.Add, newSessionLabel, enabled = listTab && navigationVisible) { showNewSession = true } },
                             ) {
                                 items.forEach { item ->
                                     val selected = nav.tab == item.tab
                                     BottomFloatingNavigationBarItem(
                                         selected = selected,
+                                        enabled = navigationVisible,
                                         onClick = { nav.select(item.tab) },
                                         icon = item.icon,
                                         selectedIcon = item.selectedIcon,

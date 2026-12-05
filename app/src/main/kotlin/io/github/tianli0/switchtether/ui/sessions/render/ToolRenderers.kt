@@ -80,6 +80,7 @@ import io.github.tianli0.switchtether.remote.protocol.obj
 import io.github.tianli0.switchtether.remote.protocol.str
 import io.github.tianli0.switchtether.remote.session.InjectedText
 import io.github.tianli0.switchtether.remote.session.RenderItem
+import io.github.tianli0.switchtether.remote.session.ToolView
 import io.github.tianli0.switchtether.ui.code.CodeBlockView
 import io.github.tianli0.switchtether.ui.common.Formatters
 import io.github.tianli0.switchtether.ui.common.capColor
@@ -185,28 +186,18 @@ private const val REASONING_AUTO_CLOSE_MS = 1_000L
 // ---------------------------------------------------------------------------------------------
 
 /** Effective step status: a failed result marks the call failed even if the call event lags. */
-fun toolStatus(item: RenderItem): StepStatus {
-    val st = StepStatus.parse(item.event.data.str("status"))
-    val res = item.attachedResult?.data ?: return st
-    return when {
-        // The desktop already told a refusal or an interrupt apart from a failure: keep that.
-        st == StepStatus.Denied || st == StepStatus.Interrupted -> st
-        res.bool("isError") == true -> StepStatus.Failed
-        // Background shell (`run_in_background`): the result only says it started; the call's own
-        // status follows the task until its notification.
-        item.event.data.bool("background") == true -> st
-        st == StepStatus.Running || st == StepStatus.Pending || st == StepStatus.Unknown -> StepStatus.Completed
-        else -> st
-    }
-}
+fun toolStatus(item: RenderItem): StepStatus = StepStatus.parse(ToolView.status(item.event.data, item.attachedResult?.data))
 
 @Composable
-fun ToolCall(item: RenderItem, ctx: RenderContext) {
+fun ToolCall(item: RenderItem, context: RenderContext) {
     val d = item.event.data
+    val cwd = d["input"].obj()?.str("cwd", "workdir") ?: context.cwd
+    val ctx = remember(context, item.key, cwd) { context.forEventImages(item.key).copy(cwd = cwd) }
     val dev = LocalDevColors.current
     val status = toolStatus(item)
     val result = item.attachedResult
-    val category = io.github.tianli0.switchtether.remote.session.ToolView.categoryFor(d.str("name"), d.str("category"))
+    val name = d.str("name")
+    val category = ToolView.categoryFor(name, d.str("category"))
     val command = io.github.tianli0.switchtether.remote.session.ToolCommands.raw(d)
     // Read / Edit / Write (or a Codex command that reads files): the files are shown by name and opened from the card.
     val files = remember(item.event) { io.github.tianli0.switchtether.remote.session.ToolFiles.files(d) }
@@ -222,6 +213,31 @@ fun ToolCall(item: RenderItem, ctx: RenderContext) {
         CompactFileStep(item, files, isRead, status, ctx)
         return
     }
+    val running = status == StepStatus.Running || status == StepStatus.Pending
+    val exit = ToolView.exitCode(d, result?.data)
+    val payload = result?.id?.let(ctx.payloadOf)
+    val resultText = result?.data?.str("text")
+    val outputText = payload?.text?.takeIf { it.length > resultText.orEmpty().length } ?: resultText
+    val shaped = remember(name, category, d["input"], outputText, failedOrStopped) {
+        if (failedOrStopped) null else ToolView.output(name, category, d["input"].obj(), outputText)
+    }
+    val count = if (status == StepStatus.Completed) toolOutputSummary(shaped) else null
+    val note = when (shaped) {
+        is ToolView.Output.Matches -> shaped.note
+        is ToolView.Output.Files -> shaped.note
+        is ToolView.Output.Counts -> shaped.note
+        else -> null
+    }
+    val partial = (result?.data?.bool("truncated") == true && payload?.complete != true) ||
+        note?.let { it.contains("truncated", ignoreCase = true) || it.contains("showing first", ignoreCase = true) } == true
+    val summary = listOfNotNull(
+        if (running) stepStatusLabel(status) else null,
+        count?.let { if (partial) stringResource(R.string.tool_output_partial, it) else it },
+        exit?.takeIf { it != 0L || command != null || category == "shell" }?.let { stringResource(R.string.render_exit_code, it) },
+        fileRange,
+        d.str("server")?.let { "@$it" },
+        if (d.bool("background") == true) stringResource(R.string.subagent_background) else null,
+    ).ifEmpty { listOfNotNull(name?.takeUnless { it == d.str("title") }) }
     var open by rememberSaveable(item.key) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth()) {
         CollapsibleRow(
@@ -235,16 +251,12 @@ fun ToolCall(item: RenderItem, ctx: RenderContext) {
                 }
                 listOfNotNull(taskActionText(action).takeIf { it.isNotBlank() }, taskId)
                     .joinToString(": ").ifBlank { io.github.tianli0.switchtether.ui.sessions.stepTitle(item) }
+            } else if (name == "view_image" && files.isEmpty()) {
+                stringResource(R.string.tool_view_image)
             } else io.github.tianli0.switchtether.ui.sessions.stepTitle(item),
             // A step at work: a pale band wipes through its title (Happy's busy title).
-            titleModifier = Modifier.shimmer(status == StepStatus.Running || status == StepStatus.Pending),
-            subtitle = listOfNotNull(
-                d.str("name"),
-                fileRange,
-                d.str("server")?.let { "@$it" },
-                if (d.bool("background") == true) stringResource(R.string.subagent_background) else null,
-                shortClock(item.event.ts).ifEmpty { null },
-            ).joinToString(" · "),
+            titleModifier = Modifier.shimmer(status == StepStatus.Running),
+            subtitle = summary.joinToString(" · ").ifEmpty { null },
             expanded = open,
             onToggle = { open = !open },
             toggleLabel = stringResource(R.string.render_toggle),
@@ -252,7 +264,7 @@ fun ToolCall(item: RenderItem, ctx: RenderContext) {
             modifier = Modifier.animateContentSize(HeaderResize),
         ) {
             // While it runs: how long so far (Happy's tool header), where the check comes once done.
-            if (status == StepStatus.Running || status == StepStatus.Pending) RunningFor(item.event.ts)
+            if (status == StepStatus.Running) RunningFor(item.event.ts)
             StepStatusIndicator(status, stepStatusLabel(status))
             if (item.hasChildren) {
                 io.github.tianli0.switchtether.ui.components.SubStepsToggle(
@@ -293,16 +305,16 @@ fun ToolCall(item: RenderItem, ctx: RenderContext) {
                     SectionLabel(stringResource(R.string.render_background_task))
                     Text(summary, style = COUITheme.textStyles.body2, color = if (status == StepStatus.Failed) dev.danger else COUITheme.colorScheme.onSurface)
                 }
-                val readImage = filePath != null && isRead && result?.data?.bool("isError") != true &&
+                val readImage = filePath != null && isRead && status == StepStatus.Completed &&
                     io.github.tianli0.switchtether.files.FileTypes.kindOf(filePath) == io.github.tianli0.switchtether.files.FileKind.IMAGE
                 if (readImage && ctx.onLoadImageBytes != null) {
                     // The agent looked at a picture: show the picture, not the "[image]" placeholder.
                     Spacer(Modifier.size(8.dp))
-                    ReadImage(filePath!!, ctx)
+                    ReadImage(filePath, ctx)
                 } else if (result != null) {
                     SectionLabel(stringResource(if (filePath != null && isRead) R.string.render_file_content else R.string.render_output))
-                    ToolResultBody(d, result.id, result.data, ctx)
-                } else if (status == StepStatus.Running || status == StepStatus.Pending) {
+                    ToolResultBody(result.id, result.data, shaped, ctx)
+                } else if (running) {
                     Spacer(Modifier.size(8.dp))
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                     RunInBackgroundAction(item, ctx, Modifier.padding(top = 6.dp))
@@ -311,9 +323,10 @@ fun ToolCall(item: RenderItem, ctx: RenderContext) {
         }
         // Collapsed, a failed step still says why in one line.
         // It folds away as the body opens (it used to vanish in one frame, the row jumping).
-        ExpandBody(!open && result?.data?.bool("isError") == true && status == StepStatus.Failed) {
+        val failure = resultText?.lineSequence()?.firstOrNull { it.isNotBlank() }
+        ExpandBody(!open && status == StepStatus.Failed && failure != null) {
             Text(
-                result?.data?.str("text").orEmpty().lineSequence().firstOrNull().orEmpty(),
+                failure.orEmpty(),
                 style = DevType.codeSmall,
                 color = dev.danger,
                 maxLines = 1,
@@ -339,22 +352,22 @@ private fun CompactFileStep(
 ) {
     val open = ctx.onOpenFile
     val openLabel = stringResource(R.string.render_open_file)
-    val clock = shortClock(item.event.ts).ifEmpty { null }
     val running = status == StepStatus.Running || status == StepStatus.Pending
     Column(Modifier.fillMaxWidth()) {
         files.forEachIndexed { idx, f ->
             val name = io.github.tianli0.switchtether.remote.session.ToolFiles.name(f.path).ifEmpty { f.path }
             val folder = io.github.tianli0.switchtether.remote.session.ToolFiles.folder(f.path)
-            val isImage = io.github.tianli0.switchtether.files.FileTypes.kindOf(name) == io.github.tianli0.switchtether.files.FileKind.IMAGE
+            val isImage = item.event.data.str("name") == "view_image" ||
+                io.github.tianli0.switchtether.files.FileTypes.kindOf(name) == io.github.tianli0.switchtether.files.FileKind.IMAGE
             val icon = when {
                 !isRead -> AppIcons.Edit
                 isImage -> AppIcons.Image
                 else -> AppIcons.File
             }
             val sub = listOfNotNull(
-                folder.ifEmpty { null },
+                if (idx == 0 && running) stepStatusLabel(status) else null,
                 f.range,
-                if (idx == 0) clock else null,
+                folder.ifEmpty { null },
             ).joinToString(" · ")
             Row(
                 Modifier
@@ -369,7 +382,7 @@ private fun CompactFileStep(
                     Modifier.size(28.dp).clip(SquircleShape(8.dp)).background(COUITheme.colorScheme.primary.copy(alpha = 0.10f)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(icon, contentDescription = null, tint = COUITheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                    Icon(icon, contentDescription = null, tint = COUITheme.colorScheme.onSurfaceSecondary, modifier = Modifier.size(16.dp))
                 }
                 Spacer(Modifier.size(10.dp))
                 Column(Modifier.weight(1f)) {
@@ -378,6 +391,7 @@ private fun CompactFileStep(
                         style = COUITheme.textStyles.body2,
                         fontWeight = FontWeight.Medium,
                         color = COUITheme.colorScheme.onSurface,
+                        modifier = Modifier.shimmer(status == StepStatus.Running),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -392,15 +406,13 @@ private fun CompactFileStep(
                     }
                 }
                 Spacer(Modifier.size(8.dp))
-                if (running) {
-                    StepStatusIndicator(status, stepStatusLabel(status))
-                } else if (open != null) {
+                if (idx == 0 && status == StepStatus.Running) RunningFor(item.event.ts)
+                if (idx == 0) StepStatusIndicator(status, stepStatusLabel(status))
+                if (open != null && !running) {
                     Icon(AppIcons.ChevronRight, contentDescription = null, tint = COUITheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.size(16.dp))
-                } else {
-                    StepStatusIndicator(status, stepStatusLabel(status))
                 }
             }
-            if (isRead && isImage && ctx.onLoadImageBytes != null) {
+            if (isRead && isImage && status == StepStatus.Completed && ctx.onLoadImageBytes != null) {
                 Box(Modifier.padding(start = 50.dp, end = 12.dp, bottom = 8.dp)) {
                     ReadImage(f.path, ctx)
                 }
@@ -428,7 +440,7 @@ private fun FileTarget(path: String, range: String?, ctx: RenderContext) {
             .testTag("tool-file"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(if (image) AppIcons.Image else AppIcons.File, contentDescription = null, tint = COUITheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+        Icon(if (image) AppIcons.Image else AppIcons.File, contentDescription = null, tint = COUITheme.colorScheme.onSurfaceSecondary, modifier = Modifier.size(18.dp))
         Spacer(Modifier.size(10.dp))
         Column(Modifier.weight(1f)) {
             Text(
@@ -445,7 +457,7 @@ private fun FileTarget(path: String, range: String?, ctx: RenderContext) {
         if (open != null) {
             Spacer(Modifier.size(8.dp))
             Text(openLabel, style = COUITheme.textStyles.footnote1, color = COUITheme.colorScheme.primary)
-            Icon(AppIcons.ChevronRight, contentDescription = null, tint = COUITheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+            Icon(AppIcons.ChevronRight, contentDescription = null, tint = COUITheme.colorScheme.onSurfaceSecondary, modifier = Modifier.size(16.dp))
         }
     }
 }
@@ -453,24 +465,18 @@ private fun FileTarget(path: String, range: String?, ctx: RenderContext) {
 /** A picture the agent read, loaded from the computer; a tap opens it full screen. */
 @Composable
 private fun ReadImage(path: String, ctx: RenderContext) {
-    var bytes by remember(path) { mutableStateOf<ByteArray?>(null) }
-    androidx.compose.runtime.LaunchedEffect(path, ctx.online) {
-        if (bytes == null) bytes = ctx.onLoadImageBytes?.invoke(path)
-    }
-    val origin = remember(path) { io.github.tianli0.switchtether.ui.files.ImageOrigin() }
-    ImageThumb(bytes = bytes, label = io.github.tianli0.switchtether.remote.session.ToolFiles.name(path), origin = origin, onClick = {
-        ctx.onViewImage?.invoke(ImagePreview(alt = path, bytes = bytes, path = path, origin = origin))
-    })
+    val resolved = io.github.tianli0.switchtether.files.FileTypes.resolveChatImagePath(path, ctx.cwd) ?: return
+    DesktopImageThumb(resolved, io.github.tianli0.switchtether.remote.session.ToolFiles.name(resolved), ctx)
 }
 
 @Composable
 private fun ResultBody(eventId: String, d: JsonObject, ctx: RenderContext) {
     val dev = LocalDevColors.current
-    val exit = d.long("exitCode")
+    val exit = ToolView.exitCode(d)
     if (exit != null && exit != 0L) {
         Text(stringResource(R.string.render_exit_code, exit.toInt()), style = COUITheme.textStyles.footnote2, color = dev.danger, modifier = Modifier.padding(bottom = 4.dp))
     }
-    OutputBlock(eventId, d.str("text").orEmpty(), d.bool("truncated") == true, d.bool("isError") == true, d.long("bytes"), ctx)
+    OutputBlock(eventId, d.str("text").orEmpty(), d.bool("truncated") == true, ToolView.failedResult(d), d.long("bytes"), ctx)
 }
 
 /**
@@ -478,13 +484,8 @@ private fun ResultBody(eventId: String, d: JsonObject, ctx: RenderContext) {
  * answer), else as text. A cut preview keeps the "load full output" action under it.
  */
 @Composable
-private fun ToolResultBody(call: JsonObject, eventId: String, d: JsonObject, ctx: RenderContext) {
+private fun ToolResultBody(eventId: String, d: JsonObject, shaped: ToolView.Output?, ctx: RenderContext) {
     val payload = ctx.payloadOf(eventId)
-    val text = payload?.text?.takeIf { it.length > d.str("text").orEmpty().length } ?: d.str("text")
-    val failed = d.bool("isError") == true || (d.long("exitCode")?.let { it != 0L } == true)
-    val shaped = remember(call, text, failed) {
-        if (failed) null else io.github.tianli0.switchtether.remote.session.ToolView.output(call.str("name"), call.str("category"), call["input"].obj(), text)
-    }
     if (shaped == null) {
         ResultBody(eventId, d, ctx)
         return
@@ -504,7 +505,7 @@ private fun ToolResultBody(call: JsonObject, eventId: String, d: JsonObject, ctx
 @Composable
 fun ToolResultStandalone(item: RenderItem, ctx: RenderContext) {
     var open by rememberSaveable(item.key) { mutableStateOf(false) }
-    val isError = item.event.data.bool("isError") == true
+    val isError = ToolView.failedResult(item.event.data)
     Column(Modifier.fillMaxWidth()) {
         CollapsibleRow(
             icon = AppIcons.File,
@@ -539,7 +540,7 @@ fun FileChange(item: RenderItem, ctx: RenderContext? = null) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.size(28.dp).clip(SquircleShape(8.dp)).background(COUITheme.colorScheme.primary.copy(alpha = 0.10f)), contentAlignment = Alignment.Center) {
-                Icon(if (change == "add") AppIcons.File else AppIcons.Edit, contentDescription = null, tint = COUITheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                Icon(if (change == "add") AppIcons.File else AppIcons.Edit, contentDescription = null, tint = COUITheme.colorScheme.onSurfaceSecondary, modifier = Modifier.size(18.dp))
             }
             Spacer(Modifier.size(10.dp))
             Column(Modifier.weight(1f)) {
@@ -573,7 +574,7 @@ fun FileChange(item: RenderItem, ctx: RenderContext? = null) {
                     minHeight = 36.dp,
                     modifier = Modifier.testTag("tool-file"),
                 ) {
-                    Icon(AppIcons.File, contentDescription = stringResource(R.string.render_open_file), tint = COUITheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                    Icon(AppIcons.File, contentDescription = stringResource(R.string.render_open_file), tint = COUITheme.colorScheme.onSurfaceSecondary, modifier = Modifier.size(18.dp))
                 }
             } else {
                 Spacer(Modifier.size(4.dp))

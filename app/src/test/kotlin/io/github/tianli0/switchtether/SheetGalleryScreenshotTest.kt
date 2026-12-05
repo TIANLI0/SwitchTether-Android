@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsDisplayed
@@ -35,7 +36,7 @@ import io.github.tianli0.switchtether.remote.update.SemVer
 import io.github.tianli0.coui17.patterns.PanelSheet
 import io.github.tianli0.coui17.patterns.GroupCard
 import io.github.tianli0.coui17.patterns.SheetButtons
-import io.github.tianli0.coui17.patterns.SheetConfirm
+import io.github.suqi8.coui.kmp.layout.SheetActionCapsule
 import io.github.tianli0.coui17.patterns.PageDefaults
 import io.github.tianli0.coui17.patterns.pageContainerColor
 import io.github.tianli0.coui17.patterns.ActionTone
@@ -128,7 +129,9 @@ class SheetGalleryScreenshotTest {
             onDismissRequest = {},
             // As in the app: always the full height, so switching the agent does not move its top.
             fullHeight = true,
-            confirm = SheetConfirm("启动", enabled = canStart, testTag = "start-session", onClick = onStart),
+            endAction = {
+                SheetActionCapsule("启动", onClick = onStart, modifier = Modifier.testTag("start-session"), enabled = canStart)
+            },
         ) {
             NewSessionContent(state, busy = false, onAgent = {}, onSelect = {}, onPickFolder = {}, onPrompt = {}, onModel = {}, onPermissionMode = {})
         }

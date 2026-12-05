@@ -30,6 +30,42 @@ object InlineMarkdown {
         onImage: ((alt: String, url: String) -> Unit)? = null,
     ): AnnotatedString = buildAnnotatedString { appendInline(text, colors, onLink, onImage) }
 
+    /** Promotes pictures in ordinary prose to blocks when the caller can render previews. */
+    internal fun imageBlocks(text: String): List<MdBlock> {
+        if ("![" !in text) return listOf(MdBlock.Paragraph(text))
+        val blocks = mutableListOf<MdBlock>()
+        var start = 0
+        var i = 0
+        while (i < text.length) {
+            if (text[i] == '\\') {
+                i += 2
+                continue
+            }
+            if (text[i] == '`') {
+                val ticks = text.countRun(i, '`')
+                val close = text.indexOf("`".repeat(ticks), i + ticks)
+                i = if (close >= 0) close + ticks else i + ticks
+                continue
+            }
+            val image = if (text.startsWith("![", i)) parseLink(text, i + 1) else null
+            if (image == null) {
+                i++
+                continue
+            }
+            if (image.second.isBlank()) {
+                i = image.third
+                continue
+            }
+            text.substring(start, i).trim().takeIf { it.isNotEmpty() }?.let { blocks += MdBlock.Paragraph(it) }
+            blocks += MdBlock.Image(image.first, image.second)
+            start = image.third
+            i = start
+        }
+        if (start == 0) return listOf(MdBlock.Paragraph(text))
+        text.substring(start).trim().takeIf { it.isNotEmpty() }?.let { blocks += MdBlock.Paragraph(it) }
+        return blocks
+    }
+
     private fun AnnotatedString.Builder.appendInline(
         s: String,
         colors: InlineColors,

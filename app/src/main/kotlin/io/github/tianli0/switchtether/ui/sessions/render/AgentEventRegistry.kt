@@ -18,6 +18,7 @@ data class ImagePreview(
     val index: Int = 0,
     /** The thumbnail it was opened from: the lightbox grows out of it and closes back into it. */
     val origin: io.github.tianli0.switchtether.ui.files.ImageOrigin? = null,
+    val eventId: String? = null,
 )
 
 /** Callbacks and session-level facts shared by all renderers (stable: does not change per event). */
@@ -78,6 +79,14 @@ data class RenderContext(
     val onReturnDelegation: ((delegationId: String) -> Unit)? = null,
     /** Stops a delegated task still running; null = not offered. */
     val onCancelDelegation: ((delegationId: String) -> Unit)? = null,
+    val cwd: String? = null,
+    val onLoadMessageImage: (suspend (path: String, eventId: String) -> ByteArray?)? = null,
+    val earlierImagePaths: (eventId: String) -> Set<String> = { emptySet() },
+)
+
+internal fun RenderContext.forEventImages(eventId: String) = copy(
+    onLoadImageBytes = onLoadMessageImage?.let { load -> { path -> load(path, eventId) } } ?: onLoadImageBytes,
+    onViewImage = onViewImage?.let { view -> { image -> view(image.copy(eventId = eventId)) } },
 )
 
 typealias EventRenderer = @Composable (item: RenderItem, ctx: RenderContext) -> Unit

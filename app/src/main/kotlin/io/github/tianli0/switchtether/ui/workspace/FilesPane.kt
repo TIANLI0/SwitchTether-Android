@@ -80,7 +80,6 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.suqi8.coui.kmp.basic.BasicComponent
-import io.github.suqi8.coui.kmp.basic.BasicComponentDefaults
 import io.github.suqi8.coui.kmp.basic.DropdownImpl
 import io.github.suqi8.coui.kmp.basic.ExpandArrow
 import io.github.suqi8.coui.kmp.basic.Icon
@@ -89,6 +88,8 @@ import io.github.suqi8.coui.kmp.basic.ListPopupColumn
 import io.github.suqi8.coui.kmp.basic.SmallTitle
 import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.basic.cardListPositionOf
+import io.github.suqi8.coui.kmp.basic.preciseClickAnchor
+import io.github.suqi8.coui.kmp.basic.rememberPreciseClickState
 import io.github.suqi8.coui.kmp.layout.DialogButtonBar
 import io.github.suqi8.coui.kmp.layout.DialogButtonBarAction
 import io.github.suqi8.coui.kmp.theme.COUITheme
@@ -96,7 +97,6 @@ import io.github.suqi8.coui.kmp.window.WindowDialog
 import io.github.suqi8.coui.kmp.window.WindowListPopup
 import io.github.tianli0.switchtether.R
 import io.github.tianli0.switchtether.remote.protocol.FsEntry
-import io.github.tianli0.coui17.patterns.PanelSheet
 import io.github.tianli0.switchtether.ui.common.ConfirmDialog
 import io.github.tianli0.switchtether.ui.common.Formatters
 import io.github.tianli0.coui17.patterns.GroupCard
@@ -275,7 +275,6 @@ private fun Browser(state: FilesUiState, vm: FilesViewModel, onOpenDownloads: ()
     var nameDialog by rememberSaveable { mutableStateOf<String?>(null) } // "file" | "folder" | "rename"
     var target by rememberSaveable(stateSaver = FsEntrySaver) { mutableStateOf<FsEntry?>(null) }
     var confirmDelete by rememberSaveable(stateSaver = FsEntrySaver) { mutableStateOf<FsEntry?>(null) }
-    var actionsFor by remember { mutableStateOf<FsEntry?>(null) }
     var showMoreMenu by remember { mutableStateOf(false) }
     var showNewMenu by remember { mutableStateOf(false) }
     var searchExpanded by rememberSaveable { mutableStateOf(false) }
@@ -581,18 +580,47 @@ private fun Browser(state: FilesUiState, vm: FilesViewModel, onOpenDownloads: ()
                             val thumb by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(null, e.path, e.modifiedMs, isImage) {
                                 value = if (isImage) vm.loadThumbnail(e.path, e.modifiedMs) else null
                             }
-                            FlatRow(
-                                icon = FileTypes.iconOf(e.name, e.isDir, e.sensitive),
-                                thumbnail = thumb,
-                                title = e.name,
-                                summary = entrySummary(e),
-                                chevron = e.isDir,
-                                divider = i < visible.lastIndex,
-                                warnPill = if (e.sensitive) stringResource(R.string.new_session_sensitive) else null,
-                                onClick = { vm.open(e) },
-                                onLongClick = { actionsFor = e },
-                                longClickLabel = stringResource(R.string.files_actions, e.name),
-                            )
+                            val touch = rememberPreciseClickState()
+                            var actionsOpen by remember { mutableStateOf(false) }
+                            Box(Modifier.preciseClickAnchor(touch)) {
+                                FlatRow(
+                                    icon = FileTypes.iconOf(e.name, e.isDir, e.sensitive),
+                                    thumbnail = thumb,
+                                    title = e.name,
+                                    summary = entrySummary(e),
+                                    chevron = e.isDir,
+                                    divider = i < visible.lastIndex,
+                                    warnPill = if (e.sensitive) stringResource(R.string.new_session_sensitive) else null,
+                                    onClick = { vm.open(e) },
+                                    onLongClick = { actionsOpen = true },
+                                    longClickLabel = stringResource(R.string.files_actions, e.name),
+                                )
+                                val copied = stringResource(R.string.files_copied)
+                                GlassMenu(
+                                    show = actionsOpen,
+                                    touch = touch,
+                                    headerText = e.name,
+                                    onDismiss = { actionsOpen = false },
+                                    entries = buildList {
+                                        if (!e.isDir && !state.transferRunning) {
+                                            add(MenuEntry(stringResource(R.string.files_download), icon = AppIcons.Download) { vm.download(e) })
+                                        }
+                                        add(MenuEntry(stringResource(R.string.files_copy_path), icon = AppIcons.Copy) {
+                                            scope.launch {
+                                                clipboard.setClipEntry(androidx.compose.ui.platform.ClipEntry(android.content.ClipData.newPlainText(e.name, e.path)))
+                                            }
+                                            android.widget.Toast.makeText(context, copied, android.widget.Toast.LENGTH_SHORT).show()
+                                        })
+                                        add(MenuEntry(stringResource(R.string.files_rename), icon = AppIcons.Edit) {
+                                            target = e
+                                            nameDialog = "rename"
+                                        })
+                                        add(MenuEntry(stringResource(R.string.files_delete), danger = true, icon = AppIcons.Delete, dividerBefore = true) {
+                                            confirmDelete = e
+                                        })
+                                    },
+                                )
+                            }
                         }
                         if (query.isNotEmpty() && visible.isNotEmpty()) {
                             item(key = "deep") {
@@ -611,34 +639,6 @@ private fun Browser(state: FilesUiState, vm: FilesViewModel, onOpenDownloads: ()
                     }
                 }
             }
-        }
-    }
-    rememberLast(actionsFor)?.let { e ->
-        val copied = stringResource(R.string.files_copied)
-        PanelSheet(show = actionsFor != null, title = e.name, onDismissRequest = { actionsFor = null }, imePadding = false) {
-            val opts = buildList {
-                if (!e.isDir && !state.transferRunning) add(stringResource(R.string.files_download) to { actionsFor = null; vm.download(e) })
-                add(stringResource(R.string.files_copy_path) to {
-                    actionsFor = null
-                    scope.launch { clipboard.setClipEntry(androidx.compose.ui.platform.ClipEntry(android.content.ClipData.newPlainText(e.name, e.path))) }
-                    android.widget.Toast.makeText(context, copied, android.widget.Toast.LENGTH_SHORT).show()
-                })
-                add(stringResource(R.string.files_rename) to { actionsFor = null; target = e; nameDialog = "rename" })
-                add(stringResource(R.string.files_delete) to { actionsFor = null; confirmDelete = e })
-            }
-            GroupCard {
-                opts.forEachIndexed { i, (label, act) ->
-                    BasicComponent(
-                        title = label,
-                        titleColor = BasicComponentDefaults.titleColor(
-                            color = if (i == opts.lastIndex) LocalDevColors.current.danger else COUITheme.colorScheme.onSurface,
-                        ),
-                        onClick = { if (actionsFor != null) act() },
-                        cardListPosition = cardListPositionOf(i, opts.size),
-                    )
-                }
-            }
-            Spacer(Modifier.height(16.dp))
         }
     }
     nameDialog?.let { kind ->

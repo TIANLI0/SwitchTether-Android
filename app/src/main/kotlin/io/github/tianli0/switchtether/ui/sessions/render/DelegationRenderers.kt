@@ -272,9 +272,9 @@ fun DelegationOriginLine(origin: DelegationOrigin, ctx: RenderContext) {
             .testTag("delegation-origin"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(AppIcons.SubAgent, contentDescription = null, tint = COUITheme.colorScheme.primary, modifier = Modifier.size(14.dp))
+        Icon(AppIcons.SubAgent, contentDescription = null, tint = COUITheme.colorScheme.onSurfaceSecondary, modifier = Modifier.size(14.dp))
         Spacer(Modifier.size(4.dp))
         Text(stringResource(R.string.delegation_from_parent), style = COUITheme.textStyles.footnote2, color = COUITheme.colorScheme.primary, maxLines = 1)
-        if (open != null) Icon(AppIcons.ChevronRight, contentDescription = null, tint = COUITheme.colorScheme.primary, modifier = Modifier.size(14.dp))
+        if (open != null) Icon(AppIcons.ChevronRight, contentDescription = null, tint = COUITheme.colorScheme.onSurfaceSecondary, modifier = Modifier.size(14.dp))
     }
 }

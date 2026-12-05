@@ -1,5 +1,8 @@
 package io.github.tianli0.switchtether.ui.workspace
 
+import io.github.tianli0.switchtether.ui.icons.CategoryRowIcon
+import io.github.tianli0.switchtether.ui.icons.RowCategory
+
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -14,7 +17,6 @@ import io.github.tianli0.coui17.patterns.GroupCard
 import io.github.tianli0.switchtether.R
 import io.github.tianli0.switchtether.connection.ConnectionState
 import io.github.tianli0.switchtether.ui.appContainer
-import io.github.tianli0.switchtether.ui.home.RowIcon
 import io.github.tianli0.switchtether.ui.icons.AppIcons
 
 /** Whether the connected computer offers DeepSeek Harness Web (feature `dsh_web`, §7.14). */
@@ -35,7 +37,7 @@ fun DshWebWorkspaceRow(onOpen: () -> Unit, position: CardListPosition) {
     ArrowPreference(
         title = stringResource(R.string.dsh_web_title),
         summary = stringResource(R.string.dsh_web_entry_summary),
-        startAction = { RowIcon(AppIcons.Web) },
+        startAction = { CategoryRowIcon(RowCategory.Web) },
         onClick = onOpen,
         cardListPosition = position,
     )
@@ -49,7 +51,7 @@ fun DshWebNewSessionRow(onOpen: () -> Unit) {
         ArrowPreference(
             title = stringResource(R.string.dsh_web_entry_new_session),
             summary = stringResource(R.string.dsh_web_entry_new_session_summary),
-            startAction = { RowIcon(AppIcons.Web) },
+            startAction = { CategoryRowIcon(RowCategory.Web) },
             onClick = onOpen,
             cardListPosition = CardListPosition.Full,
             modifier = Modifier.padding(0.dp),

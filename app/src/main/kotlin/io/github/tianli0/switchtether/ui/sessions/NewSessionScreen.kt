@@ -1,5 +1,8 @@
 package io.github.tianli0.switchtether.ui.sessions
 
+import io.github.tianli0.switchtether.ui.icons.CategoryRowIcon
+import io.github.tianli0.switchtether.ui.icons.RowCategory
+
 import io.github.suqi8.coui.kmp.basic.Chip
 import io.github.tianli0.coui17.patterns.LazyGroupRow
 import io.github.tianli0.coui17.patterns.ExpandBody
@@ -58,7 +61,7 @@ import io.github.suqi8.coui.kmp.preference.RadioButtonPreference
 import io.github.tianli0.switchtether.ui.common.relativeTime
 import io.github.tianli0.switchtether.ui.common.sessionDisplayTitle
 import io.github.tianli0.switchtether.ui.common.sessionProjectName
-import io.github.tianli0.coui17.patterns.SheetConfirm
+import io.github.suqi8.coui.kmp.layout.SheetActionCapsule
 import io.github.tianli0.coui17.patterns.ActionTone
 import io.github.tianli0.coui17.patterns.LinkButton
 import io.github.tianli0.coui17.patterns.SmallButton
@@ -527,6 +530,7 @@ fun NewSessionContent(
             tabs = state.agents.map { io.github.tianli0.switchtether.ui.common.Formatters.agentLabel(it) },
             selectedTabIndex = state.agents.indexOf(state.agent).coerceAtLeast(0),
             onTabSelected = { onAgent(state.agents[it]) },
+            commitOnRelease = true,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 4.dp),
         )
         if (state.agent == "dsh" && onOpenDshWeb != null) {
@@ -539,7 +543,7 @@ fun NewSessionContent(
             ArrowPreference(
                 title = shownCwd?.let(::folderName) ?: stringResource(R.string.new_session_cwd_none),
                 summary = shownCwd,
-                startAction = { RowIcon(AppIcons.Files) },
+                startAction = { CategoryRowIcon(RowCategory.Folder) },
                 onClick = onPickFolder,
                 cardListPosition = CardListPosition.Full,
                 modifier = Modifier.testTag("selected-cwd"),
@@ -577,7 +581,7 @@ fun NewSessionContent(
                     title = stringResource(R.string.new_session_resume),
                     summary = state.resume?.let { io.github.tianli0.switchtether.domain.SessionNaming.rowTitle(sessionDisplayTitle(it)) }
                         ?: stringResource(R.string.new_session_resume_none),
-                    startAction = { RowIcon(AppIcons.Sessions) },
+                    startAction = { CategoryRowIcon(RowCategory.Sessions) },
                     endActions = {
                         io.github.suqi8.coui.kmp.basic.Icon(
                             AppIcons.ChevronDown,
@@ -894,12 +898,14 @@ fun NewSessionSheet(show: Boolean, onDismiss: () -> Unit, onPickFolder: () -> Un
         // Always the full height: switching the agent tab changes what the form holds (Harness's web
         // row, earlier conversations to continue, model options), and a wrapping panel jumped each time.
         fullHeight = true,
-        confirm = SheetConfirm(
-            text = stringResource(if (busy != null) R.string.state_loading else R.string.new_session_start_short),
-            enabled = state.canStart && busy == null,
-            testTag = "start-session",
-            onClick = { vm.start(startLabel) },
-        ),
+        endAction = {
+            SheetActionCapsule(
+                text = stringResource(if (busy != null) R.string.state_loading else R.string.new_session_start_short),
+                enabled = show && state.canStart && busy == null,
+                modifier = Modifier.testTag("start-session"),
+                onClick = { vm.start(startLabel) },
+            )
+        },
     ) {
         // A fling that runs back up to the top of the options ends there: its leftover must not reach
         // the sheet, which took it as a drag down and closed (losing the typed prompt). A finger

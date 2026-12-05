@@ -268,9 +268,14 @@ fun SessionDetailScreen(
             },
             // The file a Read / Edit / Write step is about opens in the same viewer.
             onOpenFile = { file ->
-                io.github.tianli0.switchtether.files.FileTypes.resolveChatPath(file, summary?.cwd)?.let(openDesktopFile)
+                io.github.tianli0.switchtether.files.FileTypes.resolveChatPath(file, summary?.cwd)
+                    ?.let { io.github.tianli0.switchtether.files.FileTypes.resolveChatImagePath(it, summary?.cwd) }
+                    ?.let(openDesktopFile)
             },
             onLoadImageBytes = vm::loadImageBytes,
+            onLoadMessageImage = vm::loadMessageImage,
+            cwd = summary?.cwd,
+            earlierImagePaths = vm::earlierImagePaths,
             onViewImage = { viewingImage = it },
             // Claude Code session tools (a Claude process SwitchTether started).
             onRunInBackground = if (claudeTools) vm::runInBackground else null,
@@ -631,7 +636,7 @@ fun SessionDetailScreen(
         onDismiss = { confirmInterrupt = false },
     )
     viewingImage?.let { img ->
-        ImageViewerDialog(preview = img, onLoadBytes = vm::loadImageBytes, onDismiss = { viewingImage = null })
+        ImageViewerDialog(preview = img, onLoadBytes = { path -> vm.loadMessageImage(path, img.eventId) }, onDismiss = { viewingImage = null })
     }
     viewingFile?.let { ref ->
         io.github.tianli0.switchtether.ui.common.AppFullScreenDialog(onDismissRequest = { viewingFile = null }) {
@@ -799,7 +804,7 @@ fun SessionDetailContent(
             val n = pendingShown ?: 1
             TopTips(
                 text = pluralStringResource(R.plurals.pending_banner, n, n),
-                startIcon = { Icon(AppIcons.Lock, contentDescription = null, tint = COUITheme.colorScheme.primary, modifier = Modifier.size(20.dp)) },
+                startIcon = { Icon(AppIcons.Lock, contentDescription = null, tint = COUITheme.colorScheme.onSurfaceSecondary, modifier = Modifier.size(20.dp)) },
                 actionText = stringResource(R.string.pending_banner_action),
                 onAction = {
                     val idx = state.timeline.indexOfFirst { it.key == state.pending.firstOrNull() }
@@ -1164,7 +1169,7 @@ private fun EventList(
         sendTick = state.sendTick,
         bottomInset = bottomInset,
         topInset = topInset,
-        outgoing = { m -> OutgoingBubble(m, onRetryOutgoing, onDeleteOutgoing, onEditOutgoing, onWithdraw = onWithdrawOutgoing?.takeIf { state.online }) },
+        outgoing = { m -> OutgoingBubble(m, onRetryOutgoing, onDeleteOutgoing, onEditOutgoing, onWithdraw = onWithdrawOutgoing?.takeIf { state.online }, onViewImage = ctx.onViewImage) },
     )
 }
 
