@@ -70,7 +70,7 @@ class EndSessionInfoTest {
         var ended = 0
         val vm = show(session(managed = true)) { ended++ }
         assertTrue(vm.state.value.canStop)
-        rule.onNodeWithTag("chip-status").performClick()
+        rule.onNodeWithTag("session-info-row").performClick()
         rule.waitForIdle()
         rule.onNodeWithTag("info-end-session").performScrollTo().performClick()
         rule.waitForIdle()
@@ -81,7 +81,7 @@ class EndSessionInfoTest {
     fun aSessionStartedOnTheComputerHasNoEndEntry() {
         val vm = show(session(managed = false)) { error("not offered") }
         assertFalse(vm.state.value.canStop)
-        rule.onNodeWithTag("chip-status").performClick()
+        rule.onNodeWithTag("session-info-row").performClick()
         rule.waitForIdle()
         assertTrue(rule.onAllNodesWithTag("info-end-session").fetchSemanticsNodes().isEmpty())
     }

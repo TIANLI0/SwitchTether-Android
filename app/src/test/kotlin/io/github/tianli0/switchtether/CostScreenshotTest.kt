@@ -175,7 +175,7 @@ class CostScreenshotTest {
         }
         // The cost is no longer a capsule over the conversation: it is a row of the info sheet.
         rule.onAllNodesWithTag("chip-cost", useUnmergedTree = true).assertCountEquals(0)
-        rule.onNodeWithTag("chip-status").performClick()
+        rule.onNodeWithTag("session-info-row").performClick()
         rule.onNodeWithTag("info-cost").assertIsDisplayed()
         shot("cost-info-row")
         rule.onNodeWithTag("info-cost").performClick()

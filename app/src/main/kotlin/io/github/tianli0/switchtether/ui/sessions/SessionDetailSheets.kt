@@ -116,7 +116,6 @@ import io.github.suqi8.coui.kmp.basic.cardListPositionOf
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import io.github.tianli0.switchtether.R
 import io.github.tianli0.switchtether.remote.protocol.Capability
-import io.github.tianli0.switchtether.remote.protocol.EventKinds
 import io.github.tianli0.switchtether.remote.protocol.SessionDetail
 import io.github.tianli0.switchtether.remote.protocol.bool
 import io.github.tianli0.switchtether.remote.protocol.str
@@ -161,39 +160,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 
-@Composable
-internal fun requestTypeLabel(item: RenderItem): String =
-    stringResource(if (item.event.kind == EventKinds.QUESTION) R.string.waiting_for_answer else R.string.waiting_for_approval)
-
-/** Pick a card by its question or requested operation. Decisions stay with the full context in the conversation. */
-@Composable
-internal fun PendingRequestsSheet(show: Boolean, requests: List<RenderItem>, onSelect: (String) -> Unit, onDismiss: () -> Unit) {
-    PanelSheet(show = show, title = stringResource(R.string.pending_requests), onDismissRequest = onDismiss, imePadding = false) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
-            GroupCard {
-                requests.forEachIndexed { index, item ->
-                    val data = item.event.data
-                    val type = requestTypeLabel(item)
-                    val preview = if (item.event.kind == EventKinds.QUESTION) {
-                        data["questions"].arr()?.firstOrNull()?.obj()?.str("question") ?: data.str("message")
-                    } else {
-                        data.str("title") ?: data.str("toolName") ?: data.str("command")
-                    }?.lineSequence()?.firstOrNull { it.isNotBlank() }?.trim()
-                    BasicComponent(
-                        title = preview ?: type,
-                        titleMaxLines = 2,
-                        summary = type.takeIf { preview != null },
-                        endActions = { Icon(AppIcons.ChevronRight, contentDescription = null, tint = COUITheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.size(16.dp)) },
-                        cardListPosition = cardListPositionOf(index, requests.size),
-                        modifier = Modifier.testTag("pending-request-${item.key}"),
-                        onClick = { onSelect(item.key) },
-                    )
-                }
-            }
-        }
-    }
-}
-
 /** Bottom sheet with everything about the session that does not fit the chip row. */
 @Composable
 internal fun SessionInfoSheet(
@@ -202,8 +168,7 @@ internal fun SessionInfoSheet(
     activity: String?,
     onDismiss: () -> Unit,
     onEndSession: (() -> Unit)? = null,
-    statusText: String,
-    replyNote: String?,
+    activeFallback: Int? = null,
     /** Cost (or tokens) of the loaded turns; null = no turn reported usage. */
     costLabel: String? = null,
     onOpenCost: () -> Unit = {},
@@ -215,9 +180,12 @@ internal fun SessionInfoSheet(
             val rows = listOfNotNull(
                 stringResource(R.string.session_info_agent) to Formatters.agentLabel(s.agent),
                 s.model?.let { stringResource(R.string.session_info_model) to it },
-                stringResource(R.string.session_info_status) to statusText,
+                stringResource(R.string.session_info_status) to (
+                    s.waitingFor?.let { waitingLabel(it) }
+                        ?: if (s.isLive) sessionStatusLabel(s, activeFallback) else stringResource(R.string.badge_ended)
+                    ),
                 activity?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.session_info_activity) to it },
-                stringResource(R.string.session_info_control) to listOfNotNull(controlLabel(s.controlLevel), replyNote).joinToString("\n"),
+                stringResource(R.string.session_info_control) to controlLabel(s.controlLevel),
                 stringResource(R.string.session_info_origin) to (if (s.isAttached) io.github.tianli0.switchtether.ui.common.attachedLabel(s) else originLabel(s.origin, s.managed)),
                 s.project?.let { stringResource(R.string.session_info_project) to it },
                 s.gitBranch?.let { stringResource(R.string.session_info_branch) to it },

@@ -77,8 +77,7 @@ class SessionDetailViewModel(
     private val openJournal: (suspend (String) -> OutgoingJournal.Conversation?)? = null,
 ) : ViewModel() {
     /** Streamed events waiting for the next batch (see [liveDispatcher]). */
-    private val historyEpoch = java.util.concurrent.atomic.AtomicLong()
-    private val liveInbox = kotlinx.coroutines.channels.Channel<Pair<Long, AgentEvent>>(kotlinx.coroutines.channels.Channel.UNLIMITED)
+    private val liveInbox = kotlinx.coroutines.channels.Channel<AgentEvent>(kotlinx.coroutines.channels.Channel.UNLIMITED)
     private val _state = MutableStateFlow(SessionDetailState(sessionId, connection = conn.state.value))
     val state: StateFlow<SessionDetailState> = _state.asStateFlow()
 
@@ -278,8 +277,7 @@ class SessionDetailViewModel(
                 while (true) {
                     val batch = arrayListOf(liveInbox.receive())
                     while (true) batch += liveInbox.tryReceive().getOrNull() ?: break
-                    val epoch = historyEpoch.get()
-                    applyEvents(batch.filter { it.first == epoch }.map { it.second }, epoch)
+                    applyEvents(batch)
                     kotlinx.coroutines.delay(LIVE_BATCH_MS)
                 }
             }
@@ -299,21 +297,14 @@ class SessionDetailViewModel(
             }
         }
         viewModelScope.launch { conn.state.collect { s -> _state.update { it.copy(connection = s) } } }
-        viewModelScope.launch {
-            repo.refetch.collect { reason ->
-                if (reason == "epoch_changed" || _state.value.detail.valueOrNull?.summary?.agent == "codex") {
-                    invalidateHistory()
-                } else catchUp()
-            }
-        }
+        viewModelScope.launch { repo.refetch.collect { reason -> if (reason == "epoch_changed") load() else catchUp() } }
         viewModelScope.launch {
             repo.changes.collect { ch ->
                 when (ch) {
                     is SessionChange.Event -> if (ch.event.sessionId == sessionId) {
                         liveDuringLoad?.add(ch.event)
-                        if (liveDispatcher == null) applyEvents(listOf(ch.event)) else liveInbox.trySend(historyEpoch.get() to ch.event)
+                        if (liveDispatcher == null) applyEvents(listOf(ch.event)) else liveInbox.trySend(ch.event)
                     }
-                    is SessionChange.HistoryChanged -> if (ch.id == sessionId) invalidateHistory()
                     is SessionChange.Upserted -> if (ch.session.id == sessionId) {
                         val before = _state.value.detail.valueOrNull?.summary
                         if (before != null && (before.liveness != ch.session.liveness || before.control != ch.session.control)) {
@@ -341,13 +332,6 @@ class SessionDetailViewModel(
                 }
             }
         }
-    }
-
-    private fun invalidateHistory() {
-        historyEpoch.incrementAndGet()
-        logGeneration++
-        payloads.clear()
-        load()
     }
 
     /** Fresh load: detail + newest page. On reconnect/resync the log is replaced (seq may change). */
@@ -580,9 +564,8 @@ class SessionDetailViewModel(
     }
 
     /** Live updates replace by event id (§10.2). */
-    fun applyEvents(events: List<AgentEvent>, epoch: Long = historyEpoch.get()) {
+    fun applyEvents(events: List<AgentEvent>) {
         _state.update { st ->
-            if (epoch != historyEpoch.get()) return@update st
             // A sub-agent's steps come over the stream too; they are read on its own page.
             val own = io.github.tianli0.switchtether.remote.session.SubagentInternals.drop(events, st.log.events)
             if (own.isEmpty()) return@update st
@@ -632,7 +615,6 @@ class SessionDetailViewModel(
     }
 
     fun loadPayload(eventId: String) {
-        val epoch = historyEpoch.get()
         val cur = payloads[eventId]
         if (cur?.loading == true || cur?.complete == true) return
         payloads[eventId] = PayloadState(cur?.text.orEmpty(), loading = true, complete = false, error = null)
@@ -645,7 +627,6 @@ class SessionDetailViewModel(
                 // Up to 1 MiB per tap; more can be loaded with another tap.
                 while (!complete && rounds < 16) {
                     val chunk = repo.payload(sessionId, eventId, offset)
-                    if (historyEpoch.get() != epoch) return@launch
                     text += chunk.text
                     offset = chunk.offset + chunk.text.toByteArray().size
                     complete = chunk.eof || chunk.text.isEmpty()
@@ -655,7 +636,7 @@ class SessionDetailViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (historyEpoch.get() == epoch) payloads[eventId] = PayloadState(cur?.text.orEmpty(), loading = false, complete = false, error = UiError.from(e).detail ?: e.message)
+                payloads[eventId] = PayloadState(cur?.text.orEmpty(), loading = false, complete = false, error = UiError.from(e).detail ?: e.message)
             }
         }
     }
@@ -725,10 +706,10 @@ class SessionDetailViewModel(
      * to the bottom. The desktop's `user_message` echo replaces the bubble ([reconcileOutgoing]).
      * Offline (session usable when last seen) it waits for the connection with the same commandId.
      */
-    fun send(directText: String? = null, preserveDraft: Boolean = false, singlePending: Boolean = false) {
+    fun send(directText: String? = null) {
         val st = _state.value
-        val composer = _draft.value.takeUnless { preserveDraft }
-        val text = (directText ?: composer.orEmpty()).trim()
+        val composer = _draft.value
+        val text = (directText ?: composer).trim()
         val useAttachments = directText == null
         val imgs = if (useAttachments) st.attachedImages else emptyList()
         val files = if (useAttachments) st.draftAttachments else emptyList()
@@ -752,7 +733,6 @@ class SessionDetailViewModel(
         lastEnqueueJob = viewModelScope.launch {
             try {
                 before?.join()
-                if (singlePending && _state.value.outgoing.any { it.text == text }) return@launch
                 if (imgs.isEmpty() && files.isEmpty() && !saveOutgoing(msg)) return@launch
                 enqueue(msg, composer, useAttachments, imgs, files)
             } finally {
@@ -761,13 +741,9 @@ class SessionDetailViewModel(
         }
     }
 
-    fun sendCodexReply(frame: String) {
-        if (_state.value.outgoing.none { it.text == frame }) send(frame, preserveDraft = true, singlePending = true)
-    }
-
     private fun enqueue(
         msg: OutgoingMessage,
-        composer: String?,
+        composer: String,
         useAttachments: Boolean,
         imgs: List<io.github.tianli0.switchtether.remote.protocol.ImageInput>,
         files: List<DraftAttachment>,

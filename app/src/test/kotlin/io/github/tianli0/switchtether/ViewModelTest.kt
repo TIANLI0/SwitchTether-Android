@@ -272,29 +272,6 @@ class ViewModelTest {
     }
 
     @Test
-    fun answeringCodexKeepsTheDraftAndSendsTheAnswerOnlyOnce() = runTest(dispatcher) {
-        val repo = slashSession(agent = "codex")
-        val vm = SessionDetailViewModel("s1", FakeConnection(), repo, FakeDrafts(), ioDispatcher = dispatcher)
-        advanceUntilIdle()
-        vm.setDraft("My next request")
-        vm.addAttachment("next.txt", 1, "text/plain") { byteArrayOf(7).inputStream() }
-        advanceUntilIdle()
-        val key = """["request_user_input_async","ask",0]"""
-        val q = kotlinx.serialization.json.buildJsonObject {
-            put("questionItemId", kotlinx.serialization.json.JsonPrimitive(key))
-            put("title", kotlinx.serialization.json.JsonPrimitive("Platform?"))
-        }
-        val frame = io.github.tianli0.switchtether.remote.session.CodexQuestionReply.encode(listOf(q), mapOf(key to "Android"))!!
-        vm.sendCodexReply(frame)
-        vm.sendCodexReply(frame)
-        advanceUntilIdle()
-        assertEquals(listOf(frame), repo.sent.map { it.second })
-        assertEquals("My next request", vm.draft.value)
-        assertEquals("next.txt", vm.state.value.draftAttachments.single().name)
-        assertTrue(repo.sentAttachments.values.all { it.isEmpty() })
-    }
-
-    @Test
     fun anAttachmentCancelledFromItsTransferNotificationStopsAndIsDiscarded() = runTest(dispatcher) {
         val repo = FakeSessionRepository().apply { detail = SessionDetail(summary(control = "full"), caps(send = "VERIFIED"), emptyList()) }
         val ended = mutableListOf<io.github.tianli0.switchtether.transfer.TransferEntry>()

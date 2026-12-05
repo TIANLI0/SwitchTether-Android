@@ -1,15 +1,5 @@
 package io.github.tianli0.switchtether
 
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonArray
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.put
-import org.junit.Assert.assertEquals
-import io.github.tianli0.switchtether.remote.session.CodexQuestionReply
 import android.graphics.Bitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
@@ -26,7 +16,6 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.suqi8.coui.kmp.theme.COUITheme
@@ -34,8 +23,6 @@ import io.github.tianli0.switchtether.remote.protocol.AgentEvent
 import io.github.tianli0.switchtether.remote.protocol.CapStatus
 import io.github.tianli0.switchtether.remote.session.AgentEventLog
 import io.github.tianli0.switchtether.ui.sessions.render.Question
-import io.github.tianli0.switchtether.ui.sessions.render.ApprovalRequest
-import io.github.tianli0.switchtether.ui.sessions.render.CodexAsyncQuestions
 import io.github.tianli0.switchtether.ui.sessions.render.RenderContext
 import io.github.tianli0.switchtether.ui.theme.SwitchTetherTheme
 import io.github.tianli0.switchtether.ui.theme.ThemeMode
@@ -59,27 +46,6 @@ class QuestionAnswerTest {
         onLoadPayload = {}, payloadOf = { null }, onToggleCollapse = {}, isCollapsed = { false }, onLink = {},
     )
     private val questions = """[{"id":"env","question":"Which environment?","options":[{"label":"Staging","value":"stg"},{"label":"Production","value":"prod"}]},{"id":"note","question":"Anything else?"}]"""
-
-    @Test
-    fun codexRuleButtonSendsItsIdAndTheResolvedCardKeepsItsTarget() {
-        val options = """[{"id":"deny_host:0","label":"Block deployment host","ruleTarget":"deploy.example"},{"id":"deny_host:1","label":"Block build host","ruleTarget":"build.example"}]"""
-        val open = event("r", 1, "approval_request", """{"requestId":"r","title":"Network","options":$options,"resolved":false}""")
-        val state = mutableStateOf(open)
-        var choice: String? = null
-        rule.setContent {
-            SwitchTetherTheme(ThemeMode.LIGHT) {
-                val item = AgentEventLog.of(listOf(state.value)).renderItems().single()
-                ApprovalRequest(item, ctx.copy(agent = "codex", onApprove = { _, id, _ -> choice = id }))
-            }
-        }
-        rule.onNodeWithText("Always deny connections to build.example").performClick()
-        rule.runOnIdle {
-            assertEquals("deny_host:1", choice)
-            state.value = event("r", 1, "approval_request", """{"requestId":"r","title":"Network","options":$options,"resolved":true,"decision":"deny_rule","by":"phone","selectedOptionId":"deny_host:1"}""")
-        }
-        rule.onNodeWithText("Always deny connections to build.example").assertExists()
-        rule.onNodeWithText("Always deny connections to deploy.example").assertDoesNotExist()
-    }
 
     @Test
     fun resolvedCardShowsTheAnswersFromTheDesktop() {
@@ -118,45 +84,6 @@ class QuestionAnswerTest {
     private class Sent {
         val actions = mutableListOf<Pair<String?, String?>>() // action to answers JSON
         val links = mutableListOf<String>()
-    }
-
-    @Test
-    fun codexSendsSelectedAndTypedAnswersWithTheirNativeIds() {
-        val keys = listOf(0, 2).map { """["request_user_input_async","ask",$it]""" }
-        val names = listOf("Platform?", "Notes?")
-        val qs = buildJsonArray {
-            keys.forEachIndexed { i, key ->
-                add(buildJsonObject {
-                    put("title", names[i])
-                    put("questionItemId", key)
-                    if (i == 0) put("options", JsonArray(listOf(JsonPrimitive("Android"))))
-                })
-            }
-        }
-        val ask = event("ask", 1, "assistant_message", """{"questions":$qs}""")
-        val sent = mutableListOf<String>()
-        val reply = mutableStateOf<AgentEvent?>(null)
-        rule.setContent {
-            SwitchTetherTheme(ThemeMode.LIGHT) {
-                val item = AgentEventLog.of(listOfNotNull(ask, reply.value)).renderItems().first()
-                Column { CodexAsyncQuestions(item, ctx.copy(agent = "codex", onAsyncReply = { sent.add(it) })) }
-            }
-        }
-        rule.onNodeWithText("Submit answer").assertIsNotEnabled()
-        rule.onNodeWithText("Android").performClick()
-        rule.onAllNodes(hasSetTextAction())[1].performTextInput("Keep, both")
-        rule.onNodeWithText("Submit answer").assertIsEnabled().performClick()
-        val frame = sent.single()
-        val array = Json.parseToJsonElement(frame.substringAfter(">\n").substringBefore("\n<")) as JsonArray
-        assertEquals(keys, array.map { it.jsonObject.getValue("questionItemId").jsonPrimitive.content })
-        assertEquals("Platform? — Android\nNotes? — Keep, both", CodexQuestionReply.display(frame))
-        val answers = buildJsonObject {
-            put(keys[0], "Android")
-            put(keys[1], "Keep, both")
-        }
-        rule.runOnIdle { reply.value = event("answer", 2, "user_message", """{"text":"answer","questionAnswers":$answers}""") }
-        rule.onNodeWithText("Submit answer").assertDoesNotExist()
-        rule.onNodeWithText("Keep, both").assertExists()
     }
 
     private fun elicitationCard(data: String, sent: Sent) {

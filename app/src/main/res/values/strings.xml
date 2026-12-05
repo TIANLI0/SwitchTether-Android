@@ -186,9 +186,6 @@
     <string name="notif_battery_restricted">Optimized — allow unrestricted battery for reliable boot &amp; background reconnect</string>
     <string name="render_answered">Answered</string>
     <string name="render_submit_answer">Submit answer</string>
-    <string name="render_compacting">Compacting conversation…</string>
-    <string name="render_context_pruned">dsh shortened this tool result in the model’s context.</string>
-    <string name="render_compaction_failed">Conversation compaction failed</string>
     <string name="render_subagent">Sub-agent</string>
     <string name="render_expand_sub">Show</string>
     <string name="render_collapse_sub">Hide</string>
@@ -614,8 +611,4 @@
     <string name="widget_quota_week">Wk</string>
     <!-- Code block fullscreen -->
     <string name="code_expand">Expand code</string>
-    <string name="sessions_filtered_empty">No sessions match these filters</string>
-    <string name="sessions_clear_filters">Clear filters</string>
-    <string name="connection_needed_to_view">Connect to the computer to view this list</string>
-    <string name="onboarding_clipboard_empty">No pairing link on the clipboard</string>
 </resources>

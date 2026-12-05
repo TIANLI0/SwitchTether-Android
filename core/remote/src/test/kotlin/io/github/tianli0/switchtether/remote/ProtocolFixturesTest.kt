@@ -50,47 +50,6 @@ class ProtocolFixturesTest {
     }
 
     @Test
-    fun desktopQueueIsReadFromDetailAndDoesNotDuplicateInTheMainTranscript() {
-        val fixture = ProtocolJson.parseToJsonElement(fixture("codex_thread_updates.json")).jsonObject
-        val detail = RemoteApi.parseSessionDetail(ProtocolJson.parseToJsonElement("""{"id":"codex:fixture","agent":"codex","codexQueue":${fixture["codexQueue"]}}"""))
-        val events = ProtocolJson.decodeFromString<List<io.github.tianli0.switchtether.remote.protocol.AgentEvent>>(fixture.getValue("events").toString())
-        assertEquals(events.first(), detail.codexQueue)
-        val rows = io.github.tianli0.switchtether.remote.session.AgentEventLog.of(events).renderItems()
-        assertEquals(listOf("prediction", "thread_state", "model_buffering"), rows.map { it.event.data.str("subtype") })
-    }
-
-    @Test
-    fun codexActivityCanRestoreAGoalOutsideTheLatestPage() {
-        val events = ProtocolJson.decodeFromString<List<io.github.tianli0.switchtether.remote.protocol.AgentEvent>>(fixture("codex_activity.json"))
-        assertEquals(listOf("goal", "turn_diff", "hook_run", "auto_review", "terminal_input", "voice_transcript"), events.mapNotNull { it.data.str("subtype") })
-        val goal = events.first().data["goal"]!!.jsonObject
-        val session = RemoteApi.parseSessionDetail(ProtocolJson.parseToJsonElement("""{"id":"codex:fixture","agent":"codex","codexGoal":$goal,"codexGoalControls":true}"""))
-        assertEquals(goal, session.codexGoal)
-        assertTrue(session.codexGoalControls)
-        assertEquals("cx-item-c1", events.single { it.id == "cx-stdin-c1" }.parentId)
-        val resolved = events.single { it.id == "req:cx-policy" }.data
-        assertEquals("deny_rule", resolved.str("decision"))
-        assertEquals("deny_host:0", resolved.str("selectedOptionId"))
-        val approval = events.single { it.id == "req:cx-rules" }.data
-        assertEquals(setOf("allow"), io.github.tianli0.switchtether.remote.notify.quickApprovalActions(approval))
-        val rules = (approval["options"] as kotlinx.serialization.json.JsonArray).map { it.jsonObject }
-        assertEquals("[\"git\",\"status\"]", rules.single { it.str("id") == "allow_prefix:1" }.str("ruleTarget"))
-        val plan = events.single { it.kind == "plan" }
-        assertEquals("cx-sa-child", plan.parentId)
-        assertEquals("The mobile tests depend on this change.", plan.data.str("explanation"))
-        val items = io.github.tianli0.switchtether.remote.session.AgentEventLog.of(events).renderItems()
-        val ask = items.single { it.event.id == "cx-item-ask" }
-        val q = (ask.event.data["questions"] as kotlinx.serialization.json.JsonArray).single().jsonObject
-        val key = q.str("questionItemId")!!
-        assertEquals(mapOf(key to "Android"), ask.questionAnswers)
-        val replies = io.github.tianli0.switchtether.remote.session.CodexQuestionReply
-        val frame = replies.encode(listOf(q), ask.questionAnswers)!!
-        assertEquals(events.single { it.id == "cx-item-reply" }.data.str("text"), replies.display(frame))
-        val invalid = frame.replace("request_user_input_async", "other")
-        assertEquals(invalid, replies.display(invalid))
-    }
-
-    @Test
     fun codexTimelineKeepsImagesRenamesAndAnswerPhase() {
         val events = ProtocolJson.decodeFromString<List<io.github.tianli0.switchtether.remote.protocol.AgentEvent>>(
             fixture("codex_timeline.json"),
@@ -104,17 +63,6 @@ class ProtocolFixturesTest {
         assertEquals("/workspace/example.md", events[1].data.str("path"))
         assertEquals("/workspace/readme.md", events[1].data.str("oldPath"))
         assertEquals("final_answer", events[2].data.str("phase"))
-    }
-
-    @Test
-    fun dshPreservesBackgroundAndPrunedContextOnTheToolCall() {
-        val events = ProtocolJson.decodeFromString<List<io.github.tianli0.switchtether.remote.protocol.AgentEvent>>(fixture("dsh_activity.json"))
-        val rows = io.github.tianli0.switchtether.remote.session.AgentEventLog.of(events).renderItems()
-        val call = rows.single { it.event.kind == "tool_call" }.event.data
-        assertEquals("completed", io.github.tianli0.switchtether.remote.session.ToolView.status(call))
-        assertEquals("j1", call.str("taskId"))
-        assertEquals("true", call["contextPruned"].toString())
-        assertEquals("Provider unavailable", rows.single { it.event.kind == "system" }.event.data.str("detail"))
     }
 
     @Test

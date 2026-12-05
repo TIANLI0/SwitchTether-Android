@@ -175,9 +175,6 @@
     <string name="notif_battery_restricted">当前受电池优化限制 — 建议设为“无限制”以保障开机和后台重连</string>
     <string name="render_answered">已回答</string>
     <string name="render_submit_answer">提交回答</string>
-    <string name="render_compacting">正在压缩会话上下文…</string>
-    <string name="render_context_pruned">dsh 已缩短模型上下文中的这段工具输出。</string>
-    <string name="render_compaction_failed">会话上下文压缩失败</string>
     <string name="render_subagent">子智能体</string>
     <string name="render_expand_sub">显示</string>
     <string name="render_collapse_sub">隐藏</string>
@@ -597,8 +594,4 @@
     <string name="widget_quota_week">每周</string>
     <!-- 代码块全屏展开 -->
     <string name="code_expand">全屏查看代码</string>
-    <string name="sessions_filtered_empty">当前筛选条件下没有会话</string>
-    <string name="sessions_clear_filters">清除筛选</string>
-    <string name="connection_needed_to_view">连接电脑后即可查看列表</string>
-    <string name="onboarding_clipboard_empty">剪贴板里没有配对链接</string>
 </resources>

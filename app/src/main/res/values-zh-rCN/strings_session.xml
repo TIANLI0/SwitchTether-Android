@@ -34,9 +34,6 @@
     <string name="render_cwd">位于 %1$s</string>
     <string name="decision_allow">已允许</string>
     <string name="decision_allow_session">本会话内允许</string>
-    <string name="decision_allow_rule">已保存允许规则</string>
-    <string name="decision_deny_rule">已保存拒绝规则</string>
-    <string name="decision_resolved">已处理</string>
     <string name="decision_deny">已拒绝</string>
     <string name="decision_abort">已中止</string>
     <string name="resolved_by_desktop">（在电脑上）</string>
@@ -58,11 +55,10 @@
     <string name="render_status_error">出错</string>
     <string name="render_status_idle">空闲</string>
 
-    <string name="pending_requests">待处理</string>
-    <string name="waiting_for_answer">待回答</string>
-    <string name="pending_view">查看请求</string>
-    <string name="pending_choose">选择待处理请求</string>
-    <string name="pending_request_count">待处理 · %1$d</string>
+    <plurals name="pending_banner">
+        <item quantity="other">%1$d 个请求等待你处理</item>
+    </plurals>
+    <string name="pending_banner_action">查看</string>
 
     <string name="session_info">会话信息</string>
     <string name="session_info_agent">智能体</string>
@@ -83,7 +79,7 @@
     <string name="cap_status_unknown">未知</string>
     <string name="origin_managed">从手机启动</string>
     <string name="origin_external">在电脑上启动</string>
-    <string name="waiting_for_approval">待确认</string>
+    <string name="waiting_for_approval">等待审批</string>
     <string name="waiting_for_input">等待输入</string>
     <string name="waiting_for_other">等待：%1$s</string>
 
@@ -118,10 +114,6 @@
     <string name="option_allow_session">本会话内始终允许</string>
     <string name="option_deny">拒绝</string>
     <string name="option_abort">停止智能体</string>
-    <string name="option_allow_prefix">始终允许命令前缀 %1$s</string>
-    <string name="option_allow_host">始终允许连接到 %1$s</string>
-    <string name="option_deny_host">始终拒绝连接到 %1$s</string>
-    <string name="approval_additional_permissions">这条命令请求的额外权限</string>
     <string name="attached_badge">已接管 · %1$s</string>
     <string name="attached_tag">已接管</string>
     <string name="client_terminal">终端</string>

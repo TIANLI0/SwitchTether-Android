@@ -333,10 +333,6 @@ data class SessionDetail(
     /** Session tools of an agent other than Claude Code (Codex: `commands`, `permission_mode`,
      *  `context_usage`, `mcp_status`, `rename`), answered at the same `…/claude/{action}` paths. */
     val sessionTools: List<String> = emptyList(),
-    val codexGoal: JsonObject? = null,
-    val codexGoalTs: String? = null,
-    val codexGoalControls: Boolean = false,
-    val codexQueue: AgentEvent? = null,
 )
 
 /**

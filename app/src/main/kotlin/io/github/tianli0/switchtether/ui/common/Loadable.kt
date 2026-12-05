@@ -67,14 +67,7 @@ fun UiError.title(): String = when (kind) {
 
 /** Standard rendering of a [Loadable]: loading spinner, error with retry, or [content]. */
 @Composable
-fun <T> LoadableContent(state: Loadable<T>, onRetry: () -> Unit, waitingForConnection: Boolean = false, content: @Composable (T) -> Unit) {
-    if (waitingForConnection && state !is Loadable.Ready) {
-        io.github.tianli0.coui17.patterns.EmptyMessage(
-            stringResource(R.string.connection_needed_to_view),
-            androidx.compose.ui.Modifier.fillMaxSize().padding(top = LocalPageTopInset.current),
-        )
-        return
-    }
+fun <T> LoadableContent(state: Loadable<T>, onRetry: () -> Unit, content: @Composable (T) -> Unit) {
     val phase = when (state) {
         Loadable.Loading -> 0
         is Loadable.Failed -> 1

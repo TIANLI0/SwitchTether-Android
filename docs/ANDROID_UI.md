@@ -378,10 +378,9 @@ send `Send`, interrupt `Pause`.
   spinner. Tapping the chips or the info icon opens a `WindowBottomSheet` **会话信息** with agent,
   model, status, activity, control, origin, project, branch, cwd, last active, and whether each
   capability is available (with the reason).
-- Read-only sessions show 手机端只读 in the composer. The status capsule opens 会话信息 and explains where to reply.
-- On a live timeline the fixed leading capsule reads 待确认 or 待回答 while the other capsules scroll horizontally. Tap it to jump to the card.
-  With several open cards, 待处理 · N opens a list of their titles or questions. Select one to read
-  and respond in context. The list updates as other devices answer. A summary-only wait has no jump action.
+- Read-only/blocked sessions: a coui `TopTips` explains why (multi-line content slot, can be
+  dismissed). The composer becomes a "手机端只读" bar instead of a dead input field.
+- Pending approvals/questions: a sticky `TopTips` "N 个请求等待你处理 · 查看" scrolls to the oldest.
 - Timeline (`Timeline.kt`, built in the ViewModel, one lazy item per row with a stable key):
   - User turns are right-aligned bubbles tinted with the accent.
   - Assistant turns show the agent avatar, name, model and time, then plain Markdown.
@@ -512,7 +511,7 @@ Settings → Licenses.
   session is neither managed nor `origin == "managed"`, i.e. the user's own process attached
   through the takeover wrapper.
 - Full-control sessions always get the normal composer and approval UI. Sending is still enabled
-  only when `sendMessage` is VERIFIED. The read-only bar and **接续** are
+  only when `sendMessage` is VERIFIED. The read-only bar, the read-only TopTips and **接续** are
   never shown for `control == "full"`.
 - Attached sessions get a badge "已接管 · VS Code / Codex Desktop / Claude Desktop / 终端" (from
   `origin` + `agent`) in the session list, the header chips and the info sheet.
@@ -827,9 +826,10 @@ Claude data; managed test session in `build/e2e-cwd`).
 - **Session times (desktop):** observed live Claude sessions report the transcript's last write
   as `lastActiveAtMs` (was "now", so every row read 刚刚 and the order was arbitrary).
 - **Session detail:** long titles scroll as a marquee (coui patch 0004, `LocalTopAppBarTitleMarquee`,
-  on for every page; the session info sheet opens from the status capsule); time before model in message headers (the time
+  on for every page; the session info sheet opens from the status chip row); time before model in message headers (the time
   was being cut); copy button on every code block (`LocalCodeCopyLabel`) and "复制回复" per reply;
-  image attach uses an image icon; the image viewer closes with ×.
+  image attach uses an image icon; the image viewer closes with ×; the read-only tip, once
+  dismissed, stays dismissed (`ui_hints`).
 - **Approvals:** 允许 / 拒绝 act on one tap (the card shows exactly what is approved; buttons are
   disabled while a request is in flight). 本会话内始终允许 and 停止智能体 still confirm.
   Verified: one tap → file written, card "已允许（在手机上）".
@@ -1262,7 +1262,8 @@ of a different make: three styles in one row.
 
 ### 23.3 Header capsules
 30dp high, 13sp medium, 8dp apart, glass. A state capsule keeps its colour as a soft tint with a
-7dp dot; an action capsule (terminal, sub-agents, session tools) has an accent icon. Tap the status capsule to open session information. While a request is pending, tap it to open the request or long-press it for session information.
+7dp dot; an action capsule (terminal, sub-agents, session tools) has an accent icon. Tapping the row
+still opens the session info panel.
 
 ### 23.4 Keyboard
 The page shrinks with the keyboard (`imePadding`). The list used to keep its top anchored, so the
@@ -2294,10 +2295,10 @@ with a phone-started Claude Code session using sub-agents.
 coui-patterns): switching the agent tab changes the rows (Harness's web row, conversations to continue,
 model options) and the wrapping panel jumped each time.
 
-**Session capsules.** Over the conversation: the state (one capsule: what it waits for, e.g. "待确认",
+**Session capsules.** Over the conversation: the state (one capsule: what it waits for, e.g. "等待审批",
 replaces "等待中" plus a second capsule), terminal, sub-agents, background tasks, session tools,
 permission mode, Harness web UI, branch, this turn's changes. Gone from the row, all in the info sheet
-(via the status capsule): project and model (the subtitle says them), how it is attached, how far the phone may act,
+(tap the row): project and model (the subtitle says them), how it is attached, how far the phone may act,
 and cost and tokens (a "费用与用量" row that opens the cost sheet).
 
 **Work in progress is the text shimmering, and nothing else** — no dots, no spinners. That is how

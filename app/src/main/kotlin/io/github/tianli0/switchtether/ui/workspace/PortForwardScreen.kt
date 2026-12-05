@@ -261,7 +261,7 @@ fun PortForwardScreen(onBack: () -> Unit) {
         title = stringResource(R.string.forward_title),
         onBack = onBack,
         large = false,
-        actions = { io.github.tianli0.switchtether.ui.common.RefreshToolbarIcon(vm::refresh, enabled = st.online) },
+        actions = { io.github.tianli0.switchtether.ui.common.RefreshToolbarIcon(vm::refresh) },
         immersive = true,
     ) {
         LazyColumn(state = rememberPageListState(), flingBehavior = io.github.tianli0.coui17.patterns.pageFlingBehavior(), modifier = Modifier.fillMaxSize().pageScroll(), contentPadding = pageListPadding()) {
@@ -333,7 +333,7 @@ fun PortForwardScreen(onBack: () -> Unit) {
                             cardListPosition = cardListPositionOf(1, rows),
                         )
                         Loadable.Loading -> BasicComponent(
-                            title = if (st.online) stringResource(R.string.state_loading) else stringResource(R.string.connection_needed_to_view),
+                            title = stringResource(R.string.forward_listening) + "…",
                             cardListPosition = cardListPositionOf(1, rows),
                         )
                         is Loadable.Ready -> if (all.isEmpty()) {

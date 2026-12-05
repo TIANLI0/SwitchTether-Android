@@ -16,7 +16,6 @@ import io.github.tianli0.switchtether.remote.command.CommandOutcome
 import io.github.tianli0.switchtether.remote.command.newCommandId
 import io.github.tianli0.switchtether.remote.protocol.AgentEvent
 import io.github.tianli0.switchtether.remote.protocol.CapStatus
-import io.github.tianli0.switchtether.remote.protocol.EventKinds
 import io.github.tianli0.switchtether.remote.protocol.Capability
 import io.github.tianli0.switchtether.remote.protocol.SessionDetail
 import io.github.tianli0.switchtether.remote.protocol.str
@@ -99,7 +98,8 @@ data class SessionDetailState(
     val items: ImmutableList<RenderItem> = persistentListOf(),
     /** [items] folded into chat rows and "N steps" blocks (see [buildTimeline]). */
     val timeline: ImmutableList<TimelineRow> = persistentListOf(),
-    private val unresolvedRequests: ImmutableList<RenderItem> = persistentListOf(),
+    /** Keys of approval/question rows still waiting for an answer. */
+    val pending: ImmutableList<String> = persistentListOf(),
     val collapsed: ImmutableSet<String> = persistentSetOf(),
     val expandedSteps: ImmutableSet<String> = persistentSetOf(),
     val hasMoreBefore: Boolean = false,
@@ -169,14 +169,6 @@ data class SessionDetailState(
         val q = mentionQuery(draft) ?: return emptyList()
         return mentionMatches(q, delegationAgents)
     }
-
-    /** Open cards from a live timeline. Cached requests may already have been answered elsewhere. */
-    val pending: ImmutableList<RenderItem> get() =
-        if (online && !detailFromCache && snapshotAtMs == null && events is Loadable.Ready && detail.valueOrNull?.summary?.isLive == true) unresolvedRequests
-        else persistentListOf()
-
-    fun pendingApprovalEvent(requestId: String): AgentEvent? =
-        pending.firstOrNull { it.event.kind == EventKinds.APPROVAL_REQUEST && it.event.data.str("requestId") == requestId }?.event
 
     val online: Boolean get() = connection is ConnectionState.Online
     fun cap(c: Capability): CapStatus = detail.valueOrNull?.capabilities?.status(c) ?: CapStatus.UNKNOWN
@@ -285,7 +277,7 @@ data class SessionDetailState(
                 log.events,
             ),
         ).filter { usageLines == null || it.event.kind != io.github.tianli0.switchtether.remote.protocol.EventKinds.USAGE || it.event.id in usageLines }
-        val pendingOut = reconcileOutgoing(outgoing, log, detail.valueOrNull?.summary?.agent)
+        val pendingOut = reconcileOutgoing(outgoing, log)
         val busy = detail.valueOrNull?.summary?.let { it.isLive && it.status == "busy" } == true
         // One of our bubbles was just echoed: keep "正在回复…" even if the summary still says idle.
         val echoed = pendingOut.size < outgoing.size
@@ -300,7 +292,7 @@ data class SessionDetailState(
             expandedSteps = expandedSteps.toImmutableSet(),
             items = items.toImmutableList(),
             timeline = buildTimeline(items, expandedSteps),
-            unresolvedRequests = pendingRequests(items),
+            pending = if (detail.valueOrNull?.summary?.isLive == true && !detailFromCache) pendingRequestKeys(items).toImmutableList() else persistentListOf(),
         )
     }
 }

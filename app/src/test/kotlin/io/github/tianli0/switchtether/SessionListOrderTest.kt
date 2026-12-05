@@ -20,8 +20,6 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import io.github.tianli0.switchtether.ui.common.Loadable
-import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
@@ -79,25 +77,6 @@ class SessionListOrderTest {
         refresh.complete(SessionPage(listOf(first, match)))
         advanceUntilIdle()
         assertEquals(listOf(null, null, null), repo.listQueries.map { it.text })
-    }
-
-    @Test
-    fun olderMuteProjectsRemainReachableAfterAPageFailure() = runTest(dispatcher) {
-        val repo = FakeSessionRepository()
-        val pages = io.github.tianli0.switchtether.ui.settings.NotificationProjectPages(repo)
-        repo.listHandler = { _, cursor ->
-            if (cursor != null) error("offline")
-            SessionPage(List(100) { summary(id = "s$it").copy(project = "current") }, "older")
-        }
-        pages.load(null)
-        assertEquals("older", pages.next.valueOrNull)
-        pages.load("older")
-        assertTrue(pages.next is Loadable.Failed)
-        assertEquals(listOf("current"), pages.names)
-        repo.listHandler = { _, _ -> SessionPage(listOf(summary().copy(project = "archive"), summary().copy(project = "current"))) }
-        pages.load("older")
-        assertEquals(listOf("current", "archive"), pages.names)
-        assertNull(pages.next.valueOrNull)
     }
 
     @Test

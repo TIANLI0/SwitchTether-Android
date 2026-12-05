@@ -83,13 +83,9 @@ class AgentEventLog private constructor(
         val callsByCallId = HashMap<String, AgentEvent>()
         val callCount = HashMap<String, Int>()
         val resolutions = HashMap<String, AgentEvent>()
-        val questionAnswers = HashMap<Pair<String?, String>, String>()
         val approvalRequestIds = HashSet<String>()
         for (e in events) {
             when (e.kind) {
-                EventKinds.USER_MESSAGE -> (e.data["questionAnswers"] as? JsonObject)?.forEach { (id, answer) ->
-                    (answer as? JsonPrimitive)?.takeIf { it.isString }?.let { questionAnswers[e.parentId to id] = it.content }
-                }
                 EventKinds.TOOL_CALL -> e.data.str("callId")?.let {
                     callsByCallId[it] = e
                     callCount[it] = (callCount[it] ?: 0) + 1
@@ -115,16 +111,6 @@ class AgentEventLog private constructor(
         val supersededToolIds = findSupersededToolIds(callsByCallId, resultsBySlot, ::slot)
         val out = ArrayList<RenderItem>(events.size)
         for (e in events) {
-            if (e.kind == EventKinds.SYSTEM) {
-                when (e.data.str("subtype")) {
-                    "desktop_queue" -> if (e.parentId == null || (e.data["entries"] as? kotlinx.serialization.json.JsonArray).isNullOrEmpty()) continue
-                    "prediction" -> if (e.data.str("text").isNullOrBlank()) continue
-                    "model_buffering" -> if (e.data["visible"]?.toString() != "true") continue
-                    "model_verification" -> if (e.data["verified"]?.toString() != "true") continue
-                }
-            }
-            // The root Codex goal is pinned to the composer. Keep child goals and explicit status replies in the transcript.
-            if (e.id == "goal:current" && e.kind == EventKinds.SYSTEM && e.data.str("subtype") == "goal" && e.parentId == null) continue
             // A tool_call that already has a dedicated card (subagent, file_change, question, plan)
             // is redundant unless it failed / was denied / was interrupted.
             if (e.kind == EventKinds.TOOL_CALL && e.id in supersededToolIds) continue
@@ -139,9 +125,7 @@ class AgentEventLog private constructor(
                 if (rid != null && rid in approvalRequestIds) continue
             }
             val ancestors = ancestorsOf(e, callsByCallId, supersededToolIds)
-            val underCollapsed = ancestors.any { it in collapsedParents || callsByCallId[it]?.id in collapsedParents }
-            // A collapsed tool may still be waiting for a decision. Keep its open card reachable.
-            if (underCollapsed && !(e.isOpenRequest && e.data.str("requestId") !in resolutions)) continue
+            if (ancestors.any { it in collapsedParents || callsByCallId[it]?.id in collapsedParents }) continue
             out += RenderItem(
                 event = e,
                 depth = ancestors.size,
@@ -152,9 +136,6 @@ class AgentEventLog private constructor(
                     null
                 },
                 hasChildren = false,
-                questionAnswers = (e.data["questions"] as? kotlinx.serialization.json.JsonArray).orEmpty()
-                    .mapNotNull { q -> (q as? JsonObject)?.str("questionItemId") }
-                    .mapNotNull { id -> questionAnswers[e.parentId to id]?.let { id to it } }.toMap(),
             )
         }
         val parents = out.mapNotNullTo(HashSet()) { it.event.parentId }
@@ -278,7 +259,11 @@ class AgentEventLog private constructor(
     /** Open approvals/questions (not resolved in place and not resolved by a separate event). */
     fun pendingRequests(): List<AgentEvent> {
         val resolvedIds = events.filter { it.kind == EventKinds.APPROVAL_RESOLVED }.mapNotNull { it.data.str("requestId") }.toSet()
-        return events.filter { it.isOpenRequest && it.data.str("requestId") !in resolvedIds }
+        return events.filter {
+            (it.kind == EventKinds.APPROVAL_REQUEST || it.kind == EventKinds.QUESTION) &&
+                it.data.bool("resolved") != true &&
+                it.data.str("requestId") !in resolvedIds
+        }
     }
 
     companion object {
@@ -311,11 +296,6 @@ data class RenderItem(
     val resolution: AgentEvent?,
     /** True when other events reference this one as parentId (sub-agent group header). */
     val hasChildren: Boolean,
-    val questionAnswers: Map<String, String> = emptyMap(),
 ) {
     val key: String get() = event.id
-    val isPendingRequest: Boolean get() = event.isOpenRequest && resolution == null
 }
-
-private val AgentEvent.isOpenRequest: Boolean get() =
-    (kind == EventKinds.APPROVAL_REQUEST || kind == EventKinds.QUESTION) && data.bool("resolved") != true

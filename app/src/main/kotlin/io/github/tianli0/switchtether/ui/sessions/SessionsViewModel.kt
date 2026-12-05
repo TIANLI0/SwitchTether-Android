@@ -168,19 +168,14 @@ class SessionsViewModel(private val conn: ConnectionController, private val repo
         }
     }
 
-    fun closeSearch() = resetFilters(clearProject = false)
-
-    fun clearFilters() = resetFilters(clearProject = true)
-
-    private fun resetFilters(clearProject: Boolean) {
+    fun closeSearch() {
         val browse = browseBeforeSearch
         browseBeforeSearch = null
         val current = _state.value
-        val project = if (clearProject) null else current.project
-        if (current.query.isEmpty() && current.agent == null && browse == null && current.project == project) return
+        if (current.query.isEmpty() && current.agent == null && browse == null) return
         _state.update {
-            val restored = it.copy(query = "", agent = null, project = project, loadingMore = false, nextCursor = null)
-            if (browse != null && browse.project == project) {
+            val restored = it.copy(query = "", agent = null, loadingMore = false, nextCursor = null)
+            if (browse != null && browse.project == it.project) {
                 restored.copy(items = browse.items, nextCursor = browse.nextCursor, snapshotAtMs = browse.snapshotAtMs).markedOffline()
             } else {
                 restored

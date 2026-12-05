@@ -134,18 +134,12 @@ private fun AttentionHeader(icon: ImageVector, title: String, ts: String, color:
 }
 
 @Composable
-private fun ResolvedLine(text: String, decision: String?) {
+private fun ResolvedLine(text: String) {
     val dev = LocalDevColors.current
-    val (icon, color) = when (decision) {
-        "deny", "deny_rule" -> AppIcons.Close to dev.danger
-        "abort", "cancel", "cancelled" -> AppIcons.Interrupt to COUITheme.colorScheme.onSurfaceVariantSummary
-        "allow", "allow_session", "allow_rule", "answer", "submit", null -> AppIcons.Done to dev.ok
-        else -> AppIcons.Info to COUITheme.colorScheme.onSurfaceVariantSummary
-    }
     Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(16.dp))
+        Icon(AppIcons.Done, contentDescription = null, tint = dev.ok, modifier = Modifier.size(16.dp))
         Spacer(Modifier.size(6.dp))
-        Text(text, style = COUITheme.textStyles.footnote1, color = color)
+        Text(text, style = COUITheme.textStyles.footnote1, color = dev.ok)
     }
 }
 
@@ -189,10 +183,6 @@ fun ApprovalRequest(item: RenderItem, ctx: RenderContext) {
         d.str("toolName")?.let { SubtleMeta(stringResource(R.string.render_tool, it), Modifier.padding(top = 4.dp)) }
         d.str("command")?.let { Spacer(Modifier.size(8.dp)); CodeBlockView(it, "bash", maxLines = if (resolved) 3 else Int.MAX_VALUE) }
         d.str("cwd")?.let { SubtleMeta(stringResource(R.string.render_cwd, it), Modifier.padding(top = 4.dp)) }
-        d["input"].obj()?.get("additionalPermissions").obj()?.takeIf { it.isNotEmpty() }?.let { permissions ->
-            SubtleMeta(stringResource(R.string.approval_additional_permissions), Modifier.padding(top = 4.dp))
-            CodeBlockView(remember(permissions) { prettyJson(permissions) }, "json", maxLines = Int.MAX_VALUE)
-        }
         if (!resolved && d.str("command") == null) {
             d["input"]?.takeIf { (it as? JsonObject)?.isNotEmpty() ?: (it.toString() != "{}") }?.let { inp ->
                 Spacer(Modifier.size(8.dp))
@@ -214,14 +204,7 @@ fun ApprovalRequest(item: RenderItem, ctx: RenderContext) {
             label = "approval-resolved",
         ) { isResolved ->
             if (isResolved) {
-                val decision = d.str("decision") ?: resolution?.str("decision")
-                val chosen = d.str("selectedOptionId")?.let { id ->
-                    d["options"].arr().orEmpty().firstOrNull { it.obj()?.str("id") == id }.obj()
-                }
-                Column {
-                    ResolvedLine(resolutionLabel(decision, d.str("by") ?: resolution?.str("by")), decision)
-                    if (chosen != null) SubtleMeta(decisionOptionLabel(chosen), Modifier.padding(top = 4.dp))
-                }
+                ResolvedLine(resolutionLabel(d.str("decision") ?: resolution?.str("decision"), d.str("by") ?: resolution?.str("by")))
             } else {
                 Column {
                     val options = d["options"].arr().orEmpty().mapNotNull { it.obj() }
@@ -232,7 +215,7 @@ fun ApprovalRequest(item: RenderItem, ctx: RenderContext) {
                     // Compact, end-aligned actions (a card's buttons, not a page's): they wrap onto the next
                     // line when the desktop's labels are long.
                     val optionIds = options.mapNotNull { it.str("id") }
-                    val optionLabels = options.associate { (it.str("id") ?: "") to decisionOptionLabel(it) }
+                    val optionLabels = options.associate { (it.str("id") ?: "") to decisionOptionLabel(it.str("id") ?: "", it.str("label")) }
                     androidx.compose.foundation.layout.FlowRow(
                         Modifier.fillMaxWidth().padding(top = 12.dp)
                             // Hardware keyboard, only while a button of this card has focus: Y / Ctrl+Enter
@@ -260,7 +243,7 @@ fun ApprovalRequest(item: RenderItem, ctx: RenderContext) {
                             SmallButton(auto, { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove); approvePlan(rid, "acceptEdits", auto) }, enabled = enabled, tone = ActionTone.Primary, modifier = Modifier.testTag("plan-approve-auto"))
                         } else options.forEach { o ->
                             val id = o.str("id") ?: return@forEach
-                            val label = optionLabels.getValue(id)
+                            val label = decisionOptionLabel(id, o.str("label"))
                             val primary = id == "allow"
                             SmallButton(
                                 text = label,
@@ -271,7 +254,7 @@ fun ApprovalRequest(item: RenderItem, ctx: RenderContext) {
                                 enabled = enabled,
                                 tone = when {
                                     primary -> ActionTone.Primary
-                                    id == "deny" || id == "abort" || id.startsWith("deny_host:") -> ActionTone.Danger
+                                    id == "deny" || id == "abort" -> ActionTone.Danger
                                     else -> ActionTone.Default
                                 },
                             )
@@ -303,19 +286,12 @@ fun questionText(text: String, url: String?): String =
 
 /** Localized label for the protocol's decision ids; unknown ids keep the desktop's label. */
 @Composable
-private fun decisionOptionLabel(option: JsonObject): String {
-    val id = option.str("id").orEmpty()
-    val target = option.str("ruleTarget")
-    return when {
-        id == "allow" -> stringResource(R.string.option_allow)
-        id == "allow_session" -> stringResource(R.string.option_allow_session)
-        id == "deny" -> stringResource(R.string.option_deny)
-        id == "abort" -> stringResource(R.string.option_abort)
-        target != null && id.startsWith("allow_prefix:") -> stringResource(R.string.option_allow_prefix, target)
-        target != null && id.startsWith("allow_host:") -> stringResource(R.string.option_allow_host, target)
-        target != null && id.startsWith("deny_host:") -> stringResource(R.string.option_deny_host, target)
-        else -> option.str("label") ?: id
-    }
+fun decisionOptionLabel(id: String, serverLabel: String?): String = when (id) {
+    "allow" -> stringResource(R.string.option_allow)
+    "allow_session" -> stringResource(R.string.option_allow_session)
+    "deny" -> stringResource(R.string.option_deny)
+    "abort" -> stringResource(R.string.option_abort)
+    else -> serverLabel ?: id
 }
 
 @Composable
@@ -458,7 +434,7 @@ fun Question(item: RenderItem, ctx: RenderContext) {
             val dec = d.str("decision") ?: resolution?.str("decision")
             val by = d.str("by") ?: resolution?.str("by")
             val label = if (dec != null || by != null) resolutionLabel(dec, by) else stringResource(R.string.render_answered)
-            ResolvedLine(label, dec)
+            ResolvedLine(label)
         } else {
             val complete = questions.all { q ->
                 val key = q.str("id") ?: q.str("question") ?: ""

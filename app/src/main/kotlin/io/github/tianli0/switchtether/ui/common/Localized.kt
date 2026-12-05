@@ -57,11 +57,9 @@ fun stepStatusLabel(status: StepStatus): String = stringResource(
 )
 
 @Composable
-fun waitingLabel(waitingFor: String?): String = when {
-    waitingFor.isNullOrBlank() -> stringResource(R.string.pending_requests)
-    waitingFor == "question" -> stringResource(R.string.waiting_for_answer)
+fun waitingLabel(waitingFor: String): String = when {
     io.github.tianli0.switchtether.remote.notify.isApprovalWait(waitingFor) -> stringResource(R.string.waiting_for_approval)
-    waitingFor == "input" -> stringResource(R.string.waiting_for_input)
+    waitingFor == "input" || waitingFor == "question" -> stringResource(R.string.waiting_for_input)
     else -> stringResource(R.string.waiting_for_other, waitingFor)
 }
 
@@ -102,9 +100,6 @@ fun resolutionLabel(decision: String?, by: String?): String {
     val d = when (decision) {
         "allow" -> stringResource(R.string.decision_allow)
         "allow_session" -> stringResource(R.string.decision_allow_session)
-        "allow_rule" -> stringResource(R.string.decision_allow_rule)
-        "deny_rule" -> stringResource(R.string.decision_deny_rule)
-        "resolved" -> stringResource(R.string.decision_resolved)
         "deny" -> stringResource(R.string.decision_deny)
         "abort" -> stringResource(R.string.decision_abort)
         // Questions: the answer itself is shown on the card; this line only says where.

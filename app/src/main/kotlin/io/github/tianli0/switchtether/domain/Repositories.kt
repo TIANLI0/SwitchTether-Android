@@ -53,7 +53,6 @@ import kotlinx.serialization.json.JsonObject
 /** Live changes relevant to sessions, derived from the event stream. */
 sealed interface SessionChange {
     data class Upserted(val session: SessionSummary) : SessionChange
-    data class HistoryChanged(val id: String) : SessionChange
     data class Removed(val id: String) : SessionChange
     data class Event(val event: AgentEvent) : SessionChange
     /** Something about approvals changed; refresh counts. */
@@ -342,7 +341,6 @@ class RemoteSessionRepository(
                 runCatching { ProtocolJson.decodeFromJsonElement(SessionSummary.serializer(), obj) }.getOrNull()
             }?.let { SessionChange.Upserted(it) }
             "session.removed" -> data?.str("id", "sessionId")?.let { SessionChange.Removed(it) }
-            "session.history_changed" -> data?.str("sessionId")?.let { SessionChange.HistoryChanged(it) }
             "session.event" -> data?.let { d ->
                 val obj = (d["event"] as? JsonObject) ?: d
                 runCatching { ProtocolJson.decodeFromJsonElement(AgentEvent.serializer(), obj) }.getOrNull()

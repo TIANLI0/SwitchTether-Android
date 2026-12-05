@@ -1,7 +1,7 @@
 package io.github.tianli0.switchtether.ui.diff
 
 /** Parsed unified diff (git / `diff -u` / Claude Code structuredPatch rendered by the desktop). */
-data class DiffFile(val oldPath: String?, val newPath: String?, val hunks: List<DiffHunk>, val headers: List<String> = emptyList()) {
+data class DiffFile(val oldPath: String?, val newPath: String?, val hunks: List<DiffHunk>) {
     val additions: Int get() = hunks.sumOf { h -> h.lines.count { it.type == DiffLine.Type.ADD } }
     val deletions: Int get() = hunks.sumOf { h -> h.lines.count { it.type == DiffLine.Type.DEL } }
     val displayPath: String get() = (newPath?.takeIf { it != "/dev/null" } ?: oldPath ?: "").removePrefix("b/").removePrefix("a/")
@@ -16,10 +16,8 @@ data class DiffLine(val type: Type, val text: String, val oldNumber: Int?, val n
 object UnifiedDiff {
     private val hunkHeader = Regex("^@@ -(\\d+)(?:,(\\d+))? \\+(\\d+)(?:,(\\d+))? @@(.*)$")
 
-    fun parse(diff: String, includeFileHeaders: Boolean = false): List<DiffFile> {
+    fun parse(diff: String): List<DiffFile> {
         val files = ArrayList<DiffFile>()
-        var gitHeader: String? = null
-        var metadata = ArrayList<String>()
         var oldPath: String? = null
         var newPath: String? = null
         var hunks = ArrayList<DiffHunk>()
@@ -35,15 +33,7 @@ object UnifiedDiff {
         }
         fun closeFile() {
             closeHunk()
-            if (hunks.isNotEmpty() || oldPath != null || newPath != null || metadata.isNotEmpty() || gitHeader != null) {
-                val file = DiffFile(oldPath, newPath, hunks)
-                val headers = if (includeFileHeaders) {
-                    listOfNotNull(file.displayPath.ifEmpty { gitHeader }) + metadata
-                } else emptyList()
-                files += file.copy(headers = headers)
-            }
-            metadata = ArrayList()
-            gitHeader = null
+            if (hunks.isNotEmpty() || oldPath != null || newPath != null) files += DiffFile(oldPath, newPath, hunks)
             hunks = ArrayList()
             oldPath = null
             newPath = null
@@ -56,10 +46,7 @@ object UnifiedDiff {
         for (raw in diff.replace("\r\n", "\n").split('\n')) {
             if (header != null && oldLeft <= 0 && newLeft <= 0 && !raw.startsWith("\\")) closeHunk()
             when {
-                raw.startsWith("diff --git ") -> {
-                    closeFile()
-                    if (includeFileHeaders) gitHeader = raw.removePrefix("diff --git ")
-                }
+                raw.startsWith("diff --git ") -> closeFile()
                 raw.startsWith("--- ") && header == null -> {
                     if (oldPath != null || hunks.isNotEmpty()) closeFile()
                     oldPath = raw.removePrefix("--- ").substringBefore('\t').trim()
@@ -90,10 +77,7 @@ object UnifiedDiff {
                         newLeft--
                     }
                 }
-                includeFileHeaders && (raw.startsWith("rename ") || raw.startsWith("copy ") ||
-                    raw.startsWith("old mode ") || raw.startsWith("new mode ") || raw.startsWith("new file mode ") ||
-                    raw.startsWith("deleted file mode ") || raw.startsWith("Binary files ") || raw == "GIT binary patch") -> metadata += raw
-                else -> Unit
+                else -> Unit // git extended headers (index, mode, similarity…)
             }
         }
         closeFile()

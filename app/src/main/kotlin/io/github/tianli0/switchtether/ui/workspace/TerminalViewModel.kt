@@ -58,9 +58,7 @@ data class TerminalUiState(
     val scrollbackDone: Boolean = false,
     val busy: Boolean = false,
     val online: Boolean = false,
-) {
-    val acceptsInput: Boolean get() = !screen.exited && (link == TermLink.OPEN || link == TermLink.CONNECTING)
-}
+)
 
 /** Column modes offered for a terminal: fit the screen (0) or a fixed width that scrolls sideways. */
 val COLUMN_CHOICES = listOf(0, 80, 120)
@@ -173,7 +171,7 @@ class TerminalViewModel(
         if (_state.value.selectedId == id && _state.value.link == TermLink.OPEN) return
         // Keys queued for the previous terminal must never be typed into this one.
         if (_state.value.selectedId != id) synchronized(pendingInput) { pendingInput.setLength(0) }
-        _state.update { it.copy(selectedId = id, screen = TermScreen(), ctrl = false, alt = false, scrollback = emptyList(), scrollbackTotal = 0, scrollbackDone = false) }
+        _state.update { it.copy(selectedId = id, screen = TermScreen(), scrollback = emptyList(), scrollbackTotal = 0, scrollbackDone = false) }
         connect(id)
     }
 
@@ -226,7 +224,7 @@ class TerminalViewModel(
                 override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
                     webSocket.close(1000, null)
                     if (gen != streamGen) return
-                    if (code == 4401) stepUpExpired() else _state.update { it.copy(link = TermLink.CLOSED, ctrl = false, alt = false) }
+                    if (code == 4401) stepUpExpired() else _state.update { it.copy(link = TermLink.CLOSED) }
                 }
 
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
@@ -235,7 +233,7 @@ class TerminalViewModel(
                     if (response?.code == 403 && body?.contains(ErrorCodes.STEP_UP_REQUIRED) == true) {
                         stepUpExpired()
                     } else {
-                        _state.update { it.copy(link = TermLink.CLOSED, ctrl = false, alt = false, error = response?.let { r -> "HTTP ${r.code} ${body.orEmpty().take(160)}" } ?: ConnectionManager.describe(t)) }
+                        _state.update { it.copy(link = TermLink.CLOSED, error = response?.let { r -> "HTTP ${r.code} ${body.orEmpty().take(160)}" } ?: ConnectionManager.describe(t)) }
                     }
                 }
             }, sinceVersion)
@@ -249,7 +247,7 @@ class TerminalViewModel(
         streamGen++
         ws?.cancel()
         ws = null
-        _state.update { it.copy(link = TermLink.NEEDS_STEP_UP, ctrl = false, alt = false) }
+        _state.update { it.copy(link = TermLink.NEEDS_STEP_UP) }
     }
 
     fun disconnect() {
@@ -257,7 +255,7 @@ class TerminalViewModel(
         streamGen++
         ws?.close(1000, null)
         ws = null
-        _state.update { it.copy(link = TermLink.IDLE, ctrl = false, alt = false) }
+        _state.update { it.copy(link = TermLink.IDLE) }
     }
 
     fun kill() {
@@ -294,9 +292,9 @@ class TerminalViewModel(
         send(KeyEncoder.paste(s, _state.value.screen.flags.bracketedPaste))
     }
 
-    fun toggleCtrl() = _state.update { if (it.acceptsInput) it.copy(ctrl = !it.ctrl) else it }
+    fun toggleCtrl() = _state.update { it.copy(ctrl = !it.ctrl) }
 
-    fun toggleAlt() = _state.update { if (it.acceptsInput) it.copy(alt = !it.alt) else it }
+    fun toggleAlt() = _state.update { it.copy(alt = !it.alt) }
 
     private fun clearLatches() = _state.update { if (it.ctrl || it.alt) it.copy(ctrl = false, alt = false) else it }
 
@@ -304,7 +302,7 @@ class TerminalViewModel(
 
     /** Whether [data] went out or was queued; false = nothing was sent (a latched Ctrl/Alt stays). */
     private fun send(data: String): Boolean {
-        if (data.isEmpty() || !_state.value.acceptsInput) return false
+        if (data.isEmpty()) return false
         return when (_state.value.link) {
             TermLink.OPEN -> ws?.send(inputMsg(data)) == true
             // Typed before the stream opened: kept (bounded) and sent on open.

@@ -351,7 +351,6 @@ fun OutgoingBubble(
     /** Withdraw a message Claude Code queued behind a busy turn (null = not offered). */
     onWithdraw: ((String) -> Unit)? = null,
     onViewImage: ((io.github.tianli0.switchtether.ui.sessions.render.ImagePreview) -> Unit)? = null,
-    agent: String? = null,
 ) {
     val dev = LocalDevColors.current
     val pending = m.status == OutgoingStatus.SENDING || m.status == OutgoingStatus.VERIFYING || m.status == OutgoingStatus.WAITING_CONNECTION
@@ -422,7 +421,7 @@ fun OutgoingBubble(
                 }
                 if (m.attachmentNames.isNotEmpty()) io.github.tianli0.switchtether.ui.sessions.render.AttachmentNames(m.attachmentNames.map { it to null })
                 if (m.text.isNotBlank() && (m.text != "[image]" || m.inlinePhotos.isEmpty())) {
-                    Text(m.displayText(agent), style = COUITheme.textStyles.body1, color = COUITheme.colorScheme.onSurface)
+                    Text(m.text, style = COUITheme.textStyles.body1, color = COUITheme.colorScheme.onSurface)
                 }
             }
         }

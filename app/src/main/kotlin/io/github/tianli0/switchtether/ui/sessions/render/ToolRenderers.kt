@@ -305,7 +305,6 @@ fun ToolCall(item: RenderItem, context: RenderContext) {
                     SectionLabel(stringResource(R.string.render_background_task))
                     Text(summary, style = COUITheme.textStyles.body2, color = if (status == StepStatus.Failed) dev.danger else COUITheme.colorScheme.onSurface)
                 }
-                if (d.bool("contextPruned") == true) SubtleMeta(stringResource(R.string.render_context_pruned))
                 val readImage = filePath != null && isRead && status == StepStatus.Completed &&
                     io.github.tianli0.switchtether.files.FileTypes.kindOf(filePath) == io.github.tianli0.switchtether.files.FileKind.IMAGE
                 if (readImage && ctx.onLoadImageBytes != null) {
@@ -607,9 +606,6 @@ fun Plan(item: RenderItem) {
             Spacer(Modifier.size(8.dp))
             Text(stringResource(R.string.render_plan_title), style = COUITheme.textStyles.body1, fontWeight = FontWeight.Medium, color = COUITheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
             SubtleMeta(stringResource(R.string.render_plan_progress, done, items.size))
-        }
-        item.event.data.str("explanation")?.takeIf { it.isNotBlank() }?.let {
-            Text(it, style = COUITheme.textStyles.body2, color = COUITheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.padding(top = 6.dp))
         }
         if (items.isNotEmpty()) {
             LinearProgressIndicator(progress = androidx.compose.animation.core.animateFloatAsState(done.toFloat() / items.size, label = "plan-progress").value, modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp))

@@ -259,29 +259,26 @@ class TerminalViewModelTest {
     // ---- input ---------------------------------------------------------------------------------------
 
     @Test
-    fun disconnectedKeysDoNotModifyTheNextInput() = runTest(dispatcher) {
+    fun ctrlLatchSurvivesUntilAKeyIsReallySent() = runTest(dispatcher) {
         val vm = vm()
         vm.select("A")
         val a = api.sockets.last()
         a.open()
-        vm.toggleCtrl()
-        assertTrue(vm.state.value.ctrl)
-        a.closing(1000)
+        a.closing(1000) // link closed: nothing can be sent
         assertEquals(TermLink.CLOSED, vm.state.value.link)
-        assertFalse(vm.state.value.ctrl)
 
         vm.toggleCtrl()
         vm.typeText("c")
         vm.key(TermKey.UP)
-        assertFalse(vm.state.value.ctrl)
+        assertTrue("the latch must not be spent on a key that went nowhere", vm.state.value.ctrl)
 
         vm.connect()
         val again = api.sockets.last()
         again.open()
-        vm.typeText("")
-        assertFalse(vm.state.value.ctrl)
+        vm.typeText("") // an edit that produced no text
+        assertTrue(vm.state.value.ctrl)
         vm.typeText("c")
-        assertEquals(listOf("c"), again.inputs)
+        assertEquals(listOf("\u0003"), again.inputs)
         assertFalse(vm.state.value.ctrl)
     }
 

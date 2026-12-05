@@ -113,11 +113,6 @@ class PairingAndToggleRaceTest {
 
     /** Every list request stays in flight until the test answers it, in any order. */
     private class SlowLists : ManagementRepository by stub {
-        val enabled = mutableListOf<Pair<String, String>>()
-        override suspend fun enablePrompt(app: String, id: String, commandId: String): io.github.tianli0.switchtether.remote.command.CommandOutcome {
-            enabled += app to id
-            return io.github.tianli0.switchtether.remote.command.CommandOutcome.InProgress(commandId)
-        }
         val mcp = mutableListOf<CompletableDeferred<List<AppToggleItem>>>()
         val skills = mutableListOf<CompletableDeferred<List<AppToggleItem>>>()
         val prompts = mutableListOf<Pair<String, CompletableDeferred<List<PromptView>>>>()
@@ -155,24 +150,6 @@ class PairingAndToggleRaceTest {
         repo.skills[1].complete(listOf(item("pdf", on = true)))
         repo.skills[0].completeExceptionally(java.io.IOException("timeout")) // a stale failure is dropped too
         assertEquals(listOf(item("pdf", on = true)), (vm.state.value.items as Loadable.Ready).value)
-    }
-
-    @Test
-    fun stalePromptConfirmationCannotSubmitToAnotherApp() = runTest(dispatcher) {
-        val repo = SlowLists()
-        val vm = ToggleListViewModel(ToggleListKind.PROMPTS, FakeConnection(), repo)
-        val first = vm.state.value.app
-        val second = vm.state.value.apps.first { it != first }
-        val prompt = PromptView("shared-id", "First app", null, enabled = false)
-        repo.prompts.single().second.complete(listOf(prompt))
-        vm.selectApp(second)
-        assertTrue(vm.state.value.prompts is Loadable.Loading)
-        vm.toggle(second, "stale row", prompt.id, true)
-        repo.prompts.last().second.complete(listOf(prompt.copy(name = "Second app")))
-        vm.toggle(first, "stale dialog", prompt.id, true)
-        assertTrue(repo.enabled.isEmpty())
-        vm.toggle(second, "current row", prompt.id, true)
-        assertEquals(listOf(second to prompt.id), repo.enabled)
     }
 
     @Test

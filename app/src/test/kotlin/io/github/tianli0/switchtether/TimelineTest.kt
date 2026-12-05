@@ -4,7 +4,7 @@ import io.github.tianli0.switchtether.remote.session.AgentEventLog
 import io.github.tianli0.coui17.patterns.SegmentPosition
 import io.github.tianli0.switchtether.ui.sessions.TimelineRow
 import io.github.tianli0.switchtether.ui.sessions.buildTimeline
-import io.github.tianli0.switchtether.ui.sessions.pendingRequests
+import io.github.tianli0.switchtether.ui.sessions.pendingRequestKeys
 import io.github.tianli0.switchtether.ui.sessions.withoutSubagentRows
 import io.github.tianli0.switchtether.ui.sessions.backgroundTasksOf
 import org.junit.Assert.assertEquals
@@ -53,14 +53,8 @@ class TimelineTest {
     }
 
     @Test
-    fun aCollapsedToolKeepsItsPendingRequestReachableUntilResolved() {
-        val approval = log["ap"]!!.copy(parentId = "t4")
-        val nested = log.upsert(approval)
-        val items = nested.renderItems(setOf("t4"))
-        assertEquals(listOf("ap"), pendingRequests(items).map { it.key })
-        assertTrue(buildTimeline(items, emptySet()).any { it.key == approval.id })
-        val resolved = nested.upsert(event("answer", 11, "approval_resolved", """{"requestId":"q1","decision":"deny"}"""))
-        assertTrue(pendingRequests(resolved.renderItems(setOf("t4"))).isEmpty())
+    fun unresolvedApprovalsArePending() {
+        assertEquals(listOf("ap"), pendingRequestKeys(log.renderItems()))
     }
 
     @Test

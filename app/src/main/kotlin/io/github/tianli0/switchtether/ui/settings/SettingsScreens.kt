@@ -4,13 +4,6 @@ import io.github.tianli0.switchtether.ui.icons.CategoryRowIcon
 import io.github.tianli0.switchtether.ui.icons.RowCategory
 
 import io.github.tianli0.coui17.patterns.PageDefaults
-import androidx.compose.foundation.lazy.itemsIndexed
-import io.github.tianli0.coui17.patterns.LazyGroupRow
-import io.github.tianli0.switchtether.ui.common.Loadable
-import io.github.tianli0.switchtether.ui.common.loadable
-import io.github.tianli0.switchtether.ui.common.title
-import io.github.tianli0.switchtether.domain.SessionQuery
-import io.github.tianli0.switchtether.domain.SessionRepository
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Box
@@ -515,24 +508,6 @@ fun DesktopInfoScreen(onBack: () -> Unit) {
     }
 }
 
-/** Accumulates project names without retaining entire pages of session summaries. */
-internal class NotificationProjectPages(private val sessions: SessionRepository) {
-    var names by mutableStateOf(emptyList<String>())
-        private set
-    var next by mutableStateOf<Loadable<String?>>(Loadable.Loading)
-        private set
-
-    suspend fun load(cursor: String?) {
-        next = Loadable.Loading
-        next = loadable {
-            val page = sessions.list(SessionQuery(), cursor, limit = 100)
-            val projects = page.items.mapNotNull { it.project?.takeIf(String::isNotBlank) }
-            names = ((if (cursor == null) emptyList() else names) + projects).distinct()
-            page.nextCursor?.takeUnless { it == cursor }
-        }
-    }
-}
-
 @Composable
 fun NotificationPrefsScreen(onBack: () -> Unit) {
     val container = appContainer()
@@ -540,15 +515,11 @@ fun NotificationPrefsScreen(onBack: () -> Unit) {
     val prefs by container.notifyPrefsState.collectAsStateWithLifecycle()
     fun update(t: (NotifyPrefs) -> NotifyPrefs) = container.appScope.launch { container.settingsStore.updateNotifyPrefs(t) }
     var quietPick by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
-    val connection by container.connection.state.collectAsStateWithLifecycle()
-    val online = connection is ConnectionState.Online
-    val pages = remember(container.sessions) { NotificationProjectPages(container.sessions) }
-    var cursor by remember(pages) { mutableStateOf<String?>(null) }
-    var retry by remember(pages) { androidx.compose.runtime.mutableIntStateOf(0) }
-    androidx.compose.runtime.LaunchedEffect(pages, online, cursor, retry) {
-        if (online) pages.load(cursor)
+    var knownProjects by remember { mutableStateOf<List<String>>(emptyList()) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        knownProjects = runCatching { container.sessions.list(io.github.tianli0.switchtether.domain.SessionQuery(), limit = 100).items }
+            .getOrNull().orEmpty().mapNotNull { it.project?.takeIf { p -> p.isNotBlank() } }.distinct()
     }
-    val projects = remember(pages.names, prefs.mutedProjects) { (pages.names + prefs.mutedProjects.sorted()).distinct() }
     QuietTimeSheet(
         title = when (quietPick) {
             QUIET_START -> stringResource(R.string.notif_quiet_start)
@@ -686,28 +657,20 @@ fun NotificationPrefsScreen(onBack: () -> Unit) {
                 }
             }
             item { SectionHeader(stringResource(R.string.notif_muted_projects)) }
-            itemsIndexed(projects, key = { _, name -> "mute/$name" }) { index, project ->
-                val position = cardListPositionOf(index, projects.size)
-                LazyGroupRow(position) {
-                    SwitchPreference(
-                        checked = project in prefs.mutedProjects,
-                        onCheckedChange = { muted -> update { p -> p.copy(mutedProjects = if (muted) p.mutedProjects + project else p.mutedProjects - project) } },
-                        title = project,
-                        cardListPosition = position,
-                    )
-                }
-            }
-            item(key = "project-list-status") {
-                val latest = pages.next
-                val next = latest.valueOrNull
-                when {
-                    !online -> io.github.tianli0.coui17.patterns.EmptyMessage(stringResource(R.string.connection_needed_to_view))
-                    latest is Loadable.Failed -> io.github.tianli0.coui17.patterns.LinkButton(
-                        latest.error.title() + " · " + stringResource(R.string.action_retry), { retry++ },
-                    )
-                    latest is Loadable.Loading -> io.github.tianli0.coui17.patterns.EmptyMessage(stringResource(R.string.state_loading))
-                    next != null -> io.github.tianli0.coui17.patterns.LinkButton(stringResource(R.string.notif_more_projects), { cursor = next })
-                    projects.isEmpty() -> io.github.tianli0.coui17.patterns.EmptyMessage(stringResource(R.string.notif_muted_projects_empty))
+            item {
+                val projects = (prefs.mutedProjects.toList() + knownProjects).distinct()
+                GroupCard {
+                    if (projects.isEmpty()) {
+                        io.github.suqi8.coui.kmp.basic.BasicComponent(title = stringResource(R.string.notif_muted_projects_empty), cardListPosition = CardListPosition.Full)
+                    }
+                    projects.forEachIndexed { i, proj ->
+                        SwitchPreference(
+                            checked = proj in prefs.mutedProjects,
+                            onCheckedChange = { v -> update { p -> p.copy(mutedProjects = if (v) p.mutedProjects + proj else p.mutedProjects - proj) } },
+                            title = proj,
+                            cardListPosition = cardListPositionOf(i, projects.size),
+                        )
+                    }
                 }
             }
             item {

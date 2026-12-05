@@ -70,8 +70,6 @@ internal fun TimelineList(
     bottomInset: Dp = 0.dp,
     /** Height of the title bar, notices and capsules floating over the list's top. */
     topInset: Dp = 0.dp,
-    requestKey: String? = null,
-    onRequestLocated: () -> Unit = {},
     outgoing: @Composable (OutgoingMessage) -> Unit = {},
 ) {
     // Opening / closing a steps group grows and folds its rows (RowMotion.kt).
@@ -90,17 +88,6 @@ internal fun TimelineList(
         }
     }
     FollowBottomEffects(listState, follow, rows, sendTick, settling = motion::settling)
-    // Locate by key in the rows actually on screen (including rows animating out and the paging header).
-    // A direct jump leaves the chosen card below the header even across a long conversation.
-    LaunchedEffect(requestKey, initialScrollDone) {
-        if (requestKey == null || !initialScrollDone) return@LaunchedEffect
-        val index = shown.indexOfFirst { it.key == requestKey }
-        if (index >= 0) {
-            follow.following = false
-            listState.requestScrollToItem(index + timelineRowOffset(hasMoreBefore, olderFailed))
-        }
-        onRequestLocated()
-    }
     // Messenger-style paging: a few rows before the oldest loaded one the page before it is read.
     // Re-evaluated when a load finishes, so a short page that leaves the user near the top again
     // simply loads the next one. A failed page waits for the retry row instead of looping.

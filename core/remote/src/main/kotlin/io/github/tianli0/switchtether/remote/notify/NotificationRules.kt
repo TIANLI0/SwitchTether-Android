@@ -86,15 +86,7 @@ data class NotifyIntent(
      * not by when the phone got to post them.
      */
     val atMs: Long? = null,
-    val approvalActions: Set<String> = emptySet(),
 )
-
-/** Older cores omitted the options field on simple approvals. An explicit list is authoritative. */
-fun quickApprovalActions(data: JsonObject): Set<String> {
-    if ("options" !in data) return setOf("allow", "deny")
-    return data["options"].arr().orEmpty().mapNotNull { it.obj()?.str("id") }
-        .filter { it == "allow" || it == "deny" }.toSet()
-}
 
 /**
  * A question answerable inline: one question, single choice, not secret. [labels] are offered as
@@ -350,7 +342,7 @@ class NotificationEngine(
             EventKinds.APPROVAL_REQUEST -> build(
                 NotifyType.WAITING_APPROVAL, "approval:${e.data.str("requestId") ?: e.id}", session, sid,
                 t.needsApproval(name), e.data.str("title") ?: t.approvalRequested(), dedupe,
-            )?.copy(requestId = e.data.str("requestId"), approvalActions = quickApprovalActions(e.data))
+            )?.copy(requestId = e.data.str("requestId"))
             // The question itself, not "answer in the app": often it can be answered right here.
             EventKinds.QUESTION -> build(
                 NotifyType.WAITING_INPUT, "question:${e.data.str("requestId") ?: e.id}", session, sid,
