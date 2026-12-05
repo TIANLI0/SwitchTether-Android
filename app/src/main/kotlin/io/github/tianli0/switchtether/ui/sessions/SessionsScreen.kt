@@ -84,6 +84,7 @@ fun SessionsScreen(onOpen: (Route) -> Unit, searchRequested: Boolean = false, on
         contentSearch = content,
         onContentSearch = vm.content::setEnabled,
         onCloseSearch = vm::closeSearch,
+        onClearFilters = vm::clearFilters,
         searchRequested = searchRequested,
         onSearchHandled = onSearchHandled,
     )
@@ -107,6 +108,10 @@ fun SessionsContent(
     onCloseSearch: () -> Unit = {
         onQuery("")
         if (state.agent != null) onAgent(null)
+    },
+    onClearFilters: () -> Unit = {
+        if (state.project != null) onProject(null)
+        if (state.agent != null || state.query.isNotEmpty()) onCloseSearch()
     },
 ) {
     val refreshing = state.items is Loadable.Ready && state.items.refreshing
@@ -288,15 +293,18 @@ fun SessionsContent(
                 }
                 val visible = state.visible
                 if (visible.isEmpty()) {
+                    val hasFilters = state.project != null || state.agent != null || state.query.isNotBlank()
                     item {
                         EmptyState(
-                            title = when (state.scope) {
+                            title = if (hasFilters) stringResource(R.string.sessions_filtered_empty) else when (state.scope) {
                                 SessionScope.LIVE -> stringResource(R.string.sessions_empty_live)
                                 SessionScope.HISTORY -> stringResource(R.string.sessions_empty_history)
                                 SessionScope.ALL -> stringResource(R.string.sessions_empty)
                             },
                             // History alone said only "none found": say where it comes from.
-                            subtitle = if (state.scope == SessionScope.LIVE) null else stringResource(R.string.sessions_empty_history_hint),
+                            subtitle = if (hasFilters || state.scope == SessionScope.LIVE) null else stringResource(R.string.sessions_empty_history_hint),
+                            actionText = if (hasFilters) stringResource(R.string.sessions_clear_filters) else null,
+                            onActionClick = onClearFilters,
                             illustration = {
                                 io.github.suqi8.coui.kmp.basic.Icon(
                                     if (state.scope == SessionScope.LIVE) io.github.tianli0.switchtether.ui.icons.AppIcons.Terminal else io.github.tianli0.switchtether.ui.icons.AppIcons.Clock,
@@ -309,7 +317,7 @@ fun SessionsContent(
                         )
                     }
                 }
-                // Live sessions split like Home: "运行中" only for those working or waiting,
+                // Waiting sessions lead, followed by working sessions and
                 // "空闲" for live ones with nothing to do. A finished turn with sub-agents or
                 // background tasks still running (`activeTasks`) is working. The history is
                 // grouped by project (sessionListRows), conversations outside a workspace last.
@@ -323,6 +331,7 @@ fun SessionsContent(
                     when (row) {
                         is SessionListRow.Section -> SmallTitle(
                             when (row.section) {
+                                "attention" -> stringResource(R.string.home_attention, row.count)
                                 "running" -> stringResource(R.string.home_running, row.count)
                                 "idle" -> stringResource(R.string.home_idle, row.count)
                                 else -> stringResource(R.string.sessions_history)

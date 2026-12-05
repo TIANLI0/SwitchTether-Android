@@ -121,6 +121,25 @@ class PageGalleryScreenshotTest {
     }
 
     @Test
+    fun clearAnEmptyProjectFilterReturnsToExistingSessions() {
+        val project = mutableStateOf<String?>("relay")
+        page {
+            SessionsContent(
+                SessionsState(scope = io.github.tianli0.switchtether.ui.sessions.SessionScope.LIVE,
+                    items = Loadable.Ready(sessions.toImmutableList()), project = project.value,
+                    knownProjects = persistentListOf("app", "relay"), connection = ONLINE),
+                onScope = {}, onAgent = {}, onProject = { project.value = it }, onQuery = {},
+                onReload = {}, onLoadMore = {}, onRetryConnection = {}, onOpen = {},
+            )
+        }
+        rule.onNodeWithText("当前筛选条件下没有会话").assertIsDisplayed()
+        rule.onNodeWithText("清除筛选").performClick()
+        rule.onNodeWithText("待处理 · 1").assertIsDisplayed()
+        rule.onNodeWithText("运行中 · 1").assertIsDisplayed()
+        rule.onNodeWithText("修复登录测试偶发失败").assertIsDisplayed()
+    }
+
+    @Test
     fun clearingSearchReturnsToTheBrowsePosition() {
         val query = mutableStateOf("")
         val browse = List(40) { summary(id = "browse-$it", status = "idle").copy(title = "Browse $it") }.toImmutableList()

@@ -27,6 +27,7 @@ import io.github.suqi8.coui.kmp.basic.CardListPosition
 import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import io.github.tianli0.switchtether.R
+import io.github.tianli0.switchtether.domain.needsAttention
 import io.github.tianli0.switchtether.remote.protocol.SessionSummary
 import io.github.tianli0.switchtether.ui.common.Formatters
 import io.github.tianli0.switchtether.ui.common.relativeTime
@@ -61,7 +62,7 @@ fun SessionRow(
     val dev = LocalDevColors.current
     // A finished turn with sub-agents or background tasks still running reads as working.
     val work = session.backgroundWork(activeFallback)
-    val shownStatus = session.displayStatus(activeFallback)
+    val shownStatus = if (session.needsAttention) "waiting" else session.displayStatus(activeFallback)
     val agent = Formatters.agentLabel(session.agent)
     val title = sessionDisplayTitle(session)
     // Two-pane layout: the session open beside the list keeps the press layer, as a selected COUI
@@ -104,7 +105,7 @@ fun SessionRow(
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(relativeTime(session.lastActiveAtMs), style = COUITheme.textStyles.footnote1, color = COUITheme.colorScheme.onSurfaceVariantSummary)
                 val tag: Pair<String, androidx.compose.ui.graphics.Color>? = when {
-                    session.waitingFor != null -> waitingLabel(session.waitingFor!!) to dev.warn
+                    session.needsAttention -> waitingLabel(session.waitingFor) to dev.warn
                     // Home lists what runs under the row ([bottom]); elsewhere the tag says it.
                     work > 0 && bottom == null -> androidx.compose.ui.res.pluralStringResource(R.plurals.live_background_running, work, work) to dev.info
                     pinned -> stringResource(R.string.pin_tag) to COUITheme.colorScheme.primary

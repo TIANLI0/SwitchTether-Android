@@ -108,6 +108,15 @@ class ComposeScreensTest {
     }
 
     @Test
+    fun emptyClipboardExplainsWhatHappened() {
+        val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        ctx.getSystemService(android.content.ClipboardManager::class.java).clearPrimaryClip()
+        onboarding(PairingUiState.Intro)
+        rule.onNodeWithTag("paste-link").performScrollTo().performClick()
+        rule.onNodeWithText("No pairing link on the clipboard").assertExists()
+    }
+
+    @Test
     fun pairingIntroOffersScanAndPaste() {
         val events = mutableListOf<String>()
         onboarding(PairingUiState.Intro, events = events)

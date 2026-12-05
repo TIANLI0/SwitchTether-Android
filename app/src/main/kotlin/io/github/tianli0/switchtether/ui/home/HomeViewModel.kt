@@ -9,6 +9,7 @@ import io.github.tianli0.switchtether.domain.QUOTA_TOOLS
 import io.github.tianli0.switchtether.domain.UsageSummaryKey
 import io.github.tianli0.switchtether.domain.SessionChange
 import io.github.tianli0.switchtether.domain.SessionQuery
+import io.github.tianli0.switchtether.domain.needsAttention
 import io.github.tianli0.switchtether.domain.SessionRepository
 import io.github.tianli0.switchtether.remote.protocol.SessionSummary
 import io.github.tianli0.switchtether.remote.protocol.UsageSummary
@@ -57,11 +58,11 @@ data class HomeState(
 
     /** Live sessions that wait for the user (approval / question / input): shown first on Home. */
     val attention: ImmutableList<SessionSummary> by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        live.filter { it.status == "waiting" || it.waitingFor != null }.toImmutableList()
+        live.filter { it.needsAttention }.toImmutableList()
     }
     val waitingCount: Int get() = attention.size
     private val notWaiting: List<SessionSummary> by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        live.filter { it.status != "waiting" && it.waitingFor == null }
+        live.filterNot { it.needsAttention }
     }
 
     /**

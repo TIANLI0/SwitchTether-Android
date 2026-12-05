@@ -611,4 +611,8 @@
     <string name="widget_quota_week">Wk</string>
     <!-- Code block fullscreen -->
     <string name="code_expand">Expand code</string>
+    <string name="sessions_filtered_empty">No sessions match these filters</string>
+    <string name="sessions_clear_filters">Clear filters</string>
+    <string name="connection_needed_to_view">Connect to the computer to view this list</string>
+    <string name="onboarding_clipboard_empty">No pairing link on the clipboard</string>
 </resources>

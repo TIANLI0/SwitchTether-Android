@@ -82,7 +82,13 @@ class ProvidersViewModel(
     private fun loadApps() {
         viewModelScope.launch {
             val apps = runCatching { repo.apps() }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return@launch
-            _state.update { st -> st.copy(apps = apps, app = if (st.app in apps) st.app else apps.first()) }
+            val app = _state.value.app
+            if (app in apps) {
+                _state.update { it.copy(apps = apps) }
+            } else {
+                _state.update { it.copy(apps = apps, app = apps.first(), providers = Loadable.Loading) }
+                load()
+            }
         }
     }
 
@@ -397,14 +403,23 @@ class ToggleListViewModel(
             val hidden = runCatching { repo.visibleApps() }.getOrDefault(emptyMap()).filterValues { !it }.keys
             val apps = appChoices(desktop, hidden, kind)
             val before = _state.value.app
-            _state.update { st -> st.copy(apps = apps, app = if (st.app in apps) st.app else apps.first()) }
+            _state.update { st ->
+                val selected = st.app.takeIf { it in apps } ?: apps.first()
+                st.copy(apps = apps).withApp(selected)
+            }
             // Prompts are per app: reload when the selected tab had to change.
             if (kind == ToggleListKind.PROMPTS && _state.value.app != before) load()
         }
     }
 
+    private fun ToggleListState.withApp(selected: String) = copy(
+        app = selected,
+        prompts = if (kind == ToggleListKind.PROMPTS && selected != app) Loadable.Loading else prompts,
+    )
+
     fun selectApp(app: String) {
-        _state.update { it.copy(app = app) }
+        if (_state.value.app == app) return
+        _state.update { it.withApp(app) }
         if (kind == ToggleListKind.PROMPTS) load()
     }
 
@@ -426,8 +441,10 @@ class ToggleListViewModel(
         }
     }
 
-    fun toggle(label: String, id: String, enabled: Boolean) {
-        val app = _state.value.app
+    fun toggle(app: String, label: String, id: String, enabled: Boolean) {
+        val state = _state.value
+        if (app != state.app) return
+        if (kind == ToggleListKind.PROMPTS && state.prompts.valueOrNull.orEmpty().none { it.id == id && !it.enabled }) return
         _togglingId.value = id
         commands.run(label, onSuccess = {
             if (_togglingId.value == id) _togglingId.value = null

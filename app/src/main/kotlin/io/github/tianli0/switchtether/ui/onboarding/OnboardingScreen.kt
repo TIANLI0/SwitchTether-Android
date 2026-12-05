@@ -41,6 +41,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -238,6 +240,7 @@ private fun IntroContent(
     }
     Spacer(Modifier.height(20.dp))
     val linkReady = linkText.isNotBlank()
+    var clipboardEmpty by remember(linkText) { mutableStateOf(false) }
     val scanColors = if (linkReady) ButtonDefaults.buttonColors() else ButtonDefaults.buttonColorsPrimary()
     Button(
         onClick = onScan,
@@ -251,7 +254,12 @@ private fun IntroContent(
         LinkButton(stringResource(R.string.pair_enter_address), onEnterAddress, modifier = Modifier.testTag("enter-address"))
     }
     Spacer(Modifier.height(16.dp))
-    Text(stringResource(R.string.onboarding_paste_label), style = COUITheme.textStyles.footnote1, color = COUITheme.colorScheme.onSurfaceVariantSummary)
+    Text(
+        stringResource(if (clipboardEmpty) R.string.onboarding_clipboard_empty else R.string.onboarding_paste_label),
+        style = COUITheme.textStyles.footnote1,
+        color = COUITheme.colorScheme.onSurfaceVariantSummary,
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+    )
     Spacer(Modifier.height(6.dp))
     TextInput(
         value = linkText,
@@ -273,6 +281,7 @@ private fun IntroContent(
                 onClick = {
                     val cm = context.getSystemService(android.content.ClipboardManager::class.java)
                     val clip = cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()
+                    clipboardEmpty = clip.isNullOrEmpty()
                     if (!clip.isNullOrEmpty()) onLinkTextChange(clip)
                 },
                 modifier = Modifier.testTag("paste-link"),

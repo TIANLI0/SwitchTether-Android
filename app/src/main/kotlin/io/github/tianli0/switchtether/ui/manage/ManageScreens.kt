@@ -84,6 +84,7 @@ import io.github.tianli0.coui17.patterns.ToolbarIcon
 import io.github.tianli0.switchtether.ui.common.UiError
 import io.github.tianli0.switchtether.ui.common.title
 import io.github.tianli0.coui17.patterns.EmptyMessage
+import io.github.tianli0.switchtether.connection.ConnectionState
 import io.github.tianli0.coui17.patterns.SectionHeader
 import io.github.tianli0.coui17.patterns.StatusPill
 import io.github.tianli0.switchtether.ui.containerViewModel
@@ -143,13 +144,13 @@ fun ProvidersScreen(onBack: () -> Unit) {
     Page(
         title = stringResource(R.string.manage_providers),
         onBack = onBack,
-        actions = { io.github.tianli0.switchtether.ui.common.RefreshToolbarIcon(vm::load) },
+        actions = { io.github.tianli0.switchtether.ui.common.RefreshToolbarIcon(vm::load, enabled = conn is ConnectionState.Online) },
         header = {
             ConnectionBanner(conn, { container.connection.retryNow() })
             AppTabs(state.apps, state.app, vm::selectApp)
         },
     ) {
-        LoadableContent(state.providers, onRetry = vm::load) { view ->
+        LoadableContent(state.providers, onRetry = vm::load, waitingForConnection = conn !is ConnectionState.Online) { view ->
             LazyColumn(state = rememberPageListState(), flingBehavior = io.github.tianli0.coui17.patterns.pageFlingBehavior(), modifier = Modifier.fillMaxSize().pageScroll(), contentPadding = pageListPadding()) {
                 if (view.providers.isEmpty()) item { EmptyMessage(stringResource(R.string.provider_empty)) }
                 items(view.providers, key = { it.id }) { p ->
@@ -805,7 +806,8 @@ fun ToggleListScreen(kind: ToggleListKind, onBack: () -> Unit) {
     val conn by container.connection.state.collectAsStateWithLifecycle()
     val prompt by vm.commands.prompt.collectAsStateWithLifecycle()
     val busy by vm.commands.busy.collectAsStateWithLifecycle()
-    var pending by remember { mutableStateOf<Triple<String, String, Boolean>?>(null) }
+    val app = state.app
+    var pending by remember(kind, app) { mutableStateOf<Triple<String, String, Boolean>?>(null) }
     val title = stringResource(
         when (kind) {
             ToggleListKind.MCP -> R.string.manage_mcp
@@ -816,14 +818,14 @@ fun ToggleListScreen(kind: ToggleListKind, onBack: () -> Unit) {
     Page(
         title = title,
         onBack = onBack,
-        actions = { io.github.tianli0.switchtether.ui.common.RefreshToolbarIcon(vm::load) },
+        actions = { io.github.tianli0.switchtether.ui.common.RefreshToolbarIcon(vm::load, enabled = conn is ConnectionState.Online) },
         header = {
             ConnectionBanner(conn, { container.connection.retryNow() })
             AppTabs(state.apps, state.app, vm::selectApp)
         },
     ) {
         if (kind == ToggleListKind.PROMPTS) {
-            LoadableContent(state.prompts, onRetry = vm::load) { prompts ->
+            LoadableContent(state.prompts, onRetry = vm::load, waitingForConnection = conn !is ConnectionState.Online) { prompts ->
                 LazyColumn(state = rememberPageListState(), flingBehavior = io.github.tianli0.coui17.patterns.pageFlingBehavior(), modifier = Modifier.fillMaxSize().pageScroll(), contentPadding = pageListPadding()) {
                     if (prompts.isEmpty()) item { EmptyMessage(stringResource(R.string.toggle_empty)) }
                     if (prompts.isNotEmpty()) item(key = "prompts") {
@@ -842,7 +844,7 @@ fun ToggleListScreen(kind: ToggleListKind, onBack: () -> Unit) {
                 }
             }
         } else {
-            LoadableContent(state.items, onRetry = vm::load) { items ->
+            LoadableContent(state.items, onRetry = vm::load, waitingForConnection = conn !is ConnectionState.Online) { items ->
                 LazyColumn(state = rememberPageListState(), flingBehavior = io.github.tianli0.coui17.patterns.pageFlingBehavior(), modifier = Modifier.fillMaxSize().pageScroll(), contentPadding = pageListPadding()) {
                     if (items.isEmpty()) item { EmptyMessage(stringResource(R.string.toggle_empty)) }
                     if (items.isNotEmpty()) item(key = "items") {
@@ -878,7 +880,7 @@ fun ToggleListScreen(kind: ToggleListKind, onBack: () -> Unit) {
         message = stringResource(R.string.toggle_confirm_body, pending?.second.orEmpty(), Formatters.agentLabel(state.app)),
         confirmText = if (pending?.third == true) enableText else disableText,
         onConfirm = {
-            pending?.let { (id, name, on) -> vm.toggle("${if (on) enableText else disableText}: $name", id, on) }
+            pending?.let { (id, name, on) -> vm.toggle(app, "${if (on) enableText else disableText}: $name", id, on) }
             pending = null
         },
         onDismiss = { pending = null },

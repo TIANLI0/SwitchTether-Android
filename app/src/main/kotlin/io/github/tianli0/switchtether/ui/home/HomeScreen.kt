@@ -180,24 +180,26 @@ fun HomeContent(
                         item(key = "att-h") { Box(Modifier.animateItem()) { CompactTitle(stringResource(R.string.home_attention, state.attention.size), highlight = true) } }
                         item(key = "att") { Box(Modifier.animateItem()) { SessionGroup(state.attention, onOpen, state.activity) } }
                     }
-                    item(key = "live-h") { Box(Modifier.animateItem()) { CompactTitle(stringResource(R.string.home_running, state.running.size)) } }
-                    item(key = "live") {
-                        Box(Modifier.animateItem()) {
-                            if (state.running.isEmpty()) {
-                                // One row, like a settings entry: what to do, and why the group is empty.
-                                val c = io.github.tianli0.switchtether.ui.appContainer()
-                                GroupCard {
-                                    ArrowPreference(
-                                        title = stringResource(R.string.new_session_title),
-                                        summary = stringResource(R.string.home_no_live),
-                                        startAction = { RowIcon(AppIcons.Add) },
-                                        onClick = { c.newSessionReopen.value = true },
-                                        cardListPosition = CardListPosition.Full,
-                                        modifier = Modifier.testTag("home-new-session"),
-                                    )
+                    if (state.running.isNotEmpty() || state.live.isEmpty()) {
+                        item(key = "live-h") { Box(Modifier.animateItem()) { CompactTitle(stringResource(R.string.home_running, state.running.size)) } }
+                        item(key = "live") {
+                            Box(Modifier.animateItem()) {
+                                if (state.running.isEmpty()) {
+                                    // One row, like a settings entry: what to do, and why the group is empty.
+                                    val c = io.github.tianli0.switchtether.ui.appContainer()
+                                    GroupCard {
+                                        ArrowPreference(
+                                            title = stringResource(R.string.new_session_title),
+                                            summary = stringResource(R.string.home_no_live),
+                                            startAction = { RowIcon(AppIcons.Add) },
+                                            onClick = { c.newSessionReopen.value = true },
+                                            cardListPosition = CardListPosition.Full,
+                                            modifier = Modifier.testTag("home-new-session"),
+                                        )
+                                    }
+                                } else {
+                                    SessionGroup(state.running.take(MAX_ROWS), onOpen, state.activity)
                                 }
-                            } else {
-                                SessionGroup(state.running.take(MAX_ROWS), onOpen, state.activity)
                             }
                         }
                     }

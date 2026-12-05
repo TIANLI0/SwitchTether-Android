@@ -3,6 +3,7 @@ package io.github.tianli0.switchtether.ui.sessions
 import io.github.tianli0.switchtether.domain.SessionGroup
 import io.github.tianli0.switchtether.domain.SessionGrouping
 import io.github.tianli0.switchtether.domain.SessionNaming
+import io.github.tianli0.switchtether.domain.needsAttention
 import io.github.tianli0.switchtether.remote.protocol.SessionSummary
 
 /** Project filter value for "no project" (conversations outside any workspace). */
@@ -45,7 +46,7 @@ sealed interface SessionListRow {
 }
 
 /**
- * The rows of the session list, in order. Running and idle sessions come first as they are (what
+ * The rows of the session list, in order. Waiting, working and idle sessions come first (what
  * needs the user is not spread over projects). The history is grouped by project the way the
  * agents on the computer organise their conversations: projects by their latest activity, each
  * with its newest [PROJECT_PREVIEW] conversations and a row for the rest, conversations outside
@@ -62,11 +63,13 @@ fun sessionListRows(
     projectFilter: String? = null,
 ): List<SessionListRow> {
     val (live, past) = visible.partition { it.isLive }
-    val (idle, working) = live.partition { it.isIdle() }
+    val (waiting, others) = live.partition { it.needsAttention }
+    val (idle, working) = others.partition { it.isIdle() }
+    val liveSections = listOf("attention" to waiting, "running" to working, "idle" to idle)
     val sections = when (scope) {
         SessionScope.HISTORY -> listOf("history" to past)
-        SessionScope.LIVE -> listOf("running" to working, "idle" to idle)
-        SessionScope.ALL -> listOf("running" to working, "idle" to idle, "history" to past)
+        SessionScope.LIVE -> liveSections
+        SessionScope.ALL -> liveSections + ("history" to past)
     }
     val byProject = projectFilter == null && scope != SessionScope.LIVE
     val showHeaders = sections.count { it.second.isNotEmpty() } > 1 || scope != SessionScope.HISTORY

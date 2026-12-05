@@ -134,12 +134,18 @@ private fun AttentionHeader(icon: ImageVector, title: String, ts: String, color:
 }
 
 @Composable
-private fun ResolvedLine(text: String) {
+private fun ResolvedLine(text: String, decision: String?) {
     val dev = LocalDevColors.current
+    val (icon, color) = when (decision) {
+        "deny" -> AppIcons.Close to dev.danger
+        "abort", "cancel", "cancelled" -> AppIcons.Interrupt to COUITheme.colorScheme.onSurfaceVariantSummary
+        "allow", "allow_session", "answer", "submit", null -> AppIcons.Done to dev.ok
+        else -> AppIcons.Info to COUITheme.colorScheme.onSurfaceVariantSummary
+    }
     Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(AppIcons.Done, contentDescription = null, tint = dev.ok, modifier = Modifier.size(16.dp))
+        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(16.dp))
         Spacer(Modifier.size(6.dp))
-        Text(text, style = COUITheme.textStyles.footnote1, color = dev.ok)
+        Text(text, style = COUITheme.textStyles.footnote1, color = color)
     }
 }
 
@@ -204,7 +210,8 @@ fun ApprovalRequest(item: RenderItem, ctx: RenderContext) {
             label = "approval-resolved",
         ) { isResolved ->
             if (isResolved) {
-                ResolvedLine(resolutionLabel(d.str("decision") ?: resolution?.str("decision"), d.str("by") ?: resolution?.str("by")))
+                val decision = d.str("decision") ?: resolution?.str("decision")
+                ResolvedLine(resolutionLabel(decision, d.str("by") ?: resolution?.str("by")), decision)
             } else {
                 Column {
                     val options = d["options"].arr().orEmpty().mapNotNull { it.obj() }
@@ -434,7 +441,7 @@ fun Question(item: RenderItem, ctx: RenderContext) {
             val dec = d.str("decision") ?: resolution?.str("decision")
             val by = d.str("by") ?: resolution?.str("by")
             val label = if (dec != null || by != null) resolutionLabel(dec, by) else stringResource(R.string.render_answered)
-            ResolvedLine(label)
+            ResolvedLine(label, dec)
         } else {
             val complete = questions.all { q ->
                 val key = q.str("id") ?: q.str("question") ?: ""

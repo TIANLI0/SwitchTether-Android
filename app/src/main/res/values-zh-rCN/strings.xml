@@ -594,4 +594,8 @@
     <string name="widget_quota_week">每周</string>
     <!-- 代码块全屏展开 -->
     <string name="code_expand">全屏查看代码</string>
+    <string name="sessions_filtered_empty">当前筛选条件下没有会话</string>
+    <string name="sessions_clear_filters">清除筛选</string>
+    <string name="connection_needed_to_view">连接电脑后即可查看列表</string>
+    <string name="onboarding_clipboard_empty">剪贴板里没有配对链接</string>
 </resources>

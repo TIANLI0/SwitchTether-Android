@@ -187,7 +187,7 @@ fun TerminalActions(state: TerminalUiState, vm: TerminalViewModel, controller: T
     // No terminal on screen yet: its size is not measured, so estimate it from the screen.
     val estimate = rememberTerminalSizeEstimate(state.fontSp, state.columns).takeIf { state.selectedId == null }
     if (state.selectedId != null) {
-        ToolbarIcon(AppIcons.Paste, stringResource(R.string.term_paste), { clipboard.getText()?.text?.let(vm::paste) }, enabled = state.link == TermLink.OPEN)
+        ToolbarIcon(AppIcons.Paste, stringResource(R.string.term_paste), { clipboard.getText()?.text?.let(vm::paste) }, enabled = state.acceptsInput)
     }
     Box {
         ToolbarIcon(AppIcons.More, stringResource(R.string.files_more), { menu = true })
@@ -287,7 +287,7 @@ fun TerminalPane(state: TerminalUiState, vm: TerminalViewModel, controller: Term
                 TerminalSurface(
                     state = state,
                     modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp).clip(SquircleShape(14.dp))
-                        .clickable { focus.requestFocus(); keyboard?.show() },
+                        .clickable(enabled = state.acceptsInput) { focus.requestFocus(); keyboard?.show() },
                     onSize = vm::resize,
                     onCopyLine = { clipboard.setText(AnnotatedString(it)) },
                     onLoadScrollback = { vm.loadScrollback() },
@@ -312,14 +312,16 @@ fun TerminalPane(state: TerminalUiState, vm: TerminalViewModel, controller: Term
                         keyboard?.show()
                     }
                 })
-                HiddenInput(focus, onText = vm::typeText, onKey = vm::key)
+                if (state.acceptsInput) {
+                    HiddenInput(focus, onText = vm::typeText, onKey = vm::key)
+                    LaunchedEffect(state.link) { if (state.link == TermLink.OPEN) focus.requestFocus() }
+                }
                 if (WindowInsets.ime.getBottom(LocalDensity.current) == 0) {
                     Spacer(Modifier.height(LocalBottomBarSpace.current))
                 }
             }
         }
     }
-    LaunchedEffect(state.link) { if (state.link == TermLink.OPEN) runCatching { focus.requestFocus() } }
     ConfirmDialog(
         show = controller.confirmKill,
         title = stringResource(R.string.term_kill),
@@ -448,9 +450,9 @@ private fun ExtraKeys(state: TerminalUiState, vm: TerminalViewModel, imeVisible:
             val modifierKey = label.equals("ctrl", ignoreCase = true) || label.equals("alt", ignoreCase = true)
             val latched = label == "CTRL" || label == "ALT"
             Box(
-                Modifier.heightIn(min = 44.dp).widthIn(min = 44.dp).clip(SquircleShape(12.dp))
+                Modifier.heightIn(min = 44.dp).widthIn(min = 44.dp).alpha(if (state.acceptsInput) 1f else 0.45f).clip(SquircleShape(12.dp))
                     .background(if (latched) COUITheme.colorScheme.primary else COUITheme.colorScheme.surfaceContainerHigh)
-                    .clickable(role = Role.Button, onClick = action)
+                    .clickable(enabled = state.acceptsInput, role = Role.Button, onClick = action)
                     .then(if (modifierKey) Modifier.semantics { selected = latched } else Modifier)
                     .padding(horizontal = 10.dp, vertical = 8.dp),
                 contentAlignment = Alignment.Center,

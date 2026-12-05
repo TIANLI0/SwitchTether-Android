@@ -147,4 +147,5 @@
     <string name="conv_settings_title">Conversations</string>
     <string name="conv_conversation_settings">Conversation settings</string>
     <string name="conv_conversation_settings_summary">Mark a session as priority under “Conversations” in the notification shade</string>
+    <string name="notif_more_projects">Show older projects</string>
 </resources>
