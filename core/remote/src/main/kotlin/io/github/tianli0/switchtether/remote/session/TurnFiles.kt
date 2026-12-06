@@ -18,7 +18,7 @@ object TurnFiles {
         "edit", "write", "multiedit", "notebookedit", "apply_patch", "str_replace", "create_file",
         "str_replace_based_edit_tool", "write_file", "edit_file",
     )
-    private val SKIPPED_STATUS = setOf("denied", "failed", "pending")
+    private val SKIPPED_STATUS = setOf("denied", "failed", "pending", "interrupted")
     private val PATCH_HEADERS = listOf("*** Add File: ", "*** Update File: ", "*** Delete File: ", "*** Move to: ")
 
     /** Files changed since the last user message, in the order they were first touched. */
@@ -31,7 +31,7 @@ object TurnFiles {
 
     /** Files one event changed (empty for anything else, and for a denied / failed edit). */
     fun filesOf(e: AgentEvent): List<String> = when (e.kind) {
-        EventKinds.FILE_CHANGE -> listOfNotNull(clean(e.data.str("path")))
+        EventKinds.FILE_CHANGE -> if (e.data.str("status") in SKIPPED_STATUS) emptyList() else listOfNotNull(clean(e.data.str("path")))
         EventKinds.TOOL_CALL -> toolFiles(e.data)
         else -> emptyList()
     }

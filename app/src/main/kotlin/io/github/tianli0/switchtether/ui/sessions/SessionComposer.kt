@@ -200,7 +200,7 @@ internal fun Composer(
         if (blocked) {
             // Read-only: say so plainly instead of showing a dead input field.
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 44.dp).glassSurface(RoundedCornerShape(22.dp)).padding(start = 16.dp, end = 8.dp),
+                Modifier.fillMaxWidth().heightIn(min = 44.dp).glassSurface(SquircleShape(22.dp)).padding(start = 16.dp, end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(AppIcons.Lock, contentDescription = null, tint = COUITheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.size(18.dp))
@@ -329,6 +329,8 @@ internal fun Composer(
                 onPick = onPickFileMention,
                 modifier = Modifier.onSizeChanged { onFilePanelHeight(it.height) },
             )
+        } else {
+            LaunchedEffect(Unit) { onFilePanelHeight(0) }
         }
         val delegating = target != null && delegation != null
         // One floating card, as ColorOS 17 groups a floating toolbar: the field, and under it the
@@ -438,7 +440,7 @@ internal fun Composer(
 /** A line the composer says about itself (offline, resumes on send): a small glass capsule over the conversation. */
 @Composable
 private fun ComposerNote(text: String, color: Color) {
-    Box(Modifier.padding(bottom = 8.dp).glassSurface(RoundedCornerShape(16.dp)).padding(horizontal = 12.dp, vertical = 6.dp)) {
+    Box(Modifier.padding(bottom = 8.dp).glassSurface(SquircleShape(16.dp)).padding(horizontal = 12.dp, vertical = 6.dp)) {
         Text(text, style = COUITheme.textStyles.footnote2, color = color)
     }
 }

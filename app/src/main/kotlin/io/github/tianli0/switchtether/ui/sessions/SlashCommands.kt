@@ -62,12 +62,14 @@ fun supportsSlashCommands(agent: String?): Boolean =
 private val CODEX_BUILTINS: List<SlashEntry> = listOf(
     SlashEntry("model", descriptionRes = R.string.slash_model),
     SlashEntry("permissions", descriptionRes = R.string.slash_permissions),
+    SlashEntry("context", descriptionRes = R.string.slash_context),
+    SlashEntry("mcp", descriptionRes = R.string.slash_mcp),
     SlashEntry("rename", descriptionRes = R.string.slash_rename),
     SlashEntry("help", descriptionRes = R.string.slash_help),
 )
 
 /** Names that are the phone's own screen for a Codex session; every other Codex command is a message. */
-private val CODEX_PHONE_SIDE = setOf("model", "permissions", "rename", "help")
+private val CODEX_PHONE_SIDE = setOf("model", "permissions", "context", "mcp", "rename", "help")
 
 /**
  * Antigravity (`agy`): the phone's own screens (model, permissions, context, MCP, rename, export,
@@ -252,8 +254,8 @@ val SessionDetailState.slashCommands: List<SlashEntry>
     get() {
         val agent = detail.valueOrNull?.summary?.agent
         if (!supportsSlashCommands(agent) || !(canSend || canQueue)) return emptyList()
-        // Codex: nothing to offer until its own list arrived (it holds every command it runs).
-        if (agent == "codex" && desktopSlashCommands.isEmpty()) return emptyList()
+        // Codex: an older desktop without session tools or commands offers nothing.
+        if (agent == "codex" && desktopSlashCommands.isEmpty() && !hasAnyToolsPage) return emptyList()
         return forAgent(mergeSlashCommands(builtinSlashCommands(agent), desktopSlashCommands), agent)
             .filter { entry ->
                 when (val a = slashActionFor(entry)) {

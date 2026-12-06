@@ -134,12 +134,17 @@ private fun AttentionHeader(icon: ImageVector, title: String, ts: String, color:
 }
 
 @Composable
-private fun ResolvedLine(text: String) {
+private fun ResolvedLine(text: String, decision: String? = null) {
     val dev = LocalDevColors.current
+    val (icon, tint) = when (decision) {
+        "deny", "abort" -> AppIcons.Close to dev.danger
+        "cancel", "cancelled" -> AppIcons.Close to COUITheme.colorScheme.onSurfaceVariantSummary
+        else -> AppIcons.Done to dev.ok
+    }
     Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(AppIcons.Done, contentDescription = null, tint = dev.ok, modifier = Modifier.size(16.dp))
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
         Spacer(Modifier.size(6.dp))
-        Text(text, style = COUITheme.textStyles.footnote1, color = dev.ok)
+        Text(text, style = COUITheme.textStyles.footnote1, color = tint)
     }
 }
 
@@ -183,7 +188,33 @@ fun ApprovalRequest(item: RenderItem, ctx: RenderContext) {
         d.str("toolName")?.let { SubtleMeta(stringResource(R.string.render_tool, it), Modifier.padding(top = 4.dp)) }
         d.str("command")?.let { Spacer(Modifier.size(8.dp)); CodeBlockView(it, "bash", maxLines = if (resolved) 3 else Int.MAX_VALUE) }
         d.str("cwd")?.let { SubtleMeta(stringResource(R.string.render_cwd, it), Modifier.padding(top = 4.dp)) }
-        if (!resolved && d.str("command") == null) {
+        val inputObj = d["input"].obj()
+        val approvalFiles = remember(inputObj) {
+            inputObj?.get("files")?.arr().orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.takeIf { s -> s.isNotBlank() } }
+        }
+        val grantRoot = inputObj?.str("grantRoot")?.takeIf { it.isNotBlank() }
+        if (grantRoot != null) {
+            SubtleMeta(stringResource(R.string.render_approval_grant_root, grantRoot), Modifier.padding(top = 4.dp))
+        }
+        if (approvalFiles.isNotEmpty()) {
+            Spacer(Modifier.size(6.dp))
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(SquircleShape(10.dp))
+                    .background(LocalDevColors.current.codeBackground)
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                approvalFiles.take(8).forEach { f ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(AppIcons.Edit, contentDescription = null, tint = COUITheme.colorScheme.onSurfaceSecondary, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.size(6.dp))
+                        Text(f, style = DevType.codeSmall, color = COUITheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.StartEllipsis)
+                    }
+                }
+            }
+        } else if (!resolved && d.str("command") == null) {
             d["input"]?.takeIf { (it as? JsonObject)?.isNotEmpty() ?: (it.toString() != "{}") }?.let { inp ->
                 Spacer(Modifier.size(8.dp))
                 val toolName = d.str("toolName")
@@ -191,6 +222,18 @@ fun ApprovalRequest(item: RenderItem, ctx: RenderContext) {
                     io.github.tianli0.switchtether.remote.session.ToolView.inputFields(toolName, io.github.tianli0.switchtether.remote.session.ToolView.categoryOf(toolName), inp.obj())
                 }
                 if (fields.isNotEmpty()) ToolInputFields(fields, ctx) else CodeBlockView(remember(inp) { prettyJson(inp).take(PREVIEW_CHARS) }, "json")
+            }
+        }
+        if (!resolved && d.str("command") != null && inputObj != null) {
+            val extraKeys = inputObj.filterKeys { it !in setOf("command", "cwd", "reason", "files", "grantRoot") }
+            if (extraKeys.isNotEmpty()) {
+                val fields = remember(extraKeys) {
+                    io.github.tianli0.switchtether.remote.session.ToolView.inputFields(d.str("toolName"), null, JsonObject(extraKeys))
+                }
+                if (fields.isNotEmpty()) {
+                    Spacer(Modifier.size(6.dp))
+                    ToolInputFields(fields, ctx)
+                }
             }
         }
         androidx.compose.animation.AnimatedContent(
@@ -204,7 +247,8 @@ fun ApprovalRequest(item: RenderItem, ctx: RenderContext) {
             label = "approval-resolved",
         ) { isResolved ->
             if (isResolved) {
-                ResolvedLine(resolutionLabel(d.str("decision") ?: resolution?.str("decision"), d.str("by") ?: resolution?.str("by")))
+                val decision = d.str("decision") ?: resolution?.str("decision")
+                ResolvedLine(resolutionLabel(decision, d.str("by") ?: resolution?.str("by")), decision)
             } else {
                 Column {
                     val options = d["options"].arr().orEmpty().mapNotNull { it.obj() }
@@ -403,13 +447,19 @@ fun Question(item: RenderItem, ctx: RenderContext) {
             }
             if (!confirm && (opts.isEmpty() || otherChosen[key] == true) && !resolved) {
                 val ft = freeTexts[key].orEmpty()
-                io.github.suqi8.coui.kmp.basic.TextField(
+                val kbType = when (q.str("schemaType")) {
+                    "integer" -> androidx.compose.ui.text.input.KeyboardType.Number
+                    "number" -> androidx.compose.ui.text.input.KeyboardType.Decimal
+                    else -> androidx.compose.ui.text.input.KeyboardType.Text
+                }
+                io.github.tianli0.coui17.patterns.TextInput(
                     value = ft,
                     onValueChange = { freeTexts[key] = it },
                     enabled = enabled,
                     singleLine = isSecret,
+                    showPasswordToggle = isSecret,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = kbType),
                     label = stringResource(R.string.render_question_input_hint),
-                    visualTransformation = if (isSecret) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
                     modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                 )
             }
@@ -434,7 +484,7 @@ fun Question(item: RenderItem, ctx: RenderContext) {
             val dec = d.str("decision") ?: resolution?.str("decision")
             val by = d.str("by") ?: resolution?.str("by")
             val label = if (dec != null || by != null) resolutionLabel(dec, by) else stringResource(R.string.render_answered)
-            ResolvedLine(label)
+            ResolvedLine(label, dec)
         } else {
             val complete = questions.all { q ->
                 val key = q.str("id") ?: q.str("question") ?: ""

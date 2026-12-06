@@ -297,13 +297,17 @@ internal fun ApprovalSheet(
         message = stringResource(R.string.approval_confirm_body, pending?.third.orEmpty()),
         confirmText = pending?.third.orEmpty(),
         cancelText = stringResource(R.string.action_cancel),
+        destructive = danger,
         onConfirm = onConfirm,
         onDismiss = onDismiss,
     ) {
         val d = request?.data
+        val inputObj = d?.get("input").obj()
+        val grantRoot = inputObj?.str("grantRoot")?.takeIf { it.isNotBlank() }
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             d?.str("title")?.let { Text(it, style = COUITheme.textStyles.body1, color = if (danger) dev.danger else COUITheme.colorScheme.onSurface) }
             d?.str("toolName")?.let { Text(stringResource(R.string.render_tool, it), style = COUITheme.textStyles.footnote2, color = COUITheme.colorScheme.onSurfaceVariantSummary) }
+            grantRoot?.let { Text(stringResource(R.string.render_approval_grant_root, it), style = COUITheme.textStyles.footnote2, color = COUITheme.colorScheme.onSurfaceVariantSummary) }
             d?.str("command")?.let { io.github.tianli0.switchtether.ui.code.CodeBlockView(it, "bash", maxLines = 8) }
         }
     }

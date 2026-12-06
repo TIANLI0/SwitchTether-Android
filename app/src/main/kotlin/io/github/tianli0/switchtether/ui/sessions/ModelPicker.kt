@@ -1,10 +1,13 @@
 package io.github.tianli0.switchtether.ui.sessions
 
+import io.github.suqi8.coui.kmp.squircle.SquircleShape
 import io.github.tianli0.coui17.patterns.PageDefaults
+import io.github.tianli0.coui17.patterns.SectionHeader
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
-import io.github.suqi8.coui.kmp.basic.SmallTitle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import io.github.tianli0.coui17.patterns.LinkButton
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -117,7 +120,7 @@ fun ModelEffortChooser(
     // page's 16dp gutter. The caller adds no side padding.
     var custom by rememberSaveable(agent) { mutableStateOf("") }
     Column(modifier) {
-        SmallTitle(stringResource(R.string.model_title))
+        SectionHeader(stringResource(R.string.model_title))
         if (options == null && (optionsLoading || optionsFailed)) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = PageDefaults.TextGutter).padding(bottom = 8.dp),
@@ -168,7 +171,7 @@ fun ModelEffortChooser(
             LinkButton(
                 text = stringResource(if (expanded) R.string.model_fewer_versions else R.string.model_more_versions),
                 onClick = { expanded = !expanded },
-                modifier = Modifier.padding(start = PageDefaults.TextGutter - 10.dp, end = 14.dp).padding(bottom = 8.dp).testTag("model-more"),
+                modifier = Modifier.padding(horizontal = PageDefaults.CardGutter).padding(bottom = 8.dp).testTag("model-more"),
             )
         }
         if (allowCustom && expanded) {
@@ -234,36 +237,27 @@ fun EffortSlider(efforts: List<String>, effort: String, onEffort: (String) -> Un
                 .semantics { contentDescription = effortTitle }
                 .testTag("effort-slider"),
         )
-        androidx.compose.ui.layout.Layout(
-            content = {
-                stops.forEachIndexed { i, e ->
-                    Text(
-                        effortLabel(e),
-                        style = COUITheme.textStyles.footnote2,
-                        color = if (i == index) COUITheme.colorScheme.primary else COUITheme.colorScheme.onSurfaceVariantSummary,
-                        maxLines = 1,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable(enabled = enabled) { pick(i) }
-                            .padding(horizontal = 4.dp, vertical = 4.dp)
-                            .testTag("effort-${e.ifEmpty { "default" }}"),
-                    )
-                }
-            },
+        Row(
             modifier = Modifier.fillMaxWidth(),
-        ) { measurables, constraints ->
-            val w = constraints.maxWidth
-            val placeables = measurables.map { it.measure(constraints.copy(minWidth = 0, maxWidth = (w / stops.size.coerceAtLeast(1)) * 2)) }
-            val h = placeables.maxOfOrNull { it.height } ?: 0
-            val stopInset = SliderDefaults.HorizontalTrackInset.toPx().coerceAtMost(w / 2f)
-            layout(w, h) {
-                val span = w - 2 * stopInset
-                placeables.forEachIndexed { i, pl ->
-                    val centre = stopInset + if (stops.size > 1) span * i / stops.lastIndex else span / 2f
-                    // Centred under its stop, kept inside the card at both ends.
-                    val x = (centre - pl.width / 2f).toInt().coerceIn(0, (w - pl.width).coerceAtLeast(0))
-                    pl.placeRelative(x, 0)
-                }
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            stops.forEachIndexed { i, e ->
+                Text(
+                    effortLabel(e),
+                    style = COUITheme.textStyles.footnote2,
+                    fontWeight = if (i == index) FontWeight.Medium else FontWeight.Normal,
+                    color = if (i == index) COUITheme.colorScheme.primary else COUITheme.colorScheme.onSurfaceVariantSummary,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(SquircleShape(8.dp))
+                        .clickable(enabled = enabled) { pick(i) }
+                        .padding(horizontal = 2.dp, vertical = 6.dp)
+                        .testTag("effort-${e.ifEmpty { "default" }}"),
+                )
             }
         }
       }

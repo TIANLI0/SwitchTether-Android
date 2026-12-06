@@ -100,7 +100,7 @@ internal fun TimelineList(
             .collect { if (it) loadOlder() }
     }
     if (rows.isEmpty()) {
-        Text(emptyText, style = COUITheme.textStyles.body2, color = COUITheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 24.dp + topInset, bottom = 24.dp))
+        Text(emptyText, style = COUITheme.textStyles.body2, color = COUITheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 24.dp + topInset, bottom = 24.dp + bottomInset))
         return
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {

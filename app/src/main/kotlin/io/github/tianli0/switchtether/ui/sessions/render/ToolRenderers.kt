@@ -136,17 +136,22 @@ fun Reasoning(item: RenderItem, thoughtMs: Long? = null, thinking: Boolean = ite
     }
     val title = when {
         thinking -> stringResource(R.string.render_thinking_now)
-        d.bool("summary") == true -> stringResource(R.string.render_reasoning_summary)
         thoughtMs != null && thoughtMs >= 1_000 -> stringResource(R.string.render_thought_for, io.github.tianli0.switchtether.ui.sessions.durationText(thoughtMs))
+        d.bool("summary") == true -> stringResource(R.string.render_reasoning_summary)
         hasText -> stringResource(R.string.render_thinking)
         else -> stringResource(R.string.render_thought)
+    }
+    val previewSubtitle = remember(text) {
+        text.lineSequence().firstOrNull { it.isNotBlank() }?.trim()
+            ?.replace(Regex("""[*_`#]+"""), "")
+            ?.trim()
     }
     Column(Modifier.fillMaxWidth()) {
         CollapsibleRow(
             icon = AppIcons.Thinking,
             title = title,
             titleModifier = Modifier.shimmer(thinking),
-            subtitle = if (open) null else text.lineSequence().firstOrNull { it.isNotBlank() }?.trim(),
+            subtitle = if (open) null else previewSubtitle,
             expanded = open,
             // The preview line goes when it opens: the row shrinks with the body's motion, not in one frame.
             modifier = Modifier.animateContentSize(HeaderResize),
@@ -171,7 +176,7 @@ fun Reasoning(item: RenderItem, thoughtMs: Long? = null, thinking: Boolean = ite
                 }.padding(start = 14.dp),
             ) {
                 SelectionContainer {
-                    Text(text, style = COUITheme.textStyles.body2, color = secondary)
+                    MarkdownView(text)
                 }
             }
         }
@@ -230,14 +235,16 @@ fun ToolCall(item: RenderItem, context: RenderContext) {
     }
     val partial = (result?.data?.bool("truncated") == true && payload?.complete != true) ||
         note?.let { it.contains("truncated", ignoreCase = true) || it.contains("showing first", ignoreCase = true) } == true
+    val rawTitle = d.str("title")
+    val serverTag = d.str("server")?.takeUnless { s -> rawTitle?.startsWith("$s · ") == true }?.let { "@$it" }
     val summary = listOfNotNull(
         if (running) stepStatusLabel(status) else null,
         count?.let { if (partial) stringResource(R.string.tool_output_partial, it) else it },
-        exit?.takeIf { it != 0L || command != null || category == "shell" }?.let { stringResource(R.string.render_exit_code, it) },
+        exit?.takeIf { it != 0L }?.let { stringResource(R.string.render_exit_code, it) },
         fileRange,
-        d.str("server")?.let { "@$it" },
+        serverTag,
         if (d.bool("background") == true) stringResource(R.string.subagent_background) else null,
-    ).ifEmpty { listOfNotNull(name?.takeUnless { it == d.str("title") }) }
+    ).ifEmpty { listOfNotNull(name?.takeUnless { it == rawTitle }) }
     var open by rememberSaveable(item.key) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth()) {
         CollapsibleRow(
@@ -288,7 +295,8 @@ fun ToolCall(item: RenderItem, context: RenderContext) {
                 if (command != null && input != null) {
                     SectionLabel(stringResource(R.string.render_input))
                     // Wrap / copy are small icons in the block's own header, not buttons above it.
-                    SelectionContainer { CodeBlockView(command, "bash", softWrap = true, wrapToggle = true) }
+                    val shellLang = if (command.contains("pwsh", ignoreCase = true) || command.contains("powershell", ignoreCase = true) || command.contains("Get-Content")) "powershell" else "bash"
+                    SelectionContainer { CodeBlockView(command, shellLang, softWrap = true, wrapToggle = true) }
                     input.obj()?.str("cwd")?.let { cwd ->
                         SectionLabel(stringResource(R.string.command_directory))
                         SelectionContainer { CodeBlockView(cwd, null, softWrap = true) }
@@ -529,41 +537,60 @@ fun FileChange(item: RenderItem, ctx: RenderContext? = null) {
     val name = path.substringAfterLast('/').substringAfterLast('\\')
     val dir = path.dropLast(name.length).trimEnd('/', '\\')
     val change = d.str("change") ?: "modify"
+    val fcStatus = StepStatus.parse(d.str("status"))
+    val fcFailed = fcStatus == StepStatus.Failed || fcStatus == StepStatus.Denied || fcStatus == StepStatus.Interrupted
+    val fcRunning = fcStatus == StepStatus.Running || fcStatus == StepStatus.Pending
     val oldPath = d.str("oldPath")?.takeIf { change == "rename" && it.isNotBlank() }
     val title = oldPath?.let { "${it.substringAfterLast('/').substringAfterLast('\\')} → $name" }
         ?: name.ifEmpty { path }
     val detail = oldPath?.let { "$it → $path" } ?: dir
-    TimelineCard(padding = 0.dp) {
+    TimelineCard(
+        padding = 0.dp,
+        border = if (fcFailed) dev.danger.copy(alpha = 0.5f) else null,
+    ) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(role = Role.Button, onClickLabel = stringResource(R.string.render_toggle)) { open = !open }
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(28.dp).clip(SquircleShape(8.dp)).background(COUITheme.colorScheme.primary.copy(alpha = 0.10f)), contentAlignment = Alignment.Center) {
-                Icon(if (change == "add") AppIcons.File else AppIcons.Edit, contentDescription = null, tint = COUITheme.colorScheme.onSurfaceSecondary, modifier = Modifier.size(18.dp))
+            Box(Modifier.size(28.dp).clip(SquircleShape(8.dp)).background((if (fcFailed) dev.danger else COUITheme.colorScheme.primary).copy(alpha = 0.10f)), contentAlignment = Alignment.Center) {
+                Icon(if (change == "add") AppIcons.File else AppIcons.Edit, contentDescription = null, tint = if (fcFailed) dev.danger else COUITheme.colorScheme.onSurfaceSecondary, modifier = Modifier.size(18.dp))
             }
             Spacer(Modifier.size(10.dp))
             Column(Modifier.weight(1f)) {
-                Text(title, style = COUITheme.textStyles.body2, fontWeight = FontWeight.Medium, color = COUITheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(title, style = COUITheme.textStyles.body2, fontWeight = FontWeight.Medium, color = COUITheme.colorScheme.onSurface, modifier = Modifier.shimmer(fcRunning), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 // The end of a long folder says more than its start.
                 if (detail.isNotEmpty()) Text(detail, style = COUITheme.textStyles.footnote2, color = COUITheme.colorScheme.onSurfaceVariantSummary, maxLines = 1, overflow = TextOverflow.StartEllipsis)
             }
             Spacer(Modifier.size(8.dp))
-            Text("+${d.long("additions") ?: 0}", style = DevType.label, fontWeight = FontWeight.SemiBold, color = dev.addedText)
-            Spacer(Modifier.size(4.dp))
-            Text("−${d.long("deletions") ?: 0}", style = DevType.label, fontWeight = FontWeight.SemiBold, color = dev.removedText)
-            Spacer(Modifier.size(6.dp))
-            StatusPill(
-                stringResource(
-                    when (change) {
-                        "add" -> R.string.render_file_add
-                        "delete" -> R.string.render_file_delete
-                        "rename" -> R.string.render_file_rename
-                        else -> R.string.render_file_modify
+            if (!fcFailed) {
+                Text("+${d.long("additions") ?: 0}", style = DevType.label, fontWeight = FontWeight.SemiBold, color = dev.addedText)
+                Spacer(Modifier.size(4.dp))
+                Text("−${d.long("deletions") ?: 0}", style = DevType.label, fontWeight = FontWeight.SemiBold, color = dev.removedText)
+                Spacer(Modifier.size(6.dp))
+            }
+            if (fcFailed || fcRunning) {
+                StatusPill(
+                    stepStatusLabel(fcStatus),
+                    when (fcStatus) {
+                        StepStatus.Failed, StepStatus.Denied -> dev.danger
+                        StepStatus.Interrupted -> dev.warn
+                        else -> dev.info
                     },
-                ),
-                when (change) { "add" -> dev.ok; "delete" -> dev.danger; else -> dev.info },
-            )
+                )
+            } else {
+                StatusPill(
+                    stringResource(
+                        when (change) {
+                            "add" -> R.string.render_file_add
+                            "delete" -> R.string.render_file_delete
+                            "rename" -> R.string.render_file_rename
+                            else -> R.string.render_file_modify
+                        },
+                    ),
+                    when (change) { "add" -> dev.ok; "delete" -> dev.danger; else -> dev.info },
+                )
+            }
             // Open the file as it is now: a key in the header, usable folded or not. It was a
             // "查看 ›" link on a line of its own above the diff, which read as a stray row.
             val openFile = ctx?.onOpenFile
@@ -606,6 +633,15 @@ fun Plan(item: RenderItem) {
             Spacer(Modifier.size(8.dp))
             Text(stringResource(R.string.render_plan_title), style = COUITheme.textStyles.body1, fontWeight = FontWeight.Medium, color = COUITheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
             SubtleMeta(stringResource(R.string.render_plan_progress, done, items.size))
+        }
+        val explanation = item.event.data.str("explanation")?.takeIf { it.isNotBlank() }
+        if (explanation != null) {
+            Text(
+                explanation,
+                style = COUITheme.textStyles.footnote1,
+                color = COUITheme.colorScheme.onSurfaceVariantSummary,
+                modifier = Modifier.padding(top = 6.dp),
+            )
         }
         if (items.isNotEmpty()) {
             LinearProgressIndicator(progress = androidx.compose.animation.core.animateFloatAsState(done.toFloat() / items.size, label = "plan-progress").value, modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp))

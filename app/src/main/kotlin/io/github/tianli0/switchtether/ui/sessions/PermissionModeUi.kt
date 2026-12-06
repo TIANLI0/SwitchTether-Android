@@ -193,7 +193,7 @@ fun PermissionModeOptions(
                 onClick = choose,
                 enabled = enabled && pending == null,
                 startAction = if (pending == mode) {
-                    { RotatingProgressIndicator(color = COUITheme.colorScheme.primary, size = 18.dp, ringDiameter = 14.4.dp, strokeWidth = 2.dp, modifier = Modifier.padding(end = 10.dp)) }
+                    { RotatingProgressIndicator(color = COUITheme.colorScheme.primary, size = 18.dp, ringDiameter = 14.4.dp, strokeWidth = 2.dp) }
                 } else {
                     {
                         // The icon the composer's permission key shows for this mode.
@@ -202,7 +202,7 @@ fun PermissionModeOptions(
                             permissionModeIcon(mode, dangerous),
                             contentDescription = null,
                             tint = if (dangerous) io.github.tianli0.switchtether.ui.theme.LocalDevColors.current.warn else COUITheme.colorScheme.primary,
-                            modifier = Modifier.padding(end = 12.dp).size(22.dp),
+                            modifier = Modifier.size(22.dp),
                         )
                     }
                 },

@@ -333,7 +333,7 @@ fun PortForwardScreen(onBack: () -> Unit) {
                             cardListPosition = cardListPositionOf(1, rows),
                         )
                         Loadable.Loading -> BasicComponent(
-                            title = stringResource(R.string.forward_listening) + "…",
+                            title = if (st.online) stringResource(R.string.forward_listening) + "…" else stringResource(R.string.offline_connect_to_view),
                             cardListPosition = cardListPositionOf(1, rows),
                         )
                         is Loadable.Ready -> if (all.isEmpty()) {

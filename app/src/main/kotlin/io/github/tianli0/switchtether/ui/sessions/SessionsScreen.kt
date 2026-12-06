@@ -287,29 +287,51 @@ fun SessionsContent(
                     return@LazyColumn
                 }
                 val visible = state.visible
+                val hasFilters = state.query.isNotBlank() || state.agent != null || state.project != null
                 if (visible.isEmpty()) {
                     item {
-                        EmptyState(
-                            title = when (state.scope) {
-                                SessionScope.LIVE -> stringResource(R.string.sessions_empty_live)
-                                SessionScope.HISTORY -> stringResource(R.string.sessions_empty_history)
-                                SessionScope.ALL -> stringResource(R.string.sessions_empty)
-                            },
-                            // History alone said only "none found": say where it comes from.
-                            subtitle = if (state.scope == SessionScope.LIVE) null else stringResource(R.string.sessions_empty_history_hint),
-                            illustration = {
-                                io.github.suqi8.coui.kmp.basic.Icon(
-                                    if (state.scope == SessionScope.LIVE) io.github.tianli0.switchtether.ui.icons.AppIcons.Terminal else io.github.tianli0.switchtether.ui.icons.AppIcons.Clock,
-                                    contentDescription = null,
-                                    tint = io.github.suqi8.coui.kmp.theme.COUITheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.5f),
-                                    modifier = Modifier.size(56.dp),
-                                )
-                            },
-                            modifier = Modifier.fillMaxWidth().padding(top = 32.dp),
-                        )
+                        if (hasFilters) {
+                            EmptyState(
+                                title = stringResource(R.string.sessions_empty_filtered),
+                                actionText = stringResource(R.string.sessions_clear_filters),
+                                onActionClick = {
+                                    onQuery("")
+                                    if (state.agent != null) onAgent(null)
+                                    if (state.project != null) onProject(null)
+                                },
+                                illustration = {
+                                    io.github.suqi8.coui.kmp.basic.Icon(
+                                        io.github.tianli0.switchtether.ui.icons.AppIcons.Search,
+                                        contentDescription = null,
+                                        tint = io.github.suqi8.coui.kmp.theme.COUITheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.5f),
+                                        modifier = Modifier.size(56.dp),
+                                    )
+                                },
+                                modifier = Modifier.fillMaxWidth().padding(top = 32.dp).testTag("sessions-empty-filtered"),
+                            )
+                        } else {
+                            EmptyState(
+                                title = when (state.scope) {
+                                    SessionScope.LIVE -> stringResource(R.string.sessions_empty_live)
+                                    SessionScope.HISTORY -> stringResource(R.string.sessions_empty_history)
+                                    SessionScope.ALL -> stringResource(R.string.sessions_empty)
+                                },
+                                // History alone said only "none found": say where it comes from.
+                                subtitle = if (state.scope == SessionScope.LIVE) null else stringResource(R.string.sessions_empty_history_hint),
+                                illustration = {
+                                    io.github.suqi8.coui.kmp.basic.Icon(
+                                        if (state.scope == SessionScope.LIVE) io.github.tianli0.switchtether.ui.icons.AppIcons.Terminal else io.github.tianli0.switchtether.ui.icons.AppIcons.Clock,
+                                        contentDescription = null,
+                                        tint = io.github.suqi8.coui.kmp.theme.COUITheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.5f),
+                                        modifier = Modifier.size(56.dp),
+                                    )
+                                },
+                                modifier = Modifier.fillMaxWidth().padding(top = 32.dp),
+                            )
+                        }
                     }
                 }
-                // Live sessions split like Home: "运行中" only for those working or waiting,
+                // Live sessions split identically to Home: "待处理" for waiting, "运行中" for working,
                 // "空闲" for live ones with nothing to do. A finished turn with sub-agents or
                 // background tasks still running (`activeTasks`) is working. The history is
                 // grouped by project (sessionListRows), conversations outside a workspace last.
@@ -323,6 +345,7 @@ fun SessionsContent(
                     when (row) {
                         is SessionListRow.Section -> SmallTitle(
                             when (row.section) {
+                                "attention" -> stringResource(R.string.home_attention, row.count)
                                 "running" -> stringResource(R.string.home_running, row.count)
                                 "idle" -> stringResource(R.string.home_idle, row.count)
                                 else -> stringResource(R.string.sessions_history)

@@ -106,10 +106,14 @@ fun reconcileOutgoing(outgoing: List<OutgoingMessage>, log: AgentEventLog): List
     val candidates = outgoing.filter { it.commandId !in echoed && !it.restored && it.status != OutgoingStatus.WAITING_CONNECTION }
     for (m in candidates.filter { it.status != OutgoingStatus.FAILED } + candidates.filter { it.status == OutgoingStatus.FAILED }) {
         val norm = normalizeMessage(m.text)
+        val hasImages = m.inlinePhotos.isNotEmpty() || m.localPhotos.isNotEmpty()
+        val imageOnly = hasImages && (norm.isEmpty() || norm == "[image]")
         val fallback = users.firstOrNull { e ->
-            e.id !in used && e.data.str("clientId") == null && e.seq > m.afterSeq &&
-                (e.data.str("source") ?: "unknown") in setOf("phone", "unknown") &&
-                normalizeMessage(e.data.str("text").orEmpty()) == norm
+            if (e.id in used || e.data.str("clientId") != null || e.seq <= m.afterSeq) return@firstOrNull false
+            if ((e.data.str("source") ?: "unknown") !in setOf("phone", "unknown")) return@firstOrNull false
+            val evNorm = normalizeMessage(e.data.str("text").orEmpty())
+            val evImages = (e.data["images"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull() ?: 0
+            evNorm == norm || (imageOnly && evNorm.isEmpty() && evImages > 0)
         } ?: continue
         used += fallback.id
         echoed += m.commandId

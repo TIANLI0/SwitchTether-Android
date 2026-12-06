@@ -324,6 +324,68 @@ fun AssistantMessage(item: RenderItem, ctx: RenderContext) {
         ToolCall(item.copy(event = item.event.copy(data = tool)), ctx)
         return
     }
+    val phase = d.str("phase")
+    val proposedPlan = d.bool("proposedPlan") == true
+    val questions = remember(d) { d["questions"].arr().orEmpty().mapNotNull { it.obj() } }
+    if (phase == "commentary" && !proposedPlan && imageItems.isEmpty() && d.bool("imageGenerationPending") != true && questions.isEmpty()) {
+        if (text.isBlank()) return
+        val ruleColor = COUITheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.28f)
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 18.dp, end = 12.dp, top = 4.dp, bottom = 2.dp)
+                .drawBehind {
+                    drawRect(ruleColor, size = androidx.compose.ui.geometry.Size(2.dp.toPx(), size.height))
+                }
+                .padding(start = 12.dp, top = 2.dp, bottom = 2.dp)
+                .testTag("codex-commentary"),
+        ) {
+            MessageMarkdown(
+                text,
+                imageItems,
+                imageCtx,
+                streaming = item.event.streaming,
+                earlierPaths = if ("![" in text) imageCtx.earlierImagePaths(item.key) else emptySet(),
+            )
+        }
+        return
+    }
+    if (proposedPlan) {
+        val copyable = !item.event.streaming && text.isNotBlank()
+        TimelineCard(
+            border = COUITheme.colorScheme.primary.copy(alpha = 0.25f),
+            modifier = Modifier.padding(top = 6.dp).testTag("proposed-plan"),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(AppIcons.Plan, contentDescription = null, tint = COUITheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.size(8.dp))
+                Text(
+                    stringResource(R.string.render_proposed_plan),
+                    style = COUITheme.textStyles.footnote1,
+                    fontWeight = FontWeight.Medium,
+                    color = COUITheme.colorScheme.primary,
+                    modifier = if (item.event.streaming) Modifier.shimmer(true) else Modifier,
+                )
+                Spacer(Modifier.size(6.dp))
+                SubtleMeta(shortClock(item.event.ts), Modifier.weight(1f))
+                if (copyable) {
+                    io.github.tianli0.switchtether.ui.code.CopyButton(text, stringResource(R.string.message_copy))
+                }
+            }
+            if (text.isNotBlank()) {
+                Box(Modifier.padding(top = 8.dp)) {
+                    MessageMarkdown(
+                        text,
+                        imageItems,
+                        imageCtx,
+                        streaming = item.event.streaming,
+                        earlierPaths = if ("![" in text) imageCtx.earlierImagePaths(item.key) else emptySet(),
+                    )
+                }
+            }
+        }
+        return
+    }
     Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             io.github.tianli0.switchtether.ui.common.AgentBadge(ctx.agent, size = 24.dp)
@@ -374,6 +436,27 @@ fun AssistantMessage(item: RenderItem, ctx: RenderContext) {
                 streaming = item.event.streaming,
                 earlierPaths = if ("![" in text) imageCtx.earlierImagePaths(item.key) else emptySet(),
             )
+            if (questions.isNotEmpty()) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(SquircleShape(12.dp))
+                        .background(COUITheme.colorScheme.surfaceContainer)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    questions.forEach { q ->
+                        val prompt = q.str("question", "prompt", "text").orEmpty()
+                        if (prompt.isNotBlank()) {
+                            Text(prompt, style = COUITheme.textStyles.body2, fontWeight = FontWeight.Medium, color = COUITheme.colorScheme.onSurface)
+                        }
+                        val opts = q["options"].arr().orEmpty().mapNotNull { it.obj()?.str("label") ?: (it as? JsonPrimitive)?.contentOrNull }
+                        if (opts.isNotEmpty()) {
+                            SubtleMeta(opts.joinToString(" · "))
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -624,7 +707,7 @@ fun Subagent(item: RenderItem, ctx: RenderContext) {
     val status = StepStatus.parse(d.str("status"))
     // Without the bookkeeping Claude Code adds for the model (usage, "agentId: … use SendMessage").
     val result = d.str("result")?.let { io.github.tianli0.switchtether.remote.session.ToolView.cleanAgentResult(it) }?.takeIf { it.isNotBlank() }
-    val summary = d.str("summary")?.takeIf { it.isNotBlank() }
+    val summary = (d.str("summary") ?: d.str("message"))?.takeIf { it.isNotBlank() }
     val running = status == StepStatus.Running || status == StepStatus.Pending
     val hasBody = result != null || summary != null || running
     var open by rememberSaveable(item.key) { mutableStateOf(false) }
@@ -747,21 +830,96 @@ fun ErrorRow(item: RenderItem) {
 @Composable
 fun SystemRow(item: RenderItem) {
     val d = item.event.data
+    val dev = LocalDevColors.current
+    val subtype = d.str("subtype")
+    val rawText = d.str("text").orEmpty()
+    // Command output (e.g. Codex /status, /mcp) can be multi-line: show in a clean selectable card instead of truncating at 4 lines.
+    if (subtype == "command" && rawText.isNotBlank()) {
+        TimelineCard(modifier = Modifier.padding(vertical = 2.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(AppIcons.Terminal, contentDescription = null, tint = COUITheme.colorScheme.onSurfaceSecondary, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.size(8.dp))
+                Text(stringResource(R.string.render_command_output), style = COUITheme.textStyles.footnote1, fontWeight = FontWeight.Medium, color = COUITheme.colorScheme.onSurfaceSecondary, modifier = Modifier.weight(1f))
+                SubtleMeta(shortClock(item.event.ts))
+            }
+            SelectionContainer {
+                Text(
+                    rawText,
+                    style = DevType.codeSmall,
+                    color = COUITheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
+        }
+        return
+    }
+    val autoReviewRunning = subtype == "auto_review" && (d.str("status") == "inProgress" || item.event.streaming)
+    val label = when (subtype) {
+        // Known desktop notices are shown in the app language instead of the server's English.
+        "continued" -> stringResource(R.string.render_system_continued)
+        "turn_stopped" -> stringResource(R.string.render_system_turn_stopped)
+        "task_notification" -> stringResource(R.string.render_system_task, rawText)
+        "init" -> {
+            val detail = d.str("model")?.takeIf { it.isNotBlank() }
+                ?: rawText.substringAfter(" · ", "").takeIf { it.isNotBlank() }
+            stringResource(R.string.render_system_init) + (detail?.let { " · $it" } ?: "")
+        }
+        "compacted" -> stringResource(R.string.render_system_compacted)
+        "review" -> {
+            val detail = rawText.removePrefix("Review started:").trim()
+            if (detail.isNotEmpty() && detail != "Code review started") stringResource(R.string.render_system_review_detail, detail)
+            else stringResource(R.string.render_system_review)
+        }
+        "goal" -> {
+            val goal = d["goal"].obj()
+            val objective = goal?.str("objective")?.takeIf { it.isNotBlank() }
+            val goalStatus = goal?.str("status")
+            when {
+                objective == null || rawText.equals("Goal cleared", ignoreCase = true) -> stringResource(R.string.render_system_goal_cleared)
+                goalStatus == "paused" -> stringResource(R.string.render_system_goal_paused, objective)
+                else -> stringResource(R.string.render_system_goal, objective)
+            }
+        }
+        "auto_review" -> {
+            val rationale = d.str("rationale")?.takeIf { it.isNotBlank() }
+            val base = when (d.str("status")) {
+                "inProgress" -> stringResource(R.string.render_system_auto_review_running)
+                "approved" -> stringResource(R.string.render_system_auto_review_approved)
+                "denied", "rejected" -> stringResource(R.string.render_system_auto_review_denied)
+                "failed" -> stringResource(R.string.render_system_auto_review_failed)
+                else -> rawText.ifBlank { stringResource(R.string.render_system_auto_review_running) }
+            }
+            if (rationale != null) "$base · $rationale" else base
+        }
+        "model_rerouted" -> {
+            val detail = rawText.removePrefix("Model rerouted:").trim()
+            if (detail.isNotEmpty()) stringResource(R.string.render_system_model_rerouted, detail) else rawText
+        }
+        "warning" -> rawText
+        "retry" -> rawText.ifBlank { stringResource(R.string.render_system_retry) }
+        "hook" -> {
+            val eventName = d.str("eventName")?.takeIf { it.isNotBlank() }
+            val body = listOfNotNull(eventName, rawText.takeIf { it.isNotBlank() }).joinToString(": ")
+            if (body.isNotEmpty()) stringResource(R.string.render_system_hook, body) else stringResource(R.string.render_system_hook, "")
+        }
+        "info", "agent_message" -> rawText.ifBlank { stringResource(R.string.render_system, subtype.orEmpty()) }
+        else -> stringResource(R.string.render_system, listOfNotNull(subtype, rawText.takeIf { it.isNotBlank() }).joinToString(": "))
+    }
+    val tint = when {
+        subtype == "warning" -> dev.warn
+        subtype == "auto_review" && d.str("status") in setOf("denied", "rejected") -> dev.warn
+        subtype == "auto_review" && d.str("status") == "failed" -> dev.danger
+        else -> COUITheme.colorScheme.onSurfaceVariantSummary
+    }
     Box(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp), contentAlignment = Alignment.Center) {
         Text(
-            when (d.str("subtype")) {
-                // Known desktop notices are shown in the app language instead of the server's English.
-                "continued" -> stringResource(R.string.render_system_continued)
-                "turn_stopped" -> stringResource(R.string.render_system_turn_stopped)
-                "task_notification" -> stringResource(R.string.render_system_task, d.str("text").orEmpty())
-                "init" -> stringResource(R.string.render_system_init) + (d.str("text")?.substringAfter(" · ", "")?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "")
-                else -> stringResource(R.string.render_system, listOfNotNull(d.str("subtype"), d.str("text")).joinToString(": "))
-            },
+            label,
             style = COUITheme.textStyles.footnote2,
-            color = COUITheme.colorScheme.onSurfaceVariantSummary,
+            color = tint,
             textAlign = TextAlign.Center,
-            maxLines = 4,
+            maxLines = 6,
             overflow = TextOverflow.Ellipsis,
+            modifier = if (autoReviewRunning) Modifier.shimmer(true) else Modifier,
         )
     }
 }
@@ -777,9 +935,10 @@ fun SystemRow(item: RenderItem) {
 fun UsageRow(item: RenderItem, ctx: RenderContext) {
     val d = item.event.data
     val turn = ctx.turnUsageOf(item.key)
-    val input = turn?.inputTokens ?: d.long("inputTokens") ?: 0L
-    val output = turn?.outputTokens ?: d.long("outputTokens") ?: 0L
     val cacheRead = turn?.cacheReadTokens ?: d.long("cacheReadTokens") ?: 0L
+    val rawInput = d.long("inputTokens") ?: 0L
+    val input = turn?.inputTokens ?: if (ctx.agent == "codex") (rawInput - cacheRead).coerceAtLeast(0L) else rawInput
+    val output = turn?.outputTokens ?: d.long("outputTokens") ?: 0L
     // Without the turn's sums there is no turn cost: the event's own `costUsd` is a running total.
     val cost = turn?.costUsd?.takeIf { it.isFinite() && it > 0 }
     val duration = (turn?.durationMs ?: d.long("durationMs"))?.takeIf { it >= 1_000 }

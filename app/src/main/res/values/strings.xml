@@ -611,4 +611,11 @@
     <string name="widget_quota_week">Wk</string>
     <!-- Code block fullscreen -->
     <string name="code_expand">Expand code</string>
+    <string name="sessions_empty_filtered">No sessions match the current filters.</string>
+    <string name="sessions_clear_filters">Clear filters</string>
+    <string name="offline_connect_to_view">Connect to your computer to view this.</string>
+    <string name="onboarding_clipboard_empty">Nothing in the clipboard to paste.</string>
+    <string name="notif_muted_projects_loading">Loading projects…</string>
+    <string name="notif_muted_projects_failed">Couldn’t load projects.</string>
+    <string name="notif_muted_projects_offline">Connect to your computer to load projects.</string>
 </resources>

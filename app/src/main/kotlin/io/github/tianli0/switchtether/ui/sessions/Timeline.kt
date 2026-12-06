@@ -123,7 +123,8 @@ fun stepTitle(item: RenderItem): String {
     if (d.str("category") == "shell") {
         (d["input"] as? kotlinx.serialization.json.JsonObject)?.str("description")?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
     }
-    if (d.str("category") == "shell") io.github.tianli0.switchtether.remote.session.ToolCommands.raw(d)?.let {
+    val category = d.str("category")
+    if (category == "shell" || category == "search") io.github.tianli0.switchtether.remote.session.ToolCommands.raw(d)?.let {
         val preview = io.github.tianli0.switchtether.remote.session.ToolCommands.preview(it)
         val title = d.str("title")
         if (preview != it.trim() || title.isNullOrBlank() || it.startsWith(title.trimEnd('…'))) return preview
@@ -142,7 +143,7 @@ fun stepTitle(item: RenderItem): String {
 private val ACTIONABLE_KINDS = setOf(EventKinds.APPROVAL_REQUEST, EventKinds.QUESTION)
 
 /** Tool calls that start a sub-agent (Claude Code, Codex, OpenCode, DeepSeek Harness). */
-private val SPAWN_TOOLS = setOf("agent", "task", "spawn_agent")
+private val SPAWN_TOOLS = setOf("agent", "task", "spawn_agent", "spawnagent")
 
 /** Whether [e] is a call that starts a sub-agent, before (or without) the sub-agent's own row. */
 fun startsSubagentCall(e: AgentEvent): Boolean {

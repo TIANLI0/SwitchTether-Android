@@ -284,10 +284,11 @@ fun TerminalPane(state: TerminalUiState, vm: TerminalViewModel, controller: Term
                 }
             }
             else -> {
+                val canType = !state.screen.exited && (state.link == TermLink.OPEN || state.link == TermLink.CONNECTING)
                 TerminalSurface(
                     state = state,
                     modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp).clip(SquircleShape(14.dp))
-                        .clickable { focus.requestFocus(); keyboard?.show() },
+                        .then(if (canType) Modifier.clickable { focus.requestFocus(); keyboard?.show() } else Modifier),
                     onSize = vm::resize,
                     onCopyLine = { clipboard.setText(AnnotatedString(it)) },
                     onLoadScrollback = { vm.loadScrollback() },
@@ -304,10 +305,10 @@ fun TerminalPane(state: TerminalUiState, vm: TerminalViewModel, controller: Term
                     Text(stringResource(R.string.term_connecting), style = COUITheme.textStyles.footnote1, color = COUITheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
                 }
                 val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-                ExtraKeys(state, vm, imeVisible = imeVisible, onKeyboard = {
+                ExtraKeys(state, vm, canType = canType, imeVisible = imeVisible, onKeyboard = {
                     if (imeVisible) {
                         keyboard?.hide()
-                    } else {
+                    } else if (canType) {
                         focus.requestFocus()
                         keyboard?.show()
                     }
@@ -414,7 +415,7 @@ private fun TerminalSurface(state: TerminalUiState, modifier: Modifier, onSize: 
 }
 
 @Composable
-private fun ExtraKeys(state: TerminalUiState, vm: TerminalViewModel, imeVisible: Boolean, onKeyboard: () -> Unit) {
+private fun ExtraKeys(state: TerminalUiState, vm: TerminalViewModel, canType: Boolean, imeVisible: Boolean, onKeyboard: () -> Unit) {
     val keys: List<Pair<String, () -> Unit>> = listOf(
         (if (imeVisible) "⌨↓" else "⌨") to onKeyboard,
         "⏎" to { vm.key(TermKey.ENTER) },
@@ -446,16 +447,34 @@ private fun ExtraKeys(state: TerminalUiState, vm: TerminalViewModel, imeVisible:
     ) {
         keys.forEach { (label, action) ->
             val modifierKey = label.equals("ctrl", ignoreCase = true) || label.equals("alt", ignoreCase = true)
-            val latched = label == "CTRL" || label == "ALT"
+            val latched = canType && (label == "CTRL" || label == "ALT")
+            val fontKey = label == "A-" || label == "A+"
+            val keyEnabled = canType || fontKey || (label == "⌨↓" && imeVisible)
             Box(
                 Modifier.heightIn(min = 44.dp).widthIn(min = 44.dp).clip(SquircleShape(12.dp))
-                    .background(if (latched) COUITheme.colorScheme.primary else COUITheme.colorScheme.surfaceContainerHigh)
-                    .clickable(role = Role.Button, onClick = action)
+                    .background(
+                        when {
+                            latched -> COUITheme.colorScheme.primary
+                            keyEnabled -> COUITheme.colorScheme.surfaceContainerHigh
+                            else -> COUITheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.45f)
+                        },
+                    )
+                    .clickable(enabled = keyEnabled, role = Role.Button, onClick = action)
                     .then(if (modifierKey) Modifier.semantics { selected = latched } else Modifier)
                     .padding(horizontal = 10.dp, vertical = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(label, fontFamily = FontFamily.Monospace, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = if (latched) COUITheme.colorScheme.onPrimary else COUITheme.colorScheme.onSurface)
+                Text(
+                    label,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = when {
+                        latched -> COUITheme.colorScheme.onPrimary
+                        keyEnabled -> COUITheme.colorScheme.onSurface
+                        else -> COUITheme.colorScheme.onSurface.copy(alpha = 0.35f)
+                    },
+                )
             }
         }
     }

@@ -87,8 +87,9 @@ class ProvidersViewModel(
     }
 
     fun selectApp(app: String) {
+        if (app == _state.value.app) return
         _state.update { it.copy(app = app, providers = Loadable.Loading) }
-        load()
+        if (conn.state.value is ConnectionState.Online) load()
     }
 
     fun load() {
@@ -404,8 +405,14 @@ class ToggleListViewModel(
     }
 
     fun selectApp(app: String) {
-        _state.update { it.copy(app = app) }
-        if (kind == ToggleListKind.PROMPTS) load()
+        val changed = app != _state.value.app
+        _state.update { st ->
+            st.copy(
+                app = app,
+                prompts = if (kind == ToggleListKind.PROMPTS && changed) Loadable.Loading else st.prompts,
+            )
+        }
+        if (kind == ToggleListKind.PROMPTS && conn.state.value is ConnectionState.Online) load()
     }
 
     /** Latest load wins: an older answer landing after a newer one (quick toggles) is dropped. */
@@ -426,8 +433,7 @@ class ToggleListViewModel(
         }
     }
 
-    fun toggle(label: String, id: String, enabled: Boolean) {
-        val app = _state.value.app
+    fun toggle(label: String, id: String, enabled: Boolean, targetApp: String = _state.value.app) {
         _togglingId.value = id
         commands.run(label, onSuccess = {
             if (_togglingId.value == id) _togglingId.value = null
@@ -435,9 +441,9 @@ class ToggleListViewModel(
         }) { cmd ->
             try {
                 when (kind) {
-                    ToggleListKind.MCP -> repo.toggleMcp(id, app, enabled, cmd)
-                    ToggleListKind.SKILLS -> repo.toggleSkill(id, app, enabled, cmd)
-                    ToggleListKind.PROMPTS -> repo.enablePrompt(app, id, cmd)
+                    ToggleListKind.MCP -> repo.toggleMcp(id, targetApp, enabled, cmd)
+                    ToggleListKind.SKILLS -> repo.toggleSkill(id, targetApp, enabled, cmd)
+                    ToggleListKind.PROMPTS -> repo.enablePrompt(targetApp, id, cmd)
                 }
             } finally {
                 if (_togglingId.value == id) _togglingId.value = null

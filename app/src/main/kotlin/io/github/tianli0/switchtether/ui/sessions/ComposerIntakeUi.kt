@@ -13,7 +13,7 @@ import androidx.compose.foundation.draganddrop.dragAndDropTarget
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
+import io.github.suqi8.coui.kmp.squircle.SquircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -179,7 +179,7 @@ fun composerContentListener(onHover: (Boolean) -> Unit, onFiles: (DropPayload) -
 fun BoxScope.DropHighlight(visible: Boolean, label: String, blocked: Boolean, modifier: Modifier = Modifier) {
     if (!visible) return
     val color = if (blocked) LocalDevColors.current.warn else COUITheme.colorScheme.primary
-    val shape = RoundedCornerShape(24.dp)
+    val shape = SquircleShape(24.dp)
     Box(
         modifier
             .matchParentSize()
@@ -194,7 +194,7 @@ fun BoxScope.DropHighlight(visible: Boolean, label: String, blocked: Boolean, mo
             style = COUITheme.textStyles.body1,
             color = color,
             textAlign = TextAlign.Center,
-            modifier = Modifier.background(COUITheme.colorScheme.surface.copy(alpha = 0.9f), RoundedCornerShape(16.dp)).padding(horizontal = 16.dp, vertical = 10.dp),
+            modifier = Modifier.background(COUITheme.colorScheme.surface.copy(alpha = 0.9f), SquircleShape(16.dp)).padding(horizontal = 16.dp, vertical = 10.dp),
         )
     }
 }

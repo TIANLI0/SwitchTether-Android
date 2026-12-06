@@ -207,6 +207,7 @@ fun SettingsScreen(onOpen: (Route) -> Unit, onBack: (() -> Unit)? = null, manage
                         ArrowPreference(
                             title = stringResource(R.string.notif_battery_fix_title),
                             summary = stringResource(R.string.notif_battery_fix_summary),
+                            startAction = { CategoryRowIcon(RowCategory.Manage) },
                             onClick = { ctx.requestBackgroundBatteryAccess() },
                             cardListPosition = CardListPosition.Middle,
                         )
@@ -265,7 +266,6 @@ fun SettingsScreen(onOpen: (Route) -> Unit, onBack: (() -> Unit)? = null, manage
                     )
                 }
             }
-            item { Spacer(Modifier.height(32.dp + io.github.tianli0.coui17.patterns.LocalBottomBarSpace.current)) }
         }
     }
     ConfirmDialog(
@@ -514,11 +514,28 @@ fun NotificationPrefsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val prefs by container.notifyPrefsState.collectAsStateWithLifecycle()
     fun update(t: (NotifyPrefs) -> NotifyPrefs) = container.appScope.launch { container.settingsStore.updateNotifyPrefs(t) }
+    val conn by container.connection.state.collectAsStateWithLifecycle()
+    val online = conn is io.github.tianli0.switchtether.connection.ConnectionState.Online
     var quietPick by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
-    var knownProjects by remember { mutableStateOf<List<String>>(emptyList()) }
-    androidx.compose.runtime.LaunchedEffect(Unit) {
-        knownProjects = runCatching { container.sessions.list(io.github.tianli0.switchtether.domain.SessionQuery(), limit = 100).items }
-            .getOrNull().orEmpty().mapNotNull { it.project?.takeIf { p -> p.isNotBlank() } }.distinct()
+    var projectsState by remember { mutableStateOf<io.github.tianli0.switchtether.ui.common.Loadable<List<String>>>(io.github.tianli0.switchtether.ui.common.Loadable.Loading) }
+    var projectsRetry by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    androidx.compose.runtime.LaunchedEffect(online, projectsRetry) {
+        if (!online) return@LaunchedEffect
+        projectsState = io.github.tianli0.switchtether.ui.common.Loadable.Loading
+        projectsState = io.github.tianli0.switchtether.ui.common.loadable {
+            val found = LinkedHashSet<String>()
+            var cursor: String? = null
+            repeat(5) {
+                val page = container.sessions.list(io.github.tianli0.switchtether.domain.SessionQuery(), limit = 100, cursor = cursor)
+                page.items.forEach { s ->
+                    val name = io.github.tianli0.switchtether.domain.SessionNaming.projectName(s) ?: s.project?.takeIf { p -> p.isNotBlank() }
+                    if (name != null) found += name
+                }
+                cursor = page.nextCursor
+                if (cursor == null || page.items.isEmpty()) return@repeat
+            }
+            found.sortedBy { it.lowercase() }
+        }
     }
     QuietTimeSheet(
         title = when (quietPick) {
@@ -658,18 +675,38 @@ fun NotificationPrefsScreen(onBack: () -> Unit) {
             }
             item { SectionHeader(stringResource(R.string.notif_muted_projects)) }
             item {
+                val knownProjects = (projectsState as? io.github.tianli0.switchtether.ui.common.Loadable.Ready)?.value.orEmpty()
                 val projects = (prefs.mutedProjects.toList() + knownProjects).distinct()
                 GroupCard {
-                    if (projects.isEmpty()) {
-                        io.github.suqi8.coui.kmp.basic.BasicComponent(title = stringResource(R.string.notif_muted_projects_empty), cardListPosition = CardListPosition.Full)
-                    }
-                    projects.forEachIndexed { i, proj ->
-                        SwitchPreference(
-                            checked = proj in prefs.mutedProjects,
-                            onCheckedChange = { v -> update { p -> p.copy(mutedProjects = if (v) p.mutedProjects + proj else p.mutedProjects - proj) } },
-                            title = proj,
-                            cardListPosition = cardListPositionOf(i, projects.size),
-                        )
+                    when {
+                        projects.isNotEmpty() -> {
+                            projects.forEachIndexed { i, proj ->
+                                SwitchPreference(
+                                    checked = proj in prefs.mutedProjects,
+                                    onCheckedChange = { v -> update { p -> p.copy(mutedProjects = if (v) p.mutedProjects + proj else p.mutedProjects - proj) } },
+                                    title = proj,
+                                    cardListPosition = cardListPositionOf(i, projects.size),
+                                )
+                            }
+                        }
+                        !online && projectsState is io.github.tianli0.switchtether.ui.common.Loadable.Loading -> {
+                            io.github.suqi8.coui.kmp.basic.BasicComponent(title = stringResource(R.string.notif_muted_projects_offline), cardListPosition = CardListPosition.Full)
+                        }
+                        projectsState is io.github.tianli0.switchtether.ui.common.Loadable.Loading -> {
+                            io.github.suqi8.coui.kmp.basic.BasicComponent(title = stringResource(R.string.notif_muted_projects_loading), cardListPosition = CardListPosition.Full)
+                        }
+                        projectsState is io.github.tianli0.switchtether.ui.common.Loadable.Failed -> {
+                            io.github.suqi8.coui.kmp.basic.BasicComponent(
+                                title = stringResource(R.string.notif_muted_projects_failed),
+                                endActions = {
+                                    io.github.tianli0.coui17.patterns.SmallButton(stringResource(R.string.action_retry), { projectsRetry++ })
+                                },
+                                cardListPosition = CardListPosition.Full,
+                            )
+                        }
+                        else -> {
+                            io.github.suqi8.coui.kmp.basic.BasicComponent(title = stringResource(R.string.notif_muted_projects_empty), cardListPosition = CardListPosition.Full)
+                        }
                     }
                 }
             }
@@ -779,13 +816,11 @@ private fun QuietTimeSheet(title: String?, minutes: Int?, onDismiss: () -> Unit,
         show = minutes != null,
         title = shownTitle,
         onDismissRequest = onDismiss,
-        endAction = {
-            io.github.suqi8.coui.kmp.layout.SheetActionCapsule(
-                text = stringResource(R.string.action_done),
-                enabled = minutes != null,
-                onClick = { onPick(value) },
-            )
-        },
+        confirm = io.github.tianli0.coui17.patterns.SheetConfirm(
+            text = stringResource(R.string.action_done),
+            enabled = minutes != null,
+            onClick = { onPick(value) },
+        ),
     ) {
         Box(Modifier.fillMaxWidth().padding(bottom = 24.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
             io.github.suqi8.coui.kmp.basic.TimePicker(

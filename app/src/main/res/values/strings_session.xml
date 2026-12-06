@@ -272,4 +272,21 @@
         <item quantity="other">%1$d more running</item>
     </plurals>
     <string name="file_mention_searching">Searching files…</string>
+    <string name="render_proposed_plan">Proposed plan</string>
+    <string name="render_system_compacted">Conversation compacted</string>
+    <string name="render_system_review">Code review started</string>
+    <string name="render_system_review_detail">Code review · %1$s</string>
+    <string name="render_system_goal">Goal · %1$s</string>
+    <string name="render_system_goal_paused">Goal paused · %1$s</string>
+    <string name="render_system_goal_cleared">Goal cleared</string>
+    <string name="render_system_auto_review_running">Auto-reviewing permission…</string>
+    <string name="render_system_auto_review_approved">Auto-approved</string>
+    <string name="render_system_auto_review_denied">Auto-review denied</string>
+    <string name="render_system_auto_review_failed">Auto-review failed</string>
+    <string name="render_system_model_rerouted">Model switched · %1$s</string>
+    <string name="render_system_hook">Hook · %1$s</string>
+    <string name="render_system_retry">Retrying…</string>
+    <string name="render_command_output">Command output</string>
+    <string name="render_approval_grant_root">Write scope: %1$s</string>
+    <string name="render_approval_files">Files to change</string>
 </resources>

@@ -224,7 +224,7 @@ class TerminalViewModel(
                 override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
                     webSocket.close(1000, null)
                     if (gen != streamGen) return
-                    if (code == 4401) stepUpExpired() else _state.update { it.copy(link = TermLink.CLOSED) }
+                    if (code == 4401) stepUpExpired() else _state.update { it.copy(link = TermLink.CLOSED, ctrl = false, alt = false) }
                 }
 
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
@@ -233,7 +233,7 @@ class TerminalViewModel(
                     if (response?.code == 403 && body?.contains(ErrorCodes.STEP_UP_REQUIRED) == true) {
                         stepUpExpired()
                     } else {
-                        _state.update { it.copy(link = TermLink.CLOSED, error = response?.let { r -> "HTTP ${r.code} ${body.orEmpty().take(160)}" } ?: ConnectionManager.describe(t)) }
+                        _state.update { it.copy(link = TermLink.CLOSED, ctrl = false, alt = false, error = response?.let { r -> "HTTP ${r.code} ${body.orEmpty().take(160)}" } ?: ConnectionManager.describe(t)) }
                     }
                 }
             }, sinceVersion)
@@ -247,7 +247,7 @@ class TerminalViewModel(
         streamGen++
         ws?.cancel()
         ws = null
-        _state.update { it.copy(link = TermLink.NEEDS_STEP_UP) }
+        _state.update { it.copy(link = TermLink.NEEDS_STEP_UP, ctrl = false, alt = false) }
     }
 
     fun disconnect() {
@@ -255,7 +255,7 @@ class TerminalViewModel(
         streamGen++
         ws?.close(1000, null)
         ws = null
-        _state.update { it.copy(link = TermLink.IDLE) }
+        _state.update { it.copy(link = TermLink.IDLE, ctrl = false, alt = false) }
     }
 
     fun kill() {

@@ -848,15 +848,15 @@ fun SessionDetailContent(
                     Loadable.Loading -> if (state.notInSnapshot && !state.online) {
                         ErrorState(
                             stringResource(R.string.session_not_in_snapshot),
-                            Modifier.padding(top = topOverlay).testTag("not-in-snapshot"),
+                            Modifier.padding(top = topOverlay, bottom = composerHeight).testTag("not-in-snapshot"),
                             stringResource(R.string.session_not_in_snapshot_detail),
                             stringResource(R.string.action_retry),
                             onRetryConnection,
                         )
                     } else {
-                        LoadingState(stringResource(R.string.state_loading), Modifier.padding(top = topOverlay))
+                        LoadingState(stringResource(R.string.state_loading), Modifier.padding(top = topOverlay, bottom = composerHeight))
                     }
-                    is Loadable.Failed -> ErrorState(ev.error.title(), Modifier.padding(top = topOverlay), ev.error.detail, stringResource(R.string.action_retry), onReload)
+                    is Loadable.Failed -> ErrorState(ev.error.title(), Modifier.padding(top = topOverlay, bottom = composerHeight), ev.error.detail, stringResource(R.string.action_retry), onReload)
                     is Loadable.Ready -> EventList(state, usageCtx, listState, follow, onLoadOlder, onToggleSteps, onRetryOutgoing, onDeleteOutgoing, onEditOutgoing, onWithdrawOutgoing, bottomInset = composerHeight, topInset = topOverlay)
                 }
             }
@@ -894,27 +894,37 @@ fun SessionDetailContent(
                         NewMessagesPill(listState, follow, remember(state.timeline, state.outgoing, state.typing) { chatRows(state) }, composerHeight)
                     }
                 }
-                // Under the gesture handle the conversation fades into the page: text scrolling past
-                // the composer used to run sharp beneath the handle at the screen's bottom edge.
+                // Soft bottom scrim behind the floating composer so scrolled conversation text
+                // dissolves cleanly instead of bleeding through the input placeholder or controls.
                 val navBottom = androidx.compose.foundation.layout.WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                val scrimHeight = (composerHeight + 24.dp).coerceAtLeast(navBottom + 24.dp)
                 Box(
-                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(navBottom + 12.dp)
-                        .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(pageColor.copy(alpha = 0f), pageColor.copy(alpha = 0.92f)))),
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(scrimHeight)
+                        .background(
+                            androidx.compose.ui.graphics.Brush.verticalGradient(
+                                0f to pageColor.copy(alpha = 0f),
+                                0.38f to pageColor.copy(alpha = 0.80f),
+                                1f to pageColor.copy(alpha = 0.96f),
+                            ),
+                        ),
                 )
-                // The composer floats too. Nothing is laid behind it: only its own keys and field
-                // are glass, the conversation stays sharp around them (the title bar is the page's
-                // one progressive blur).
-                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { composerHeightPx = it.height }) {
+                // The composer floats over the scrim and centers on wide screens.
+                Box(
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { composerHeightPx = it.height },
+                    contentAlignment = Alignment.BottomCenter,
+                ) {
                     // One blur for the whole composer (field, keys, capsules, notes) instead of one per control.
                     io.github.tianli0.coui17.patterns.GlassGroup(Modifier.fillMaxWidth()) {
-                        Composer(
-                            state, busy, onDraft, onSend, onInterrupt, onContinue, onPickImage, onRemoveImage, onRemoveAttachment, onModelClick, onPermissionClick,
-                            permissionMenu = permissionMenu,
-                            onViewImage = { ctx.onViewImage?.invoke(it) }, onSlashCommand = onSlashCommand, onSlashPanelHeight = { slashPanelPx = it },
-                            delegation = delegation, onMentionPanelHeight = { mentionPanelPx = it },
-                            onPickFileMention = onPickFileMention, onFilePanelHeight = { filePanelPx = it },
-                            onIntake = onIntake, onDropHover = { fieldDropHover = it }, draftFlow = draftFlow,
-                        )
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
+                            Composer(
+                                state, busy, onDraft, onSend, onInterrupt, onContinue, onPickImage, onRemoveImage, onRemoveAttachment, onModelClick, onPermissionClick,
+                                permissionMenu = permissionMenu,
+                                onViewImage = { ctx.onViewImage?.invoke(it) }, onSlashCommand = onSlashCommand, onSlashPanelHeight = { slashPanelPx = it },
+                                delegation = delegation, onMentionPanelHeight = { mentionPanelPx = it },
+                                onPickFileMention = onPickFileMention, onFilePanelHeight = { filePanelPx = it },
+                                onIntake = onIntake, onDropHover = { fieldDropHover = it }, draftFlow = draftFlow,
+                            )
+                        }
                     }
                 }
             }

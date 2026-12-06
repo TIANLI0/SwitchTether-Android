@@ -253,9 +253,13 @@ private fun IntroContent(
     Spacer(Modifier.height(16.dp))
     Text(stringResource(R.string.onboarding_paste_label), style = COUITheme.textStyles.footnote1, color = COUITheme.colorScheme.onSurfaceVariantSummary)
     Spacer(Modifier.height(6.dp))
+    var clipboardEmpty by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(linkText) {
+        if (linkText.isNotEmpty()) clipboardEmpty = false
+    }
     TextInput(
         value = linkText,
-        onValueChange = onLinkTextChange,
+        onValueChange = { clipboardEmpty = false; onLinkTextChange(it) },
         modifier = Modifier.fillMaxWidth().testTag("pairing-link"),
         label = "switchtether://pair?…",
         singleLine = false,
@@ -263,6 +267,14 @@ private fun IntroContent(
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done, autoCorrectEnabled = false),
         keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { if (linkText.isNotBlank()) onSubmitLink() }),
     )
+    io.github.tianli0.switchtether.ui.common.NoticeVisibility(clipboardEmpty) {
+        Text(
+            stringResource(R.string.onboarding_clipboard_empty),
+            style = COUITheme.textStyles.footnote1,
+            color = LocalDevColors.current.warn,
+            modifier = Modifier.padding(top = 6.dp).testTag("clipboard-empty-hint"),
+        )
+    }
     Spacer(Modifier.height(8.dp))
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
         if (!linkReady) {
@@ -273,7 +285,12 @@ private fun IntroContent(
                 onClick = {
                     val cm = context.getSystemService(android.content.ClipboardManager::class.java)
                     val clip = cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()
-                    if (!clip.isNullOrEmpty()) onLinkTextChange(clip)
+                    if (!clip.isNullOrEmpty()) {
+                        clipboardEmpty = false
+                        onLinkTextChange(clip)
+                    } else {
+                        clipboardEmpty = true
+                    }
                 },
                 modifier = Modifier.testTag("paste-link"),
             )
@@ -354,7 +371,13 @@ private fun ConfirmContent(link: PairingLink, deviceSecure: Boolean, onPair: () 
     Text(stringResource(R.string.confirm_fingerprint_hint), style = COUITheme.textStyles.footnote1, color = COUITheme.colorScheme.onSurfaceVariantSummary)
     if (!deviceSecure) {
         Spacer(Modifier.height(10.dp))
-        io.github.tianli0.switchtether.ui.common.WrapNotice(stringResource(R.string.onboarding_no_lock_screen), LocalDevColors.current.warn, Modifier.clip(SquircleShape(10.dp)))
+        Card(Modifier.fillMaxWidth()) {
+            Row(Modifier.padding(14.dp), verticalAlignment = Alignment.Top) {
+                Box(Modifier.padding(top = 6.dp).size(8.dp).clip(SquircleShape(4.dp)).background(LocalDevColors.current.warn))
+                Spacer(Modifier.width(10.dp))
+                Text(stringResource(R.string.onboarding_no_lock_screen), style = COUITheme.textStyles.body2, color = COUITheme.colorScheme.onSurface)
+            }
+        }
     }
     Spacer(Modifier.height(20.dp))
     StepButtons(
@@ -437,7 +460,8 @@ private fun CodeContent(
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Field(stringResource(R.string.field_desktop), state.desktopName ?: state.host.orEmpty())
-                Field(stringResource(R.string.field_addresses), "${state.host}:${state.port}")
+                val hostFormatted = state.host.orEmpty().let { h -> if (h.contains(':')) "[$h]" else h }
+                Field(stringResource(R.string.field_addresses), "$hostFormatted:${state.port}")
                 state.fingerprint?.let { Field(stringResource(R.string.field_fingerprint), Fingerprints.grouped(it), mono = true) }
             }
         }
@@ -465,7 +489,13 @@ private fun CodeContent(
     }
     if (!deviceSecure) {
         Spacer(Modifier.height(10.dp))
-        io.github.tianli0.switchtether.ui.common.WrapNotice(stringResource(R.string.onboarding_no_lock_screen), LocalDevColors.current.warn, Modifier.clip(SquircleShape(10.dp)))
+        Card(Modifier.fillMaxWidth()) {
+            Row(Modifier.padding(14.dp), verticalAlignment = Alignment.Top) {
+                Box(Modifier.padding(top = 6.dp).size(8.dp).clip(SquircleShape(4.dp)).background(LocalDevColors.current.warn))
+                Spacer(Modifier.width(10.dp))
+                Text(stringResource(R.string.onboarding_no_lock_screen), style = COUITheme.textStyles.body2, color = COUITheme.colorScheme.onSurface)
+            }
+        }
     }
     Spacer(Modifier.height(20.dp))
     StepButtons(

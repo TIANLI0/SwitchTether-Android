@@ -62,11 +62,12 @@ fun sessionListRows(
     projectFilter: String? = null,
 ): List<SessionListRow> {
     val (live, past) = visible.partition { it.isLive }
-    val (idle, working) = live.partition { it.isIdle() }
+    val (attention, notWaiting) = live.partition { it.status == "waiting" || it.waitingFor != null }
+    val (idle, working) = notWaiting.partition { it.isIdle() }
     val sections = when (scope) {
         SessionScope.HISTORY -> listOf("history" to past)
-        SessionScope.LIVE -> listOf("running" to working, "idle" to idle)
-        SessionScope.ALL -> listOf("running" to working, "idle" to idle, "history" to past)
+        SessionScope.LIVE -> listOf("attention" to attention, "running" to working, "idle" to idle)
+        SessionScope.ALL -> listOf("attention" to attention, "running" to working, "idle" to idle, "history" to past)
     }
     val byProject = projectFilter == null && scope != SessionScope.LIVE
     val showHeaders = sections.count { it.second.isNotEmpty() } > 1 || scope != SessionScope.HISTORY

@@ -14,7 +14,7 @@ import kotlinx.serialization.json.JsonObject
  */
 object SubagentInternals {
     /** Tool calls that start a sub-agent (Claude Code, Codex, OpenCode, DeepSeek Harness). */
-    private val SPAWN_TOOLS = setOf("agent", "task", "spawn_agent")
+    private val SPAWN_TOOLS = setOf("agent", "task", "spawn_agent", "spawnagent")
 
     /** Raised inside a sub-agent but waiting for the user: these stay. */
     private val ACTIONABLE = setOf(EventKinds.APPROVAL_REQUEST, EventKinds.QUESTION)

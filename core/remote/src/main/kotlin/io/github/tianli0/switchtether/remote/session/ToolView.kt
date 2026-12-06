@@ -150,9 +150,9 @@ object ToolView {
                 add(Label.SKILL, text("skill", "name", "command")?.let { Value.Text(it, mono = true) })
                 add(Label.ARGUMENTS, text("args", "arguments")?.let { Value.Text(it) })
             }
-            lower == "sendmessage" || lower == "send_input" || lower == "send_message" -> {
+            lower == "sendmessage" || lower == "send_input" || lower == "sendinput" || lower == "send_message" -> {
                 add(Label.RECIPIENT, text("to", "id", "agent_id", "target")?.let { Value.Text(it, mono = true) })
-                add(Label.MESSAGE, text("message", "content", "summary")?.let { Value.Markdown(it) })
+                add(Label.MESSAGE, text("message", "content", "summary", "prompt")?.let { Value.Markdown(it) })
             }
             lower == "todowrite" || lower == "update_plan" || lower == "todo_write" || lower == "todo" || lower == "todowrite_tool" -> {
                 val items = (take("todos", "plan", "items")?.second as? JsonArray)?.mapNotNull { e ->
@@ -163,7 +163,7 @@ object ToolView {
                 if (items.isNotEmpty()) add(Label.TODOS, Value.Todos(items))
                 take("explanation")?.let { (_, v) -> scalar(v)?.takeIf { it.isNotBlank() }?.let { add(Label.DESCRIPTION, Value.Markdown(it)) } }
             }
-            lower in setOf("agent", "task", "spawn_agent") || (category == "task" && input["prompt"] != null) -> {
+            lower in setOf("agent", "task", "spawn_agent", "spawnagent") || (category == "task" && input["prompt"] != null) -> {
                 add(Label.DESCRIPTION, text("description", "task_name")?.let { Value.Text(it) })
                 add(Label.AGENT_TYPE, text("subagent_type", "subagentType", "agent_type")?.let { Value.Text(it) })
                 add(Label.MODEL, text("model")?.let { Value.Text(it) })
@@ -181,7 +181,7 @@ object ToolView {
                 text("id")
                 take("allowed_domains")?.let { (_, v) -> list(v)?.takeIf { it.isNotEmpty() }?.let { add(Label.ALLOWED_DOMAINS, Value.Chips(it)) } }
                 take("blocked_domains")?.let { (_, v) -> list(v)?.takeIf { it.isNotEmpty() }?.let { add(Label.BLOCKED_DOMAINS, Value.Chips(it)) } }
-                take("mode", "type", "numResults", "tokensNum")
+                take("mode", "type", "numResults", "tokensNum", "status")
             }
             lower in setOf("webfetch", "web_fetch") -> {
                 add(Label.URL, text("url", "Url", "URL")?.let { Value.Link(it) })
@@ -257,7 +257,7 @@ object ToolView {
             "read", "read_file", "view_file", "view_image" -> "read"
             "edit", "multiedit", "notebookedit" -> "edit"
             "write" -> "write"
-            "agent", "task", "spawn_agent", "manage_task" -> "task"
+            "agent", "task", "spawn_agent", "spawnagent", "manage_task" -> "task"
             else -> null
         }
     }
@@ -345,6 +345,7 @@ object ToolView {
                 else if (input?.str("output_mode") == "files_with_matches" || name == "Grep" || COUNT_NOTE.matches(t.lineSequence().first())) fileList(t) else null
             }
         }
+        if (category == "search" && looksLikeFileList(t)) return fileList(t)
         if (lower == "skill" || lower == "sendmessage" || lower == "todowrite" || lower == "subagenthandback") return Output.Markdown(t)
         return null
     }
@@ -411,6 +412,18 @@ object ToolView {
     private fun notes(list: List<String>): String? = list.filterNot { COUNT_NOTE.matches(it) }.joinToString(" ").ifEmpty { null }
 
     private val NOTE = Regex("""^(Found \d+ (files?|total occurrences?.*)|No (files|matches) found|\(Results are truncated.*\)|.*\d+ (more )?(files|results) (truncated|omitted).*)\.?$""", RegexOption.IGNORE_CASE)
+
+    private fun looksLikeFileList(t: String): Boolean {
+        val lines = t.lines().map { it.trim() }.filter { it.isNotEmpty() && !NOTE.matches(it) }
+        if (lines.isEmpty()) return false
+        return lines.take(20).all { line ->
+            ('\t' !in line) && !line.startsWith("total ") && (
+                '/' in line || '\\' in line || FILE_EXT_LINE.matches(line)
+                ) && line.length <= 240
+        }
+    }
+
+    private val FILE_EXT_LINE = Regex("""^[^\s:]+\.[A-Za-z0-9]{1,10}$""")
 
     private fun fileList(t: String): Output.Files {
         val notes = ArrayList<String>()

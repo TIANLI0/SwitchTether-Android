@@ -1,5 +1,18 @@
 package io.github.tianli0.switchtether.ui.sessions
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.border
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
+import io.github.suqi8.coui.kmp.basic.ExpandArrow
+import io.github.suqi8.coui.kmp.squircle.SquircleShape
+import io.github.tianli0.coui17.patterns.LoadingState
+import io.github.tianli0.coui17.patterns.SheetConfirm
 import io.github.tianli0.switchtether.ui.icons.CategoryRowIcon
 import io.github.tianli0.switchtether.ui.icons.RowCategory
 
@@ -525,18 +538,18 @@ fun NewSessionContent(
 ) {
     val dev = LocalDevColors.current
     var options by rememberSaveable { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
-        TabRowWithContour(
-            tabs = state.agents.map { io.github.tianli0.switchtether.ui.common.Formatters.agentLabel(it) },
-            selectedTabIndex = state.agents.indexOf(state.agent).coerceAtLeast(0),
-            onTabSelected = { onAgent(state.agents[it]) },
-            commitOnRelease = true,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 4.dp),
+    Column(Modifier.fillMaxWidth().padding(bottom = 20.dp)) {
+        SectionHeader(stringResource(R.string.new_session_agent))
+        AgentPickerStrip(
+            agents = state.agents,
+            selected = state.agent,
+            onSelect = onAgent,
+            modifier = Modifier.padding(bottom = 14.dp),
         )
         if (state.agent == "dsh" && onOpenDshWeb != null) {
-            Box(Modifier.padding(top = 12.dp)) { io.github.tianli0.switchtether.ui.workspace.DshWebNewSessionRow(onOpenDshWeb) }
+            Box(Modifier.padding(bottom = 8.dp)) { io.github.tianli0.switchtether.ui.workspace.DshWebNewSessionRow(onOpenDshWeb) }
         }
-        SmallTitle(stringResource(R.string.new_session_cwd))
+        SectionHeader(stringResource(R.string.new_session_cwd))
         val shownCwd = state.effectiveCwd
         val others = state.recent.filter { it.path != shownCwd }
         GroupCard(bottom = if (others.isNotEmpty()) 10.dp else 16.dp) {
@@ -552,44 +565,41 @@ fun NewSessionContent(
         if (others.isNotEmpty()) {
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = PageDefaults.CardGutter),
                 modifier = Modifier.padding(bottom = 16.dp),
             ) {
-                items(others, key = { it.path }) { r -> Chip(selected = false, onClick = { onSelect(r.path) }, label = r.name, modifier = Modifier.animateItem()) }
+                items(others, key = { it.path }) { r ->
+                    RecentFolderPill(
+                        name = r.name,
+                        onClick = { onSelect(r.path) },
+                        modifier = Modifier.animateItem(),
+                    )
+                }
             }
         }
-        // What to do comes right after where: the first message is what most launches need, so it
-        // is not pushed down by the list of earlier conversations.
-        TextInput(
+        // ColorOS 17 card multi-line input: sits in a GroupCard with normal-weight body1 text
+        // (no legacy hairline rectangle or bold input text) while preserving CJK IME composition.
+        SectionHeader(stringResource(R.string.new_session_prompt))
+        NewSessionPromptCard(
             value = state.prompt,
             onValueChange = onPrompt,
-            label = stringResource(if (state.resume != null) R.string.new_session_prompt_continue_hint else R.string.new_session_prompt_hint),
-            singleLine = false,
-            maxLines = 5,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp).testTag("new-session-prompt"),
+            placeholder = stringResource(if (state.resume != null) R.string.new_session_prompt_continue_hint else R.string.new_session_prompt_hint),
+            modifier = Modifier.padding(bottom = 16.dp),
         )
         val resumable = state.resumable
         if (resumable.isNotEmpty()) {
             // Continuing is the exception: one row saying what will happen, the choices fold out of it.
             var showResume by rememberSaveable { mutableStateOf(false) }
-            val resumeTurn by androidx.compose.animation.core.animateFloatAsState(if (showResume) 180f else 0f, label = "resume-chevron")
             val resumeExpanded = stringResource(R.string.state_expanded)
             val resumeCollapsed = stringResource(R.string.state_collapsed)
             val count = resumable.size + 1
-            GroupCard(bottom = 16.dp) {
+            GroupCard(bottom = 12.dp) {
                 BasicComponent(
                     title = stringResource(R.string.new_session_resume),
                     summary = state.resume?.let { io.github.tianli0.switchtether.domain.SessionNaming.rowTitle(sessionDisplayTitle(it)) }
                         ?: stringResource(R.string.new_session_resume_none),
                     startAction = { CategoryRowIcon(RowCategory.Sessions) },
-                    endActions = {
-                        io.github.suqi8.coui.kmp.basic.Icon(
-                            AppIcons.ChevronDown,
-                            contentDescription = null,
-                            tint = COUITheme.colorScheme.onSurfaceVariantSummary,
-                            modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = resumeTurn },
-                        )
-                    },
+                    endActions = { ExpandArrow(expanded = showResume, durationMillis = 300) },
                     onClick = { showResume = !showResume },
                     cardListPosition = if (showResume) CardListPosition.Head else CardListPosition.Full,
                     modifier = Modifier.testTag("resume-toggle").semantics {
@@ -619,11 +629,10 @@ fun NewSessionContent(
                 }
             }
         }
-        // Model and permission mode: rarely changed, so folded into one summary row.
+        // Model and permission mode: rarely changed, so folded into one summary row with a matching icon.
         val permLabel = permissionModeLabel(state.effectivePermissionMode ?: "default", state.agent)
         val expanded = stringResource(R.string.state_expanded)
         val collapsed = stringResource(R.string.state_collapsed)
-        val turn by androidx.compose.animation.core.animateFloatAsState(if (options) 180f else 0f, label = "options-chevron")
         GroupCard {
             BasicComponent(
                 title = stringResource(R.string.new_session_options),
@@ -631,55 +640,199 @@ fun NewSessionContent(
                     if (state.permissionModes.isNotEmpty()) permLabel else null,
                     modelEffortSummary(state.model, state.effort.takeIf { supportsEffort(state.agent) }),
                 ).joinToString(" · "),
-                endActions = {
-                    io.github.suqi8.coui.kmp.basic.Icon(
-                        AppIcons.ChevronDown,
-                        contentDescription = null,
-                        tint = COUITheme.colorScheme.onSurfaceVariantSummary,
-                        modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = turn },
-                    )
-                },
+                startAction = { CategoryRowIcon(RowCategory.Manage) },
+                endActions = { ExpandArrow(expanded = options, durationMillis = 300) },
                 onClick = { options = !options },
                 cardListPosition = CardListPosition.Full,
                 modifier = Modifier.semantics { stateDescription = if (options) expanded else collapsed },
             )
         }
         ExpandBody(options) {
-            if (state.permissionModes.isNotEmpty()) {
-                // Same list, words and "run without asking?" confirmation as inside a session.
-                SmallTitle(stringResource(R.string.tools_permission))
-                PermissionModeOptions(
-                    current = state.effectivePermissionMode ?: "default",
-                    pending = null,
-                    enabled = true,
-                    onSelect = onPermissionMode,
-                    modes = state.modelOptions?.permissionModes?.takeIf { it.isNotEmpty() }
-                        ?: state.permissionModes.map { io.github.tianli0.switchtether.remote.protocol.PermissionModeOption(it) },
+            Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                if (state.permissionModes.isNotEmpty()) {
+                    // Same list, words and "run without asking?" confirmation as inside a session.
+                    SectionHeader(stringResource(R.string.tools_permission))
+                    PermissionModeOptions(
+                        current = state.effectivePermissionMode ?: "default",
+                        pending = null,
+                        enabled = true,
+                        onSelect = onPermissionMode,
+                        modes = state.modelOptions?.permissionModes?.takeIf { it.isNotEmpty() }
+                            ?: state.permissionModes.map { io.github.tianli0.switchtether.remote.protocol.PermissionModeOption(it) },
+                        agent = state.agent,
+                    )
+                }
+                ModelEffortChooser(
                     agent = state.agent,
+                    options = state.modelOptions,
+                    model = state.model,
+                    effort = state.effort,
+                    onModel = onModel,
+                    onEffort = onEffort,
+                    recent = state.recentModels,
+                    modifier = Modifier.fillMaxWidth(),
+                    optionsLoading = state.modelOptionsLoading,
+                    optionsFailed = state.modelOptionsFailed,
+                    onRetryOptions = onRetryModels,
                 )
             }
-            ModelEffortChooser(
-                agent = state.agent,
-                options = state.modelOptions,
-                model = state.model,
-                effort = state.effort,
-                onModel = onModel,
-                onEffort = onEffort,
-                recent = state.recentModels,
-                modifier = Modifier.fillMaxWidth(),
-                optionsLoading = state.modelOptionsLoading,
-                optionsFailed = state.modelOptionsFailed,
-                onRetryOptions = onRetryModels,
-            )
         }
         // Say why Start is disabled instead of leaving a grey button.
         if (!state.canStart && !busy) {
-            Text(
-                stringResource(if (state.connection !is ConnectionState.Online) R.string.new_session_need_connection else R.string.new_session_need_folder),
-                style = COUITheme.textStyles.footnote1,
+            NoticeBanner(
+                text = stringResource(if (state.connection !is ConnectionState.Online) R.string.new_session_need_connection else R.string.new_session_need_folder),
                 color = dev.warn,
-                modifier = Modifier.padding(horizontal = PageDefaults.TextGutter).padding(bottom = 6.dp),
+                modifier = Modifier.padding(top = 12.dp),
             )
+        }
+    }
+}
+
+/** ColorOS 17 horizontal agent selector: squircle cards with each agent's own mark and crisp selection ring. */
+@Composable
+private fun AgentPickerStrip(
+    agents: List<String>,
+    selected: String,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val dark = LocalDevColors.current.isDark
+    val scheme = COUITheme.colorScheme
+    LazyRow(
+        modifier = modifier.fillMaxWidth(),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = PageDefaults.CardGutter),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        items(agents, key = { it }) { agent ->
+            val isSelected = agent == selected
+            val fill by animateColorAsState(
+                targetValue = if (isSelected) scheme.primary.copy(alpha = if (dark) 0.18f else 0.10f) else scheme.surfaceContainer,
+                label = "agent-fill",
+            )
+            val border by animateColorAsState(
+                targetValue = if (isSelected) scheme.primary else Color.Transparent,
+                label = "agent-border",
+            )
+            val shape = SquircleShape(18.dp)
+            Row(
+                modifier = Modifier
+                    .clip(shape)
+                    .background(fill)
+                    .border(1.5.dp, border, shape)
+                    .clickable(role = Role.RadioButton) { onSelect(agent) }
+                    .semantics { this.selected = isSelected }
+                    .testTag("agent-$agent")
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                io.github.tianli0.switchtether.ui.common.AgentBadge(agent, size = 24.dp)
+                Spacer(Modifier.size(8.dp))
+                Text(
+                    text = io.github.tianli0.switchtether.ui.common.Formatters.agentLabel(agent),
+                    style = COUITheme.textStyles.body2,
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (isSelected) scheme.primary else scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+/** Crisp ColorOS quick-pick pill for a recently used folder. */
+@Composable
+private fun RecentFolderPill(name: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val shape = SquircleShape(14.dp)
+    Row(
+        modifier = modifier
+            .clip(shape)
+            .background(COUITheme.colorScheme.surfaceContainer)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        io.github.suqi8.coui.kmp.basic.Icon(
+            AppIcons.Files,
+            contentDescription = null,
+            tint = COUITheme.colorScheme.onSurfaceSecondary,
+            modifier = Modifier.size(14.dp),
+        )
+        Spacer(Modifier.size(6.dp))
+        Text(
+            text = name,
+            style = COUITheme.textStyles.footnote1,
+            fontWeight = FontWeight.Medium,
+            color = COUITheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/**
+ * ColorOS 17 card multi-line input (`COUICardMultiInputView` geometry): sits inside a [GroupCard]
+ * with normal-weight body1 text and keeps selection / CJK IME composition via [TextFieldValue].
+ */
+@Composable
+private fun NewSessionPromptCard(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = COUITheme.colorScheme
+    var tfv by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
+    var lastExternal by remember { mutableStateOf(value) }
+    if (value != lastExternal) {
+        lastExternal = value
+        if (value != tfv.text) tfv = TextFieldValue(value, TextRange(value.length))
+    }
+    GroupCard(modifier = modifier, bottom = 0.dp) {
+        Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 14.dp)) {
+            if (tfv.text.isEmpty()) {
+                Text(
+                    text = placeholder,
+                    style = COUITheme.textStyles.body1,
+                    color = scheme.onSurfaceVariantSummary,
+                    modifier = Modifier.padding(end = 28.dp),
+                )
+            }
+            BasicTextField(
+                value = tfv,
+                onValueChange = {
+                    tfv = it
+                    if (it.text != value) onValueChange(it.text)
+                },
+                textStyle = COUITheme.textStyles.body1.copy(color = scheme.onSurface),
+                cursorBrush = SolidColor(scheme.primary),
+                minLines = 3,
+                maxLines = 6,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(end = if (tfv.text.isNotEmpty()) 32.dp else 0.dp)
+                    .testTag("new-session-prompt"),
+            )
+            if (tfv.text.isNotEmpty()) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .size(28.dp)
+                        .clip(androidx.compose.foundation.shape.CircleShape)
+                        .clickable(role = Role.Button, onClickLabel = stringResource(R.string.action_close)) {
+                            tfv = TextFieldValue("")
+                            onValueChange("")
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    io.github.suqi8.coui.kmp.basic.Icon(
+                        AppIcons.Close,
+                        contentDescription = stringResource(R.string.action_close),
+                        tint = scheme.onSurfaceVariantSummary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
         }
     }
 }
@@ -721,7 +874,7 @@ fun PickFolderScreen(onBack: () -> Unit) {
         // Inside a folder the page is named after it, and the title bar's action picks that folder:
         // no full-width button under the list (and no disabled one while browsing the locations).
         title = listing?.path?.let(::folderName) ?: stringResource(R.string.new_session_cwd),
-        onBack = done,
+        onBack = goBack,
         large = false,
         actions = {
             if (listing != null) {
@@ -742,7 +895,7 @@ fun PickFolderScreen(onBack: () -> Unit) {
             LazyColumn(Modifier.weight(1f).fillMaxWidth().pageScroll(), state = io.github.tianli0.switchtether.ui.common.rememberPageListState(), contentPadding = pageListPadding()) {
                 when (val l = state.listing) {
                     null -> when (val roots = state.roots) {
-                        Loadable.Loading -> item { Text(stringResource(R.string.state_loading), color = dev.gutter, modifier = Modifier.padding(16.dp)) }
+                        Loadable.Loading -> item { LoadingState(stringResource(R.string.state_loading)) }
                         is Loadable.Failed -> item {
                             GroupCard {
                                 BasicComponent(
@@ -756,11 +909,11 @@ fun PickFolderScreen(onBack: () -> Unit) {
                         is Loadable.Ready -> {
                             val recent = state.recent
                             if (recent.isNotEmpty()) {
-                                item(key = "recent-h") { SmallTitle(stringResource(R.string.new_session_recent_folders)) }
+                                item(key = "recent-h") { SectionHeader(stringResource(R.string.new_session_recent_folders)) }
                                 itemsIndexed(recent, key = { _, r -> "recent:" + r.path }) { i, r ->
                                     FolderRow(r.name, r.path, false, cardListPositionOf(i, recent.size)) { vm.browse(r.path) }
                                 }
-                                item(key = "roots-h") { SmallTitle(stringResource(R.string.new_session_all_locations)) }
+                                item(key = "roots-h") { SectionHeader(stringResource(R.string.new_session_all_locations)) }
                             }
                             val rootsShown = roots.value.filter { r -> recent.none { samePath(it.path, r.path) } }
                             itemsIndexed(rootsShown, key = { _, r -> "root:" + r.path }) { i, r ->
@@ -770,7 +923,7 @@ fun PickFolderScreen(onBack: () -> Unit) {
                             }
                         }
                     }
-                    Loadable.Loading -> item { Text(stringResource(R.string.state_loading), color = dev.gutter, modifier = Modifier.padding(16.dp)) }
+                    Loadable.Loading -> item { LoadingState(stringResource(R.string.state_loading)) }
                     is Loadable.Failed -> item {
                         GroupCard {
                             BasicComponent(
@@ -812,7 +965,13 @@ fun PickFolderScreen(onBack: () -> Unit) {
                                         expanded = filterExpanded,
                                         onExpandedChange = { filterExpanded = it },
                                         outsideEndAction = {
-                                            io.github.suqi8.coui.kmp.basic.SearchBarActionButton(stringResource(R.string.action_cancel), onClick = { filterExpanded = false })
+                                            io.github.suqi8.coui.kmp.basic.SearchBarActionButton(
+                                                stringResource(R.string.action_cancel),
+                                                onClick = {
+                                                    filter = ""
+                                                    filterExpanded = false
+                                                },
+                                            )
                                         },
                                         modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
                                     ) {}
@@ -855,13 +1014,13 @@ fun PickFolderScreen(onBack: () -> Unit) {
  * group's outer edges (large folders stay smooth instead of composing every row at once).
  */
 @Composable
-private fun FolderRow(name: String, path: String?, sensitive: Boolean, position: CardListPosition, icon: androidx.compose.ui.graphics.vector.ImageVector = AppIcons.Files, onClick: () -> Unit) {
+private fun FolderRow(name: String, path: String?, sensitive: Boolean, position: CardListPosition, icon: androidx.compose.ui.graphics.vector.ImageVector? = null, onClick: () -> Unit) {
     val dev = LocalDevColors.current
     LazyGroupRow(position) {
         BasicComponent(
             title = name,
             summary = path,
-            startAction = { RowIcon(icon) },
+            startAction = { if (icon != null) RowIcon(icon) else CategoryRowIcon(RowCategory.Folder) },
             endActions = if (sensitive) ({ StatusPill(stringResource(R.string.new_session_sensitive), dev.warn) }) else null,
             onClick = onClick,
             cardListPosition = position,
@@ -898,14 +1057,12 @@ fun NewSessionSheet(show: Boolean, onDismiss: () -> Unit, onPickFolder: () -> Un
         // Always the full height: switching the agent tab changes what the form holds (Harness's web
         // row, earlier conversations to continue, model options), and a wrapping panel jumped each time.
         fullHeight = true,
-        endAction = {
-            SheetActionCapsule(
-                text = stringResource(if (busy != null) R.string.state_loading else R.string.new_session_start_short),
-                enabled = show && state.canStart && busy == null,
-                modifier = Modifier.testTag("start-session"),
-                onClick = { vm.start(startLabel) },
-            )
-        },
+        confirm = SheetConfirm(
+            text = stringResource(if (busy != null) R.string.state_loading else R.string.new_session_start_short),
+            enabled = show && state.canStart && busy == null,
+            testTag = "start-session",
+            onClick = { vm.start(startLabel) },
+        ),
     ) {
         // A fling that runs back up to the top of the options ends there: its leftover must not reach
         // the sheet, which took it as a drag down and closed (losing the typed prompt). A finger
@@ -949,7 +1106,7 @@ fun NewSessionSheet(show: Boolean, onDismiss: () -> Unit, onPickFolder: () -> Un
         }
         Box(Modifier.fillMaxWidth().nestedScroll(keepFlingInside).contentDropTarget(onHover = { dropHover = it }, onDrop = onDrop)) {
             // The panel has a fixed (full) height; the form scrolls inside it when it is longer.
-            Column(Modifier.verticalScroll(rememberPageScrollState(), flingBehavior = io.github.tianli0.coui17.patterns.pageFlingBehavior())) {
+            Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState(), flingBehavior = io.github.tianli0.coui17.patterns.pageFlingBehavior())) {
                 if (heldFiles > 0) {
                     io.github.tianli0.coui17.patterns.NoticeBanner(
                         text = androidx.compose.ui.res.pluralStringResource(R.plurals.new_session_drop_files, heldFiles, heldFiles),
