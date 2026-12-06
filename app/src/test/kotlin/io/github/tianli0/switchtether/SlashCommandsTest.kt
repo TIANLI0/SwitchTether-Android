@@ -5,6 +5,7 @@ import io.github.tianli0.switchtether.ui.sessions.SlashAction
 import io.github.tianli0.switchtether.ui.sessions.SlashEntry
 import io.github.tianli0.switchtether.ui.sessions.builtinSlashCommands
 import io.github.tianli0.switchtether.ui.sessions.filterSlashCommands
+import io.github.tianli0.switchtether.ui.sessions.forAgent
 import io.github.tianli0.switchtether.ui.sessions.mergeSlashCommands
 import io.github.tianli0.switchtether.ui.sessions.slashActionAvailable
 import io.github.tianli0.switchtether.ui.sessions.slashActionFor
@@ -61,8 +62,12 @@ class SlashCommandsTest {
         assertEquals(expected, names(builtinSlashCommands("claude_code")))
         assertEquals(expected, names(builtinSlashCommands("claude")))
         builtinSlashCommands("claude_code").forEach { assertNotNull("${it.name} has a description", it.descriptionRes) }
-        assertEquals(listOf("model", "permissions", "context", "mcp", "rename", "help"), names(builtinSlashCommands("codex")))
+        assertEquals(listOf("goal", "model", "permissions", "context", "mcp", "rename", "help"), names(builtinSlashCommands("codex")))
         assertEquals(listOf("model", "permissions", "context", "mcp", "rename", "export", "help"), names(builtinSlashCommands("agy")))
+        val codexMerged = forAgent(mergeSlashCommands(builtinSlashCommands("codex"), listOf(SlashCommand("goal", "Goal", "<objective>"))), "codex")
+        assertEquals(SlashAction.GOAL, slashActionFor(codexMerged.first { it.name == "goal" }))
+        val agyMerged = forAgent(mergeSlashCommands(builtinSlashCommands("agy"), listOf(SlashCommand("goal", "Run long task", ""))), "agy")
+        assertEquals(SlashAction.INSERT, slashActionFor(agyMerged.first { it.name == "goal" }))
         assertTrue(builtinSlashCommands("gemini").isEmpty())
         assertTrue(builtinSlashCommands(null).isEmpty())
     }

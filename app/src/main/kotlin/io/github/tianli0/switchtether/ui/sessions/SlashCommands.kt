@@ -47,6 +47,7 @@ enum class SlashAction {
     SIDE_QUESTION,
     MCP,
     PLAN,
+    GOAL,
     HELP,
 }
 
@@ -60,6 +61,7 @@ fun supportsSlashCommands(agent: String?): Boolean =
  * desktop (`claude/commands` of a Codex session), which runs them through Codex's app-server.
  */
 private val CODEX_BUILTINS: List<SlashEntry> = listOf(
+    SlashEntry("goal", descriptionRes = R.string.slash_goal, action = SlashAction.GOAL),
     SlashEntry("model", descriptionRes = R.string.slash_model),
     SlashEntry("permissions", descriptionRes = R.string.slash_permissions),
     SlashEntry("context", descriptionRes = R.string.slash_context),
@@ -69,7 +71,7 @@ private val CODEX_BUILTINS: List<SlashEntry> = listOf(
 )
 
 /** Names that are the phone's own screen for a Codex session; every other Codex command is a message. */
-private val CODEX_PHONE_SIDE = setOf("model", "permissions", "context", "mcp", "rename", "help")
+private val CODEX_PHONE_SIDE = setOf("goal", "model", "permissions", "context", "mcp", "rename", "help")
 
 /**
  * Antigravity (`agy`): the phone's own screens (model, permissions, context, MCP, rename, export,
@@ -265,6 +267,7 @@ val SessionDetailState.slashCommands: List<SlashEntry>
                     SlashAction.CONTEXT -> hasSessionTool(io.github.tianli0.switchtether.remote.session.ClaudeTools.CONTEXT_USAGE)
                     SlashAction.MCP -> hasSessionTool(io.github.tianli0.switchtether.remote.session.ClaudeTools.MCP_STATUS)
                     SlashAction.PLAN -> hasSessionTool(io.github.tianli0.switchtether.remote.session.ClaudeTools.PLAN)
+                    SlashAction.GOAL -> canSend
                     SlashAction.EXPORT -> hasSessionTool(io.github.tianli0.switchtether.remote.session.ClaudeTools.EXPORT)
                     SlashAction.RENAME -> hasSessionTool(io.github.tianli0.switchtether.remote.session.ClaudeTools.RENAME)
                     SlashAction.SIDE_QUESTION -> hasSessionTool(io.github.tianli0.switchtether.remote.session.ClaudeTools.SIDE_QUESTION)

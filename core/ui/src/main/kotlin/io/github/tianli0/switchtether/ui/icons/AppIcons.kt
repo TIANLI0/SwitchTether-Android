@@ -55,7 +55,10 @@ import com.adamglin.phosphoricons.regular.Broadcast
 import com.adamglin.phosphoricons.fill.Broadcast as BroadcastFill
 import com.adamglin.phosphoricons.regular.Question
 import com.adamglin.phosphoricons.regular.Stack
+import com.adamglin.phosphoricons.regular.Pause
+import com.adamglin.phosphoricons.regular.Play
 import com.adamglin.phosphoricons.regular.StopCircle
+import com.adamglin.phosphoricons.regular.Target
 import com.adamglin.phosphoricons.regular.TerminalWindow
 import com.adamglin.phosphoricons.regular.Trash
 import com.adamglin.phosphoricons.regular.UploadSimple
@@ -103,6 +106,9 @@ object AppIcons {
     val AddCircle: ImageVector get() = PhosphorIcons.Regular.PlusCircle
     val Info: ImageVector get() = PhosphorIcons.Regular.Info
     val Send: ImageVector get() = PhosphorIcons.Fill.PaperPlaneRightFill
+    val Goal: ImageVector get() = PhosphorIcons.Regular.Target
+    val GoalPause: ImageVector get() = PhosphorIcons.Regular.Pause
+    val GoalResume: ImageVector get() = PhosphorIcons.Regular.Play
     val Interrupt: ImageVector get() = PhosphorIcons.Regular.StopCircle
     val More: ImageVector get() = PhosphorIcons.Regular.DotsThreeVertical
     val Copy: ImageVector get() = PhosphorIcons.Regular.Copy

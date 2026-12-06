@@ -381,6 +381,7 @@ fun SessionDetailScreen(
     // Slash commands: what the phone does itself opens here; the rest is a message (view model).
     var showSlashHelp by rememberSaveable { mutableStateOf(false) }
     var showSlashRename by rememberSaveable { mutableStateOf(false) }
+    var showGoalSheet by rememberSaveable { mutableStateOf(false) }
     // Hidden while the tools are gone (offline, process ended): it must not pop up again by itself later.
     val canRename = state.hasSessionTool(io.github.tianli0.switchtether.remote.session.ClaudeTools.RENAME)
     LaunchedEffect(canRename) { if (!canRename) showSlashRename = false }
@@ -400,6 +401,10 @@ fun SessionDetailScreen(
             SlashAction.HELP -> {
                 dismissIme()
                 showSlashHelp = true
+            }
+            SlashAction.GOAL -> {
+                dismissIme()
+                showGoalSheet = true
             }
             // Context, plan, MCP, export and the side question are sections of the session tools page.
             SlashAction.OPEN_TOOLS, SlashAction.CONTEXT, SlashAction.PLAN, SlashAction.MCP, SlashAction.EXPORT, SlashAction.SIDE_QUESTION ->
@@ -561,6 +566,18 @@ fun SessionDetailScreen(
         } else null,
         onIntake = intake,
         onPickFileMention = vm::pickFileMention,
+        onGoalClick = {
+            dismissIme()
+            showGoalSheet = true
+        },
+        onGoalCommand = { cmd -> vm.send(directText = cmd) },
+    )
+    CodexGoalSheet(
+        show = showGoalSheet,
+        goal = state.codexGoal,
+        canControl = state.canSend,
+        onCommand = { cmd -> vm.send(directText = cmd) },
+        onDismiss = { showGoalSheet = false },
     )
     val endLabel = stringResource(R.string.session_end)
     ConfirmDialog(
@@ -701,6 +718,10 @@ fun SessionDetailContent(
     draftFlow: kotlinx.coroutines.flow.StateFlow<String>? = null,
     /** Picked a file from the composer `#file` / `@file` autocomplete panel. */
     onPickFileMention: ((FileMentionSuggestion) -> Unit)? = null,
+    /** Open the Codex thread goal sheet (from the docked Goal bar or `/goal`). */
+    onGoalClick: (() -> Unit)? = null,
+    /** Run a Codex `/goal ...` command directly without touching the composer draft. */
+    onGoalCommand: ((String) -> Unit)? = null,
 ) {
     val summary = state.detail.valueOrNull?.summary
     var showInfo by rememberSaveable { mutableStateOf(false) }
@@ -923,6 +944,7 @@ fun SessionDetailContent(
                                 delegation = delegation, onMentionPanelHeight = { mentionPanelPx = it },
                                 onPickFileMention = onPickFileMention, onFilePanelHeight = { filePanelPx = it },
                                 onIntake = onIntake, onDropHover = { fieldDropHover = it }, draftFlow = draftFlow,
+                                onGoalClick = onGoalClick, onGoalCommand = onGoalCommand,
                             )
                         }
                     }

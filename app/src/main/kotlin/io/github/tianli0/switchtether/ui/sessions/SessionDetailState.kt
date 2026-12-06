@@ -158,6 +158,10 @@ data class SessionDetailState(
     /** Composer `#file` / `@file` autocomplete suggestions from the session's working directory. */
     val fileSuggestions: List<FileMentionSuggestion> = emptyList(),
     val fileSuggestionsLoading: Boolean = false,
+    /** Active Codex thread goal docked directly above the composer (null when unset or cleared). */
+    val codexGoal: CodexGoalState? = null,
+    /** Active plan docked directly above the composer (null when none or finished in an earlier turn). */
+    val dockedPlan: DockedPlanState? = null,
 ) {
     /** A task can be handed to another agent from this session: it has a folder and the computer is reachable. */
     val canDelegate: Boolean get() = online && !detailFromCache && delegationAgents.isNotEmpty() &&
@@ -273,10 +277,14 @@ data class SessionDetailState(
         val usageLines = usage?.turns?.mapTo(HashSet()) { it.lastEventId }
         val items = withoutRepeatedNotices(
             withoutSubagentRows(
-                log.renderItems(collapsed).filter { it.event.id != ROLLING_STATUS_ID && !isLowValueSystem(it.event) },
+                log.renderItems(collapsed).filter {
+                    it.event.id != ROLLING_STATUS_ID && it.event.id != CODEX_GOAL_ID && !isLowValueSystem(it.event)
+                },
                 log.events,
             ),
         ).filter { usageLines == null || it.event.kind != io.github.tianli0.switchtether.remote.protocol.EventKinds.USAGE || it.event.id in usageLines }
+        val codexGoal = extractCodexGoal(log)
+        val dockedPlan = extractDockedPlan(log)
         val pendingOut = reconcileOutgoing(outgoing, log)
         val busy = detail.valueOrNull?.summary?.let { it.isLive && it.status == "busy" } == true
         // One of our bubbles was just echoed: keep "正在回复…" even if the summary still says idle.
@@ -293,6 +301,8 @@ data class SessionDetailState(
             items = items.toImmutableList(),
             timeline = buildTimeline(items, expandedSteps),
             pending = if (detail.valueOrNull?.summary?.isLive == true && !detailFromCache) pendingRequestKeys(items).toImmutableList() else persistentListOf(),
+            codexGoal = codexGoal,
+            dockedPlan = dockedPlan,
         )
     }
 }

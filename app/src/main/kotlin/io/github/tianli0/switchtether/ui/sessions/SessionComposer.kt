@@ -183,9 +183,12 @@ internal fun Composer(
     onIntake: ((DropPayload, Boolean) -> Unit)? = null,
     onDropHover: (Boolean) -> Unit = {},
     draftFlow: kotlinx.coroutines.flow.StateFlow<String>? = null,
+    onGoalClick: (() -> Unit)? = null,
+    onGoalCommand: ((String) -> Unit)? = null,
 ) {
     val draft = draftFlow?.collectAsStateWithLifecycle()?.value ?: state.draft
     val s = state.detail.valueOrNull?.summary
+    val sessionBusy = s?.isLive == true && s.status == "busy"
     Column(
         Modifier
             .fillMaxWidth()
@@ -198,6 +201,15 @@ internal fun Composer(
         val blocked = state.online && !state.detailFromCache && !state.canSend && state.detail is Loadable.Ready &&
             s?.controlLevel != io.github.tianli0.switchtether.remote.protocol.ControlLevel.FULL
         if (blocked) {
+            ComposerDeck(
+                goal = state.codexGoal,
+                plan = state.dockedPlan,
+                visible = true,
+                sessionBusy = sessionBusy,
+                canControlGoal = false,
+                onOpenGoal = { onGoalClick?.invoke() },
+                onGoalCommand = {},
+            )
             // Read-only: say so plainly instead of showing a dead input field.
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 44.dp).glassSurface(SquircleShape(22.dp)).padding(start = 16.dp, end = 8.dp),
@@ -301,11 +313,15 @@ internal fun Composer(
             ComposerNote(stringResource(R.string.composer_resume_hint), COUITheme.colorScheme.onSurfaceSecondary)
         }
         // Slash commands matching the "/…" being typed, directly above the card.
-        if (onSlashCommand != null) {
-            val suggestions = remember(draft, state.desktopSlashCommands, state.detail, state.connection) {
+        val slashSuggestions = if (onSlashCommand != null) {
+            remember(draft, state.desktopSlashCommands, state.detail, state.connection) {
                 state.slashSuggestionsFor(draft)
             }
-            SlashSuggestionPanel(suggestions, onSlashCommand, Modifier.onSizeChanged { onSlashPanelHeight(it.height) })
+        } else {
+            emptyList()
+        }
+        if (onSlashCommand != null) {
+            SlashSuggestionPanel(slashSuggestions, onSlashCommand, Modifier.onSizeChanged { onSlashPanelHeight(it.height) })
         }
         // "@…": the agents a task can be handed to; once picked, the chip says where the next send goes.
         val target = state.delegateTarget
@@ -322,6 +338,7 @@ internal fun Composer(
             }
         }
         // "#…" / mid-message "@…": project files in the session's working directory.
+        val filePanelOpen = onPickFileMention != null && mentions.isEmpty() && (state.fileSuggestions.isNotEmpty() || state.fileSuggestionsLoading)
         if (onPickFileMention != null && mentions.isEmpty()) {
             FileSuggestionPanel(
                 suggestions = state.fileSuggestions,
@@ -332,6 +349,16 @@ internal fun Composer(
         } else {
             LaunchedEffect(Unit) { onFilePanelHeight(0) }
         }
+        val anyPanelOpen = slashSuggestions.isNotEmpty() || mentions.isNotEmpty() || filePanelOpen
+        ComposerDeck(
+            goal = state.codexGoal,
+            plan = state.dockedPlan,
+            visible = !anyPanelOpen,
+            sessionBusy = sessionBusy,
+            canControlGoal = state.canSend && onGoalCommand != null,
+            onOpenGoal = { onGoalClick?.invoke() },
+            onGoalCommand = { onGoalCommand?.invoke(it) },
+        )
         val delegating = target != null && delegation != null
         // One floating card, as ColorOS 17 groups a floating toolbar: the field, and under it the
         // keys that act on it (attach, run settings, stop, send) in a single row.
