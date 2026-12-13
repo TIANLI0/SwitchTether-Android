@@ -11,6 +11,9 @@ import io.github.tianli0.switchtether.remote.protocol.PairRequest
 import io.github.tianli0.switchtether.remote.protocol.PairResponse
 import io.github.tianli0.switchtether.remote.protocol.ProtocolJson
 import io.github.tianli0.switchtether.remote.protocol.str
+import io.github.tianli0.switchtether.remote.session.AgentEventLog
+import io.github.tianli0.switchtether.remote.session.InjectedText
+import io.github.tianli0.switchtether.remote.session.ToolView
 import java.io.File
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
@@ -54,7 +57,7 @@ class ProtocolFixturesTest {
         val events = ProtocolJson.decodeFromString<List<io.github.tianli0.switchtether.remote.protocol.AgentEvent>>(
             fixture("codex_timeline.json"),
         )
-        assertEquals(listOf("user_message", "file_change", "assistant_message"), events.map { it.kind })
+        assertEquals(listOf("user_message", "file_change", "assistant_message", "assistant_message", "tool_call", "tool_result"), events.map { it.kind })
         assertEquals("turn-demo", events.map { it.turnId }.distinct().single())
         val image = (events[0].data["imageItems"] as kotlinx.serialization.json.JsonArray).single().jsonObject
         assertEquals("local", image.str("kind"))
@@ -63,6 +66,14 @@ class ProtocolFixturesTest {
         assertEquals("/workspace/example.md", events[1].data.str("path"))
         assertEquals("/workspace/readme.md", events[1].data.str("oldPath"))
         assertEquals("final_answer", events[2].data.str("phase"))
+        val prompts = InjectedText.prompts(events[3].data)
+        assertEquals(InjectedText.Prompt("Which file?", listOf("A", "B")), prompts.single())
+        assertTrue(InjectedText.repeatsPrompts(events[3].data.str("text").orEmpty(), prompts))
+        assertFalse(InjectedText.repeatsPrompts("More context", prompts))
+        val search = AgentEventLog.of(events).renderItems().last()
+        assertEquals("cx-w-search", search.event.id)
+        val links = ToolView.output("web_search", "web", null, search.attachedResult?.data?.str("text")) as ToolView.Output.Links
+        assertEquals("https://example.com/docs", links.links.single().url)
     }
 
     @Test

@@ -261,8 +261,16 @@
     <string name="render_system_compacted">上下文已压缩</string>
     <string name="render_system_review">开始代码审查</string>
     <string name="render_system_review_detail">代码审查 · %1$s</string>
+    <string name="codex_step_read">已读取文件</string>
+    <string name="codex_step_search">已搜索文件</string>
+    <string name="codex_step_command">已执行命令</string>
+    <string name="codex_step_web">已搜索网页</string>
     <string name="render_system_goal">目标 · %1$s</string>
     <string name="render_system_goal_paused">目标已暂停 · %1$s</string>
+    <string name="render_system_goal_complete">目标已完成 · %1$s</string>
+    <string name="render_system_goal_blocked">目标受阻 · %1$s</string>
+    <string name="render_system_goal_usage_limited">已达用量上限 · %1$s</string>
+    <string name="render_system_goal_budget_limited">已达令牌预算上限 · %1$s</string>
     <string name="render_system_goal_cleared">已清除目标</string>
     <string name="render_system_auto_review_running">正在自动审查权限…</string>
     <string name="render_system_auto_review_approved">自动审查已通过</string>

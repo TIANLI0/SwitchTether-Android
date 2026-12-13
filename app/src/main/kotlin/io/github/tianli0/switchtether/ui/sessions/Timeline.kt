@@ -79,7 +79,7 @@ fun buildTimeline(items: List<RenderItem>, expandedGroups: Set<String>): Immutab
             continue
         }
         var j = i
-        while (j < items.size && isStep(items[j])) j++
+        while (j < items.size && isStep(items[j]) && items[j].event.turnId == items[i].event.turnId) j++
         val run = items.subList(i, j)
         val counted = run.count(::isCountedStep)
         if (counted < MIN_GROUP_STEPS) {
@@ -91,7 +91,7 @@ fun buildTimeline(items: List<RenderItem>, expandedGroups: Set<String>): Immutab
                 groupId = id,
                 steps = counted,
                 running = run.any { isRunning(it) },
-                failed = run.count { it.event.kind == EventKinds.TOOL_CALL && ToolView.status(it.event.data, it.attachedResult?.data) == "failed" },
+                failed = run.count { it.event.kind == EventKinds.TOOL_CALL && ToolView.status(it) == "failed" },
                 expanded = expanded,
                 latestTitle = run.lastOrNull(::isCountedStep)?.let(::stepTitle),
             )
@@ -107,7 +107,7 @@ fun buildTimeline(items: List<RenderItem>, expandedGroups: Set<String>): Immutab
 private fun isRunning(item: RenderItem): Boolean {
     val st = item.event.data.str("status")
     return when (item.event.kind) {
-        EventKinds.TOOL_CALL -> when (ToolView.status(item.event.data, item.attachedResult?.data)) {
+        EventKinds.TOOL_CALL -> when (ToolView.status(item)) {
             "pending", "running" -> true
             else -> false
         }

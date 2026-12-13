@@ -14,7 +14,6 @@ import io.github.suqi8.coui.kmp.squircle.SquircleShape
 
 import androidx.compose.foundation.background
 import androidx.compose.ui.platform.testTag
-import kotlinx.serialization.json.contentOrNull
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -326,7 +325,8 @@ fun AssistantMessage(item: RenderItem, ctx: RenderContext) {
     }
     val phase = d.str("phase")
     val proposedPlan = d.bool("proposedPlan") == true
-    val questions = remember(d) { d["questions"].arr().orEmpty().mapNotNull { it.obj() } }
+    val questions = remember(d) { InjectedText.prompts(d) }
+    val repeatsQuestions = remember(text, questions) { InjectedText.repeatsPrompts(text, questions) }
     if (phase == "commentary" && !proposedPlan && imageItems.isEmpty() && d.bool("imageGenerationPending") != true && questions.isEmpty()) {
         if (text.isBlank()) return
         val ruleColor = COUITheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.28f)
@@ -429,13 +429,15 @@ fun AssistantMessage(item: RenderItem, ctx: RenderContext) {
                 }
             }
             if (imageItems.isNotEmpty()) ImageStrip(imageItems, imageCtx)
-            MessageMarkdown(
-                text,
-                imageItems,
-                imageCtx,
-                streaming = item.event.streaming,
-                earlierPaths = if ("![" in text) imageCtx.earlierImagePaths(item.key) else emptySet(),
-            )
+            if (!repeatsQuestions && text.isNotBlank()) {
+                MessageMarkdown(
+                    text,
+                    imageItems,
+                    imageCtx,
+                    streaming = item.event.streaming,
+                    earlierPaths = if ("![" in text) imageCtx.earlierImagePaths(item.key) else emptySet(),
+                )
+            }
             if (questions.isNotEmpty()) {
                 Column(
                     Modifier
@@ -446,13 +448,12 @@ fun AssistantMessage(item: RenderItem, ctx: RenderContext) {
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     questions.forEach { q ->
-                        val prompt = q.str("question", "prompt", "text").orEmpty()
+                        val prompt = q.title
                         if (prompt.isNotBlank()) {
                             Text(prompt, style = COUITheme.textStyles.body2, fontWeight = FontWeight.Medium, color = COUITheme.colorScheme.onSurface)
                         }
-                        val opts = q["options"].arr().orEmpty().mapNotNull { it.obj()?.str("label") ?: (it as? JsonPrimitive)?.contentOrNull }
-                        if (opts.isNotEmpty()) {
-                            SubtleMeta(opts.joinToString(" · "))
+                        q.options.forEach { option ->
+                            Text("•  $option", style = COUITheme.textStyles.body2, color = COUITheme.colorScheme.onSurfaceVariantSummary)
                         }
                     }
                 }
@@ -877,6 +878,10 @@ fun SystemRow(item: RenderItem) {
             when {
                 objective == null || rawText.equals("Goal cleared", ignoreCase = true) -> stringResource(R.string.render_system_goal_cleared)
                 goalStatus == "paused" -> stringResource(R.string.render_system_goal_paused, objective)
+                goalStatus == "complete" -> stringResource(R.string.render_system_goal_complete, objective)
+                goalStatus == "blocked" -> stringResource(R.string.render_system_goal_blocked, objective)
+                goalStatus == "usageLimited" -> stringResource(R.string.render_system_goal_usage_limited, objective)
+                goalStatus == "budgetLimited" -> stringResource(R.string.render_system_goal_budget_limited, objective)
                 else -> stringResource(R.string.render_system_goal, objective)
             }
         }

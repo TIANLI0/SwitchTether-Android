@@ -1,5 +1,12 @@
 package io.github.tianli0.switchtether.remote.session
 
+import io.github.tianli0.switchtether.remote.protocol.arr
+import io.github.tianli0.switchtether.remote.protocol.obj
+import io.github.tianli0.switchtether.remote.protocol.str
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+
 /**
  * Harness / IDE blocks that Claude Code adds to a user turn (`<ide_opened_file>`, `<system-reminder>`…).
  *
@@ -30,6 +37,23 @@ object InjectedText {
             (entries.startsWith(footer) || footer.startsWith(entries))
         return if (complete || pending) text.substring(0, start).trimEnd() else text
     }
+
+    data class Prompt(val title: String, val options: List<String>)
+
+    /** Async Codex messages include both a Markdown fallback and structured choices. */
+    fun prompts(data: JsonObject): List<Prompt> = data["questions"].arr().orEmpty().mapNotNull { entry ->
+        val question = entry.obj() ?: return@mapNotNull null
+        val title = question.str("title", "question", "prompt", "text").orEmpty()
+        val options = question["options"].arr().orEmpty().mapNotNull {
+            it.obj()?.str("label") ?: (it as? JsonPrimitive)?.contentOrNull
+        }
+        Prompt(title, options).takeIf { title.isNotBlank() || options.isNotEmpty() }
+    }
+
+    fun repeatsPrompts(text: String, prompts: List<Prompt>): Boolean =
+        prompts.isNotEmpty() && text.trim().replace("\r\n", "\n") == prompts.joinToString("\n\n") { prompt ->
+            prompt.title + prompt.options.joinToString("") { "\n- $it" }
+        }
 
     fun clean(raw: String): Cleaned {
         if ('<' !in raw) return Cleaned(raw.trim(), emptyList())

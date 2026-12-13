@@ -191,7 +191,7 @@ private const val REASONING_AUTO_CLOSE_MS = 1_000L
 // ---------------------------------------------------------------------------------------------
 
 /** Effective step status: a failed result marks the call failed even if the call event lags. */
-fun toolStatus(item: RenderItem): StepStatus = StepStatus.parse(ToolView.status(item.event.data, item.attachedResult?.data))
+fun toolStatus(item: RenderItem): StepStatus = StepStatus.parse(ToolView.status(item))
 
 @Composable
 fun ToolCall(item: RenderItem, context: RenderContext) {
@@ -244,7 +244,18 @@ fun ToolCall(item: RenderItem, context: RenderContext) {
         fileRange,
         serverTag,
         if (d.bool("background") == true) stringResource(R.string.subagent_background) else null,
-    ).ifEmpty { listOfNotNull(name?.takeUnless { it == rawTitle }) }
+    ).ifEmpty {
+        val fallback = when {
+            ctx.agent != "codex" -> name
+            failedOrStopped -> stepStatusLabel(status)
+            category == "read" -> stringResource(R.string.codex_step_read)
+            category == "search" -> stringResource(R.string.codex_step_search)
+            category == "shell" -> stringResource(R.string.codex_step_command)
+            category == "web" -> stringResource(R.string.codex_step_web)
+            else -> name
+        }
+        listOfNotNull(fallback?.takeUnless { it == rawTitle })
+    }
     var open by rememberSaveable(item.key) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth()) {
         CollapsibleRow(

@@ -22,6 +22,10 @@ import io.github.suqi8.coui.kmp.basic.CardListPosition
 import io.github.tianli0.switchtether.ui.sessions.SessionDetailContent
 import io.github.tianli0.switchtether.ui.sessions.SessionDetailState
 import io.github.tianli0.switchtether.ui.sessions.SessionRow
+import io.github.tianli0.switchtether.ui.sessions.render.AssistantMessage
+import io.github.tianli0.switchtether.ui.sessions.render.SystemRow
+import io.github.tianli0.switchtether.ui.sessions.render.ToolCall
+import io.github.tianli0.switchtether.ui.sessions.render.UserMessage
 import io.github.tianli0.switchtether.ui.sessions.render.RenderContext
 import io.github.tianli0.switchtether.ui.theme.SwitchTetherTheme
 import io.github.tianli0.switchtether.ui.theme.ThemeMode
@@ -125,6 +129,44 @@ class AttachedCodexScreenshotTest {
         assertTrue(rule.onAllNodesWithTag("readonly-tip").fetchSemanticsNodes().isEmpty())
         assertTrue(rule.onAllNodesWithTag("continue").fetchSemanticsNodes().isEmpty())
         assertTrue(rule.onAllNodesWithText("在手机上继续", substring = true).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w411dp-h460dp-xhdpi")
+    fun desktopQuestionsRenderOnceAlongsideProgressAndResults() {
+        val rows = AgentEventLog.of(
+            listOf(
+                event("u", 1, "user_message", """{"text":"检查一下登录流程，看看测试是否通过。"}"""),
+                event("note", 2, "assistant_message", """{"phase":"commentary","text":"我先检查登录逻辑，再运行相关测试。"}"""),
+                event("read", 3, "tool_call", """{"name":"shell","callId":"c1","category":"read","status":"completed","title":"Login.kt","files":[{"path":"/src/Login.kt"}],"input":{"command":"cat src/Login.kt"}}"""),
+                event("test", 4, "tool_call", """{"name":"shell","callId":"c2","category":"shell","status":"completed","title":"./gradlew test","input":{"command":"./gradlew test"}}"""),
+                event("out", 5, "tool_result", """{"callId":"c2","exitCode":0,"text":"BUILD SUCCESSFUL"}"""),
+                event("goal", 6, "system", """{"subtype":"goal","goal":{"status":"complete","objective":"验证登录流程"}}"""),
+                event("ask", 7, "assistant_message", """{"phase":"final_answer","text":"接下来检查哪一项？\n- 弱网重试\n- 登录超时","questions":[{"title":"接下来检查哪一项？","options":["弱网重试","登录超时"]}]}"""),
+            ),
+        ).renderItems()
+        rule.setContent {
+            SwitchTetherTheme(ThemeMode.LIGHT) {
+                Column(Modifier.background(io.github.tianli0.coui17.patterns.pageContainerColor()).padding(16.dp)) {
+                    rows.forEach { item ->
+                        when (item.event.kind) {
+                            "user_message" -> UserMessage(item, ctx)
+                            "assistant_message" -> AssistantMessage(item, ctx)
+                            "tool_call" -> ToolCall(item, ctx)
+                            "system" -> SystemRow(item)
+                        }
+                    }
+                }
+            }
+        }
+        rule.onNodeWithTag("codex-commentary").assertExists()
+        rule.onNodeWithText("\u5df2\u8bfb\u53d6\u6587\u4ef6").assertExists()
+        rule.onNodeWithText("\u5df2\u6267\u884c\u547d\u4ee4").assertExists()
+        rule.onNodeWithText("shell").assertDoesNotExist()
+        rule.onNodeWithText("目标已完成 · 验证登录流程").assertExists()
+        rule.onNodeWithText("接下来检查哪一项？", substring = true).assertExists()
+        rule.onNodeWithText("弱网重试", substring = true).assertExists()
+        shot("codex-timeline")
     }
 
     @Test

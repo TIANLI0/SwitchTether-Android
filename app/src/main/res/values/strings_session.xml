@@ -276,8 +276,16 @@
     <string name="render_system_compacted">Conversation compacted</string>
     <string name="render_system_review">Code review started</string>
     <string name="render_system_review_detail">Code review · %1$s</string>
+    <string name="codex_step_read">Read file</string>
+    <string name="codex_step_search">Searched files</string>
+    <string name="codex_step_command">Ran command</string>
+    <string name="codex_step_web">Searched the web</string>
     <string name="render_system_goal">Goal · %1$s</string>
     <string name="render_system_goal_paused">Goal paused · %1$s</string>
+    <string name="render_system_goal_complete">Goal completed · %1$s</string>
+    <string name="render_system_goal_blocked">Goal blocked · %1$s</string>
+    <string name="render_system_goal_usage_limited">Usage limit reached · %1$s</string>
+    <string name="render_system_goal_budget_limited">Token budget reached · %1$s</string>
     <string name="render_system_goal_cleared">Goal cleared</string>
     <string name="render_system_auto_review_running">Auto-reviewing permission…</string>
     <string name="render_system_auto_review_approved">Auto-approved</string>

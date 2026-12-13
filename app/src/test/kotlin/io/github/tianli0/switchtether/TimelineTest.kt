@@ -32,6 +32,23 @@ class TimelineTest {
     )
 
     @Test
+    fun codexProgressKeepsTheGroupRunningAndSeparateFromTheNextTurn() {
+        val items = AgentEventLog.of(
+            listOf(
+                call("a", 1).copy(turnId = "first"),
+                call("b", 2, "running").copy(turnId = "first"),
+                result("b", 3).copy(turnId = "first", streaming = true),
+                call("c", 4).copy(turnId = "second"),
+            ),
+        ).renderItems()
+        val rows = buildTimeline(items, emptySet())
+        assertTrue((rows.first() as TimelineRow.Steps).running)
+        assertEquals(2, (rows.first() as TimelineRow.Steps).steps)
+        assertEquals("c", rows.last().key)
+        assertEquals(io.github.tianli0.switchtether.ui.components.StepStatus.Running, io.github.tianli0.switchtether.ui.sessions.render.toolStatus(items[1]))
+    }
+
+    @Test
     fun consecutiveStepsFoldIntoOneCollapsedBlock() {
         val rows = buildTimeline(log.renderItems(), emptySet())
         assertEquals(listOf("u1", "steps:t1", "a1", "t4", "ap"), rows.map { it.key })

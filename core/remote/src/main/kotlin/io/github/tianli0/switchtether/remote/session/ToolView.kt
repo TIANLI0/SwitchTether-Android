@@ -27,6 +27,10 @@ object ToolView {
     fun failedResult(result: JsonObject): Boolean =
         result.bool("isError") == true || exitCode(result)?.let { it != 0L } == true
 
+    /** A partial result is output progress. Only the final result can settle the call. */
+    fun status(item: RenderItem): String? =
+        status(item.event.data, item.attachedResult?.takeUnless { it.streaming }?.data)
+
     fun status(call: JsonObject, result: JsonObject? = null): String? {
         val reported = call.str("status")
         return when {

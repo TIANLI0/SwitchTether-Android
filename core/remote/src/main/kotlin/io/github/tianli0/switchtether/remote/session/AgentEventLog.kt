@@ -220,7 +220,7 @@ class AgentEventLog private constructor(
             }
             val callId = e.data.str("callId")
             val res = callId?.let { resultsBySlot[slot(e, it)] }
-            val st = ToolView.status(e.data, res?.data)
+            val st = ToolView.status(e.data, res?.takeUnless { it.streaming }?.data)
             val failedOrStopped = st == "failed" || st == "denied" || st == "interrupted"
             if (failedOrStopped) continue
             val isFileChange = callId != null && callId in fileChangeCallIds
