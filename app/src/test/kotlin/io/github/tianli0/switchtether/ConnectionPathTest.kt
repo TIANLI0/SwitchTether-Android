@@ -17,9 +17,10 @@ import kotlin.concurrent.thread
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import mockwebserver3.Dispatcher
@@ -67,6 +68,10 @@ class ConnectionPathTest {
                     override fun onOpen(webSocket: okhttp3.WebSocket, response: okhttp3.Response) {
                         serverSockets += webSocket
                     }
+
+                    override fun onClosing(webSocket: okhttp3.WebSocket, code: Int, reason: String) {
+                        webSocket.close(1000, null)
+                    }
                 }).build()
                 else -> MockResponse.Builder().code(404).build()
             }
@@ -76,7 +81,9 @@ class ConnectionPathTest {
 
     @After
     fun tearDown() {
-        scope.cancel()
+        // A reconnect can still be unwinding the second WebSocket when stop() returns.
+        // Let the client finish its cleanup before shutting down MockWebServer.
+        runBlocking { withTimeout(10_000) { scope.coroutineContext.job.cancelAndJoin() } }
         closeables.forEach { runCatching { it.close() } }
         desktop.close()
     }
@@ -212,7 +219,7 @@ class ConnectionPathTest {
         serverSockets.first().close(1001, "going away")
         runBlocking {
             withTimeout(20_000) {
-                while (states.drop(before).none { it is ConnectionState.Online }) kotlinx.coroutines.delay(20)
+                while (serverSockets.size < 2 || states.drop(before).none { it is ConnectionState.Online }) kotlinx.coroutines.delay(20)
             }
         }
         m.stop()
