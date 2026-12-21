@@ -8,6 +8,8 @@ files and providers from it (Kotlin, Jetpack Compose, [COUI17](https://github.co
 [releases](https://github.com/TIANLI0/SwitchTether/releases/latest) (`SwitchTether-<version>-android.apk`),
 next to the desktop installers. The in-app updater reads the same releases.
 
+[♥ Support development on Fourthwall](https://tianli-shop.fourthwall.com/)
+
 ## Repositories
 
 | Repository | Contents |
