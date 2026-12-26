@@ -3,6 +3,7 @@ package io.github.tianli0.switchtether.remote.session
 import io.github.tianli0.switchtether.remote.protocol.AgentEvent
 import io.github.tianli0.switchtether.remote.protocol.EventKinds
 import io.github.tianli0.switchtether.remote.protocol.bool
+import io.github.tianli0.switchtether.remote.protocol.long
 import io.github.tianli0.switchtether.remote.protocol.str
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -169,6 +170,16 @@ class AgentEventLog private constructor(
                 item = item.copy(hasChildren = true)
             }
             out[i] = item
+        }
+        // Desktop can backfill commentary after the final answer has arrived.
+        // Keep pagination cursors and rows without a canonical position intact.
+        if (out.any { it.event.data.containsKey("timelinePosition") }) {
+            val slots = out.indices.filter { out[it].event.data.long("timelinePosition") != null }
+                .groupBy { out[it].event.parentId }
+            for (indices in slots.values) {
+                val ordered = indices.map { out[it] }.sortedBy { it.event.data.long("timelinePosition") }
+                indices.forEachIndexed { index, slot -> out[slot] = ordered[index] }
+            }
         }
         return out
     }

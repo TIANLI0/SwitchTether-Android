@@ -56,6 +56,21 @@ class SlashCommandsTest {
     }
 
     @Test
+    fun desktopCommandsAreOfferedOnlyWhenAdvertised() {
+        val local = builtinSlashCommands("codex")
+        val remote = listOf("queue", "ps", "attachments", "diff").map {
+            SlashCommand(it, "Command", if (it == "queue") "[message]" else "")
+        }
+        assertTrue(local.none { entry -> remote.any { it.name == entry.name } })
+        val entries = forAgent(mergeSlashCommands(local, remote), "codex")
+        for (command in remote) {
+            val entry = entries.single { it.name == command.name }
+            assertNotNull(entry.descriptionRes)
+            assertEquals(if (command.name == "queue") SlashAction.INSERT else SlashAction.SEND, slashActionFor(entry))
+        }
+    }
+
+    @Test
     fun builtinsExistOnlyForClaudeCode() {
         // No /memory: TUI-only in Claude Code (local-jsx, no headless variant), it does nothing as a message.
         val expected = listOf("compact", "clear", "context", "cost", "model", "permissions", "plan", "mcp", "rename", "export", "btw", "review", "init", "help")

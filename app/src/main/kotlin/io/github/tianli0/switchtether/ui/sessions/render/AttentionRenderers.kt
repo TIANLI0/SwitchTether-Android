@@ -393,7 +393,15 @@ fun Question(item: RenderItem, ctx: RenderContext) {
     val leadMessage = d.str("message")?.trim()?.takeIf { m -> m.isNotEmpty() && questions.none { it.str("question").orEmpty().contains(m) } }
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     AttentionCard(active = !resolved, color = accent, modifier = Modifier.animateContentSize(HeaderResize)) {
-        AttentionHeader(AppIcons.Question, stringResource(if (resolved) R.string.render_question else R.string.render_question_needed), item.event.ts, if (resolved) COUITheme.colorScheme.onSurfaceVariantSummary else accent)
+        val questionLabel = when {
+            resolved -> R.string.render_question
+            d.bool("isBlocking") == false -> R.string.render_codex_optional
+            else -> R.string.render_question_needed
+        }
+        AttentionHeader(AppIcons.Question, stringResource(questionLabel), item.event.ts, if (resolved) COUITheme.colorScheme.onSurfaceVariantSummary else accent)
+        d.long("autoResolutionMs")?.takeIf { !resolved && it > 0 }?.let { ms ->
+            SubtleMeta(stringResource(R.string.render_codex_auto_resolve, (ms - 1) / 1000 + 1), Modifier.padding(top = 8.dp))
+        }
         if (elicitation && serverName != null) SubtleMeta(stringResource(R.string.render_elicitation_server, serverName), Modifier.padding(top = 8.dp))
         leadMessage?.let { Text(it, style = COUITheme.textStyles.body2, color = COUITheme.colorScheme.onSurface, modifier = Modifier.padding(top = 6.dp)) }
         questions.forEach { q ->

@@ -148,8 +148,16 @@ fun builtinSlashCommands(agent: String?): List<SlashEntry> = when (agent) {
 /** Codex's and Antigravity's commands from the desktop are messages (e.g. `/plan` is a prompt command, not Claude's plan viewer). */
 fun forAgent(entries: List<SlashEntry>, agent: String?): List<SlashEntry> = when (agent) {
     "codex" -> entries.map { e ->
-        if (e.action != null || e.name.lowercase() in CODEX_PHONE_SIDE) e
-        else e.copy(action = if (e.argumentHint.isNotBlank()) SlashAction.INSERT else SlashAction.SEND)
+        val label = when (e.name) {
+            "queue" -> R.string.slash_queue
+            "ps" -> R.string.slash_ps
+            "attachments" -> R.string.slash_attachments
+            "diff" -> R.string.slash_diff
+            else -> null
+        }
+        val entry = if (label != null) e.copy(description = "", descriptionRes = label) else e
+        if (entry.action != null || entry.name.lowercase() in CODEX_PHONE_SIDE) entry
+        else entry.copy(action = if (entry.argumentHint.isNotBlank()) SlashAction.INSERT else SlashAction.SEND)
     }
     "agy" -> entries.map { e ->
         val lower = e.name.lowercase()

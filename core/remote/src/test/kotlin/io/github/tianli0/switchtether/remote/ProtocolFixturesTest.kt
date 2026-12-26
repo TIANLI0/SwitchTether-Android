@@ -10,6 +10,8 @@ import io.github.tianli0.switchtether.remote.protocol.Hello
 import io.github.tianli0.switchtether.remote.protocol.PairRequest
 import io.github.tianli0.switchtether.remote.protocol.PairResponse
 import io.github.tianli0.switchtether.remote.protocol.ProtocolJson
+import io.github.tianli0.switchtether.remote.protocol.bool
+import io.github.tianli0.switchtether.remote.protocol.long
 import io.github.tianli0.switchtether.remote.protocol.str
 import io.github.tianli0.switchtether.remote.session.AgentEventLog
 import io.github.tianli0.switchtether.remote.session.InjectedText
@@ -50,6 +52,29 @@ class ProtocolFixturesTest {
         assertEquals("view_image", event.data.str("name"))
         assertEquals("completed", event.data.str("status"))
         assertEquals("C:/workspace/图 + 1.png", io.github.tianli0.switchtether.remote.session.ToolFiles.path(event.data))
+    }
+
+    @Test
+    fun codexDesktopReplaysItemsInCanonicalOrderAndPreservesVoiceAndDiff() {
+        val events = ProtocolJson.decodeFromString<List<io.github.tianli0.switchtether.remote.protocol.AgentEvent>>(
+            fixture("codex_desktop.json"),
+        )
+        assertEquals(3500L, events[0].data.long("durationMs"))
+        assertEquals("delegation", events[1].data.str("deliveryKind"))
+        assertEquals(true, events[1].data.bool("isSteer"))
+        assertEquals(1L, events[2].data.long("additions"))
+        assertEquals("Hello there", events[3].data.str("text"))
+        assertEquals(true, events[3].data.bool("voice"))
+        val positioned = events.mapIndexed { index, event ->
+            if (index > 1) event else event.copy(
+                data = kotlinx.serialization.json.JsonObject(
+                    event.data + ("timelinePosition" to kotlinx.serialization.json.JsonPrimitive(10 - index)),
+                ),
+            )
+        }
+        val log = AgentEventLog.of(events).upsert(positioned).upsert(positioned)
+        assertEquals(listOf(events[1].id, events[0].id, events[2].id, events[3].id), log.renderItems().map { it.event.id })
+        assertEquals(events.map { it.seq }, log.events.map { it.seq })
     }
 
     @Test

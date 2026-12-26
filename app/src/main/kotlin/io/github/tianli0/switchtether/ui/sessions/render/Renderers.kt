@@ -232,6 +232,7 @@ fun UserMessage(item: RenderItem, ctx: RenderContext) {
         // prompt is common, so one tap copies it (replies have the same button).
         val rewind = ctx.onRewindFiles?.takeIf { io.github.tianli0.switchtether.remote.session.ClaudeTools.canRewindTo(item.event) }
         val meta = listOfNotNull(
+            if (d.bool("voice") == true) stringResource(R.string.render_codex_voice) else null,
             if (images > 0 && pictures.isEmpty() && !imagesOnlyPlaceholder) stringResource(R.string.render_images, images) else null,
             shortClock(item.event.ts).ifEmpty { null },
         ).joinToString(" · ")
@@ -301,6 +302,14 @@ fun AttachmentNames(files: List<Pair<String, String?>>, onOpen: ((String) -> Uni
 @Composable
 fun AssistantMessage(item: RenderItem, ctx: RenderContext) {
     val d = item.event.data
+    if (d.bool("hidden") == true) {
+        SubtleMeta(stringResource(R.string.render_codex_hidden), Modifier.padding(vertical = 8.dp))
+        return
+    }
+    if (d.bool("imageLimitReached") == true) {
+        SubtleMeta(stringResource(R.string.render_codex_image_limit), Modifier.padding(vertical = 8.dp))
+        return
+    }
     val text = remember(d, ctx.agent, item.event.streaming) {
         val raw = d.str("text").orEmpty()
         if (ctx.agent == "codex") InjectedText.withoutCodexMemoryCitation(raw, item.event.streaming) else raw
@@ -402,7 +411,8 @@ fun AssistantMessage(item: RenderItem, ctx: RenderContext) {
             Spacer(Modifier.size(6.dp))
             // Time first: on a narrow row the model id is what gets cut, not the time.
             val copyable = !item.event.streaming && text.isNotBlank()
-            SubtleMeta(listOfNotNull(shortClock(item.event.ts).ifEmpty { null }, d.str("model")).joinToString(" · "), Modifier.weight(1f, fill = copyable))
+            val voice = if (d.bool("voice") == true) stringResource(R.string.render_codex_voice) else null
+            SubtleMeta(listOfNotNull(shortClock(item.event.ts).ifEmpty { null }, voice, d.str("model")).joinToString(" · "), Modifier.weight(1f, fill = copyable))
             if (item.event.streaming) {
                 // The agent's name shimmers while the reply is written (see the label above).
             } else if (copyable) {
@@ -829,11 +839,39 @@ fun ErrorRow(item: RenderItem) {
 }
 
 @Composable
+private fun CodexTurnDiff(item: RenderItem) {
+    val d = item.event.data
+    val diff = d.str("diff").orEmpty()
+    var open by rememberSaveable(item.key) { mutableStateOf(false) }
+    TimelineCard(modifier = Modifier.padding(vertical = 2.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().clickable { open = !open }.padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(stringResource(R.string.render_codex_diff), style = COUITheme.textStyles.footnote1, modifier = Modifier.weight(1f))
+            Text("+${d.long("additions") ?: 0}", color = LocalDevColors.current.ok, style = DevType.codeSmall)
+            Spacer(Modifier.size(8.dp))
+            Text("−${d.long("deletions") ?: 0}", color = LocalDevColors.current.danger, style = DevType.codeSmall)
+            Spacer(Modifier.size(8.dp))
+            ExpandArrow(expanded = open, durationMillis = io.github.tianli0.switchtether.ui.sessions.ROW_EXPAND_MS)
+        }
+        ExpandBody(open) {
+            Column {
+                val moreFmt = stringResource(R.string.render_show_more_lines)
+                DiffView(diff, showMoreLabel = { n -> moreFmt.format(n) })
+                if (d.bool("truncated") == true) SubtleMeta(stringResource(R.string.render_diff_truncated))
+            }
+        }
+    }
+}
+
+@Composable
 fun SystemRow(item: RenderItem) {
     val d = item.event.data
     val dev = LocalDevColors.current
     val subtype = d.str("subtype")
     val rawText = d.str("text").orEmpty()
+    if (subtype == "turn_diff") return CodexTurnDiff(item)
     // Command output (e.g. Codex /status, /mcp) can be multi-line: show in a clean selectable card instead of truncating at 4 lines.
     if (subtype == "command" && rawText.isNotBlank()) {
         TimelineCard(modifier = Modifier.padding(vertical = 2.dp)) {
@@ -857,6 +895,33 @@ fun SystemRow(item: RenderItem) {
     val autoReviewRunning = subtype == "auto_review" && (d.str("status") == "inProgress" || item.event.streaming)
     val label = when (subtype) {
         // Known desktop notices are shown in the app language instead of the server's English.
+        "codex_sleep" -> stringResource(
+            when (d.str("status")) {
+                "running" -> R.string.render_codex_sleep
+                "interrupted" -> R.string.render_codex_sleep_cancelled
+                else -> R.string.render_codex_slept
+            },
+            d.long("durationMs") ?: 0L,
+        )
+        "codex_delivery" -> stringResource(if (d.str("deliveryKind") == "automation") R.string.render_codex_automation else R.string.render_codex_delegation, rawText)
+        "terminal_input" -> stringResource(R.string.render_codex_terminal_input)
+        "strict_review" -> stringResource(R.string.render_codex_strict_review)
+        "auth_recovery" -> stringResource(if (d.str("status") == "running") R.string.render_codex_auth else R.string.render_codex_auth_done)
+        "safety_buffering" -> stringResource(if (d.str("status") == "running") R.string.render_codex_check else R.string.render_codex_check_done)
+        "mcp_status" -> stringResource(if (d.str("status") == "authenticated") R.string.render_codex_mcp_ready else R.string.render_codex_mcp_failed, rawText)
+        "environment" -> stringResource(if (d.bool("connected") == true) R.string.render_codex_connected else R.string.render_codex_disconnected)
+        "reverted" -> stringResource(R.string.render_codex_reverted)
+        "archive" -> stringResource(if (d.bool("archived") == true) R.string.render_codex_archived else R.string.render_codex_restored)
+        "queue_changed" -> stringResource(R.string.render_codex_queue)
+        "attachment_changed" -> stringResource(if (d.bool("removed") == true) R.string.render_codex_detached else R.string.render_codex_attached)
+        "suggestion" -> stringResource(R.string.render_codex_suggestion, rawText)
+        "realtime" -> stringResource(
+            when (d.str("status")) {
+                "started" -> R.string.render_codex_voice_started
+                "error" -> R.string.render_codex_voice_error
+                else -> R.string.render_codex_voice_ended
+            },
+        )
         "continued" -> stringResource(R.string.render_system_continued)
         "turn_stopped" -> stringResource(R.string.render_system_turn_stopped)
         "task_notification" -> stringResource(R.string.render_system_task, rawText)
@@ -886,7 +951,7 @@ fun SystemRow(item: RenderItem) {
             }
         }
         "auto_review" -> {
-            val rationale = d.str("rationale")?.takeIf { it.isNotBlank() }
+            val rationale = (d.str("rationale") ?: rawText).takeIf { it.isNotBlank() }
             val base = when (d.str("status")) {
                 "inProgress" -> stringResource(R.string.render_system_auto_review_running)
                 "approved" -> stringResource(R.string.render_system_auto_review_approved)
@@ -894,7 +959,7 @@ fun SystemRow(item: RenderItem) {
                 "failed" -> stringResource(R.string.render_system_auto_review_failed)
                 else -> rawText.ifBlank { stringResource(R.string.render_system_auto_review_running) }
             }
-            if (rationale != null) "$base · $rationale" else base
+            if (rationale != null && rationale != base) "$base · $rationale" else base
         }
         "model_rerouted" -> {
             val detail = rawText.removePrefix("Model rerouted:").trim()
